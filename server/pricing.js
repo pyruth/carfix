@@ -72,10 +72,16 @@ function cityName(city, lang = 'en') {
   return c ? c.name[lang] || c.name.en : '';
 }
 
-function estimateRange(code, segment, city) {
-  const job = getJob(code);
+/** Price range for one or more jobs done in the same visit (ranges add up). */
+function jobsRange(codes) {
+  const list = (Array.isArray(codes) ? codes : [codes]).map(getJob);
+  return [list.reduce((sum, j) => sum + j.range[0], 0), list.reduce((sum, j) => sum + j.range[1], 0)];
+}
+
+function estimateRange(codes, segment, city) {
+  const range = jobsRange(codes);
   const f = segmentFactor(segment) * cityFactor(city);
-  return { low: round50(job.range[0] * f), high: round50(job.range[1] * f) };
+  return { low: round50(range[0] * f), high: round50(range[1] * f) };
 }
 
 /* ---------- appointment slots (Bangalore time) ---------- */
@@ -84,6 +90,27 @@ function estimateRange(code, segment, city) {
 function istClock(now) {
   const d = new Date(now.getTime() + IST_OFFSET_MS);
   return d.getUTCHours() + d.getUTCMinutes() / 60;
+}
+
+/**
+ * A visit window the caller asked for: a day (0 today, 1 tomorrow, 2 day
+ * after), a part of the day, and/or simply later than the window offered.
+ * Never earlier than the garage can make. Null when nothing fits by day after tomorrow.
+ */
+function slotFor(now, leadHours, { day = null, part = null, after = null } = {}) {
+  const ready = istClock(now) + leadHours;
+  const PARTS = { morning: [9, 11], afternoon: [13, 15], evening: [17] };
+  for (let d = 0; d <= 2; d++) {
+    if (day !== null && d !== day) continue;
+    for (const start of SLOT_STARTS) {
+      const at = d * 24 + start;
+      if (at < ready) continue;
+      if (part && !PARTS[part].includes(start)) continue;
+      if (after && at <= after.dayOffset * 24 + after.startHour) continue;
+      return { dayOffset: d, startHour: start, waitHours: at - istClock(now) };
+    }
+  }
+  return null;
 }
 
 /** The first two-hour window a garage can make, given how much notice it needs. */
@@ -115,9 +142,18 @@ function garagesFor(city, zone) {
  * is true for it (one garage can be both the cheapest and the earliest), and
  * the list is ordered by price. One garage is suggested.
  */
-function buildQuote({ code, segment, zone, city, lang, now = new Date() }) {
-  const job = getJob(code);
-  const range = estimateRange(code, segment, city);
+function buildQuote({ code, codes, segment, zone, city, lang, now = new Date() }) {
+  const all = codes && codes.length ? codes : [code];
+  const jobs = all.map(getJob);
+  // Several problems are fixed in one visit: an inspection if any job needs
+  // one, at the workshop if any job needs it.
+  const job = {
+    kind: jobs.some((j) => j.kind === 'inspect') ? 'inspect' : 'fixed',
+    where: jobs.some((j) => j.where === 'workshop') ? 'workshop' : 'doorstep',
+    range: jobsRange(all),
+  };
+  code = all[0];
+  const range = estimateRange(all, segment, city);
   const f = segmentFactor(segment) * cityFactor(city);
 
   const candidates = garagesFor(city, zone).map((g) => {
@@ -171,6 +207,7 @@ function buildQuote({ code, segment, zone, city, lang, now = new Date() }) {
 
   return {
     code,
+    codes: all,
     kind: job.kind,
     where: job.where,
     low: range.low,
@@ -222,6 +259,7 @@ module.exports = {
   estimateRange,
   cityName,
   earliestSlot,
+  slotFor,
   buildQuote,
   optionFor,
   relabelQuote,

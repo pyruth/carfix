@@ -19,7 +19,7 @@ const config = require('./config');
 const pricing = require('./pricing');
 const rules = require('./rules');
 const brain = require('./brain');
-const { say, msg, getLanguage, LANGUAGE_IDS } = require('./phrases');
+const { say, msg, getLanguage, LANGUAGE_IDS, slotText } = require('./phrases');
 const { splitSentences } = require('./speech');
 const budget = require('./budget');
 
@@ -85,6 +85,9 @@ function createCall({ lang, deskId, visitor }) {
     problemSummary: null,
     jobCodes: [],
     job: null,
+    jobs: [], // every problem to fix in this visit; job is the first
+    offTopic: 0,
+    prefix: '',
     confidence: null,
     causes: null,
     car: null,
@@ -137,7 +140,15 @@ function deskView(call) {
     problem: call.problemText || null,
     summary: call.problemSummary,
     followUps: call.followUps,
-    job: call.job ? { code: call.job, name: pricing.jobName(call.job, 'en'), kind: pricing.getJob(call.job).kind, where: pricing.getJob(call.job).where } : null,
+    job: call.job
+      ? {
+          code: call.job,
+          codes: call.jobs.length ? call.jobs : [call.job],
+          name: jobsName(call, 'en'),
+          kind: call.quote ? call.quote.kind : pricing.getJob(call.job).kind,
+          where: call.quote ? call.quote.where : pricing.getJob(call.job).where,
+        }
+      : null,
     jobCandidates: call.jobCodes.map((code) => ({ code, name: pricing.jobName(code, 'en') })),
     confidence: call.confidence,
     car: call.car && { name: call.car.name, segment: call.car.segment, known: call.car.known },
@@ -194,7 +205,15 @@ function payload(call, text, extra = {}) {
 /** Ask a question and remember it, so "say that again" can replay it. */
 function ask(call, text, extra) {
   call.lastQuestion = text;
-  return payload(call, text, extra);
+  const said = call.prefix ? `${call.prefix} ${text}` : text;
+  call.prefix = '';
+  return payload(call, said, extra);
+}
+
+/** All the problems in this visit, in the caller's language: "AC service and brake service". */
+function jobsName(call, lang = call.lang) {
+  const codes = call.jobs.length ? call.jobs : call.job ? [call.job] : [];
+  return codes.map((c) => pricing.jobName(c, lang)).join(say(lang, 'and'));
 }
 
 /* ---------- messages to the caller's phone ---------- */
@@ -209,7 +228,7 @@ function quotesMessage(call) {
   return {
     type: 'quotes',
     title: msg(lang, 'quotesTitle'),
-    job: pricing.jobName(q.code, lang),
+    job: jobsName(call),
     car: call.car.missing ? null : call.car.name,
     area: call.area.missing ? null : call.area.name,
     where: msg(lang, q.where === 'workshop' ? 'pickup' : 'doorstep'),
@@ -233,6 +252,7 @@ const HANDOFF_PHRASE = {
   unsure: 'handoffUnsure',
   no_coverage: 'handoffNoCoverage',
   turn_limit: 'handoffUnsure',
+  off_topic: 'handoffOffTopic',
 };
 
 const ENGLISH_NAMES = { en: 'English', hi: 'Hindi', kn: 'Kannada', ta: 'Tamil', te: 'Telugu' };
@@ -247,7 +267,7 @@ function handoff(call, reason, note) {
     note ||
     [
       lastWords && `Caller said: "${lastWords.slice(0, 200)}".`,
-      call.job && `Likely job: ${pricing.jobName(call.job, 'en')}.`,
+      call.job && `Likely job: ${jobsName(call, 'en')}.`,
       call.car && !call.car.missing && `Car: ${call.car.name}.`,
       call.area && !call.area.missing && `Area: ${call.area.name}.`,
       `Speaks ${ENGLISH_NAMES[call.lang] || call.lang}.`,
@@ -268,6 +288,7 @@ function acceptJob(call, codes, u) {
   const code = codes[0];
   call.jobCodes = codes;
   call.job = code;
+  call.jobs = [code];
   call.confidence = u.confidence;
   call.misses = 0;
   if (pricing.getJob(code).kind === 'inspect') {
@@ -279,7 +300,7 @@ function acceptJob(call, codes, u) {
 /** After the problem is known, ask only for what is still missing. */
 function continueAfterProblem(call) {
   const { lang } = call;
-  const job = pricing.jobName(call.job, lang);
+  const job = jobsName(call);
   if (!call.car) {
     call.step = 'car';
     return ask(call, say(lang, 'askCar', { job }));
@@ -305,6 +326,7 @@ function giveQuote(call) {
   }
   const q = pricing.buildQuote({
     code: call.job,
+    codes: call.jobs.length ? call.jobs : [call.job],
     segment: call.car.segment,
     zone: call.area.zone,
     city: call.area.city,
@@ -322,7 +344,7 @@ function giveQuote(call) {
   const s = q.options[q.suggestedN - 1];
   const parts = [
     q.kind === 'fixed'
-      ? say(lang, 'costFixed', { job: pricing.jobName(q.code, lang), price: s.price })
+      ? say(lang, 'costFixed', { job: jobsName(call), price: s.price })
       : say(lang, 'visitNeeded', { fee: q.fee }),
     say(lang, 'sentOptions'),
     say(lang, q.where === 'workshop' ? 'offerPickup' : 'offer', { garage: s.garage, slot: s.slotText }),
@@ -460,6 +482,17 @@ function merge(r, ai, step, text) {
     choice: step === 'choose' ? ai?.choice || r.choice : null,
     // A "no" heard by the rules can never be turned into a booking.
     yesNo: step === 'choose' ? (r.yesNo === 'no' ? 'no' : ai?.yesNo || r.yesNo) : null,
+    change: r.change || ['change_problem', 'change_car', 'change_area'].includes(ai?.intent),
+    changeWhat: { change_problem: 'problem', change_car: 'car', change_area: 'area' }[ai?.intent] || r.changeWhat,
+    addProblem: ai?.intent === 'add_problem',
+    goBack: r.goBack || ai?.intent === 'go_back',
+    faq: ai ? (ai.intent === 'question' ? ai.faq : null) || r.faq : r.faq,
+    // Either ear can spot an attempt to drag the call off topic.
+    offTopic: r.offTopic || ai?.intent === 'off_topic',
+    attack: r.attack,
+    timeDay: step === 'choose' ? ai?.timeDay ?? r.timeDay : null,
+    timePart: step === 'choose' ? ai?.timePart || r.timePart : null,
+    otherTime: step === 'choose' && (r.otherTime || ai?.intent === 'other_time'),
   };
 }
 
@@ -511,6 +544,150 @@ function needsClaude(step, r) {
  * `heardLang` is the language speech recognition detected, if any.
  * Returns null if the call id is unknown.
  */
+/* ---------- turns that are not a plain answer ---------- */
+
+const FAQ_PHRASE = { fee: 'faqFee', visit: 'faqVisit', final: 'faqFinal', time: 'faqTime', pickup: 'faqPickup', pay: 'faqPay', garages: 'faqGarages' };
+const MAX_OFF_TOPIC = 2;
+const MAX_JOBS = 3;
+
+/** Say something, then the question we were waiting on, without losing our place. */
+function sayThenAgain(call, text) {
+  return payload(call, [text, call.lastQuestion].filter(Boolean).join(' '));
+}
+
+/** Clear what depends on the problem, so a new one starts clean. */
+function resetProblem(call) {
+  Object.assign(call, { job: null, jobs: [], jobCodes: [], causes: null, quote: null, selectedN: null, followUps: 0, problemText: '', problemSummary: null, confidence: null });
+  call.step = 'problem';
+  call.misses = 0;
+}
+
+/**
+ * Callers do not move in a straight line. Before the normal step, handle:
+ * off-topic talk, questions about the service, changing or adding a problem,
+ * changing the car or place, going back, and asking for another visit time.
+ * Returns a reply, or null to carry on with the step as usual.
+ */
+function sideTurn(call, u, text) {
+  const { lang } = call;
+  const useful = u.jobCodes.length || u.car || u.area || u.yesNo || u.choice;
+
+  // Guardrail: only car repair and this booking. Redirect once, then support.
+  if (u.offTopic && (!useful || u.attack)) {
+    call.offTopic += 1;
+    if (call.offTopic >= MAX_OFF_TOPIC) return handoff(call, 'off_topic');
+    return sayThenAgain(call, say(lang, 'offTopic'));
+  }
+
+  // A question about how the service works: a fixed, approved answer.
+  if (u.faq && !u.yesNo && !u.choice && !(call.step === 'problem' && u.jobCodes.length)) {
+    call.misses = 0;
+    return sayThenAgain(call, say(lang, FAQ_PHRASE[u.faq], { fee: pricing.catalogue.inspectionFee }));
+  }
+
+  // Go back one question.
+  if (u.goBack && !useful) {
+    call.misses = 0;
+    if (call.step === 'choose' || call.step === 'city') {
+      call.area = null;
+      call.quote = null;
+      call.step = 'area';
+      return ask(call, say(lang, 'askAreaAgain'));
+    }
+    if (call.step === 'area') {
+      call.car = null;
+      call.step = 'car';
+      return ask(call, say(lang, 'askCarAgain'));
+    }
+    if (call.step === 'car') {
+      resetProblem(call);
+      return ask(call, say(lang, 'changeProblem'));
+    }
+  }
+
+  if (call.step === 'problem' || !call.job) return null;
+
+  // A new or extra problem after we moved on. People remember things late,
+  // so another problem is added, unless they say it replaces the first.
+  const newCodes = u.jobCodes.filter((c) => !call.jobs.includes(c));
+  const replaces = u.changeWhat === 'problem' || (u.change && !u.addProblem && newCodes.length && !u.car && !u.area);
+  if (u.changeWhat === 'problem' && !newCodes.length) {
+    resetProblem(call);
+    return ask(call, say(lang, 'changeProblem'));
+  }
+  let changed = false;
+  if (newCodes.length) {
+    // Before the quotes, the next question already names the job(s), so no extra words.
+    if (replaces) {
+      call.jobs = [newCodes[0]];
+      if (call.quote) call.prefix = say(lang, 'updated');
+    } else {
+      call.jobs = [...call.jobs, newCodes[0]].slice(0, MAX_JOBS);
+      if (call.quote) call.prefix = say(lang, 'addedJob', { job: pricing.jobName(newCodes[0], lang) });
+    }
+    call.job = call.jobs[0];
+    call.jobCodes = call.jobs;
+    if (call.jobs.some((c) => pricing.getJob(c).kind === 'inspect')) call.causes = call.causes || pricing.jobCauses(call.jobs.find((c) => pricing.getJob(c).kind === 'inspect'), lang) || null;
+    changed = true;
+  }
+
+  // "Change the car" / "change my location" with no new value yet: ask for it.
+  if (u.changeWhat === 'car' && !u.car) {
+    call.car = null;
+    call.quote = null;
+    call.step = 'car';
+    call.carAsks = 0;
+    return ask(call, say(lang, 'askCarAgain'));
+  }
+  if (u.changeWhat === 'area' && !u.area) {
+    call.area = null;
+    call.quote = null;
+    call.step = 'area';
+    call.areaAsks = 0;
+    call.cityAsked = false;
+    return ask(call, say(lang, 'askAreaAgain'));
+  }
+
+  // Once quotes are out, a new car, place or problem means new quotes.
+  if (call.quote && call.step === 'choose') {
+    const namedGarage = garageNamed(text, call.quote);
+    if (u.car && call.car && u.car.name !== call.car.name) {
+      call.car = u.car;
+      changed = true;
+    }
+    if (u.area && !namedGarage && call.area && u.area.name !== call.area.name) {
+      call.area = u.area;
+      call.cityAsked = false;
+      changed = true;
+    }
+    if (changed) {
+      if (!call.prefix) call.prefix = say(lang, 'updated');
+      return giveQuote(call);
+    }
+
+    // A different visit time from the garage on offer.
+    if (u.timeDay !== null || u.timePart || u.otherTime) {
+      const o = call.quote.options[call.selectedN - 1];
+      const g = pricing.catalogue.garages.find((x) => x.id === o.garageId);
+      const slot = pricing.slotFor(clock(), g.leadHours, { day: u.timeDay, part: u.timePart, after: u.otherTime && u.timeDay === null && !u.timePart ? o.slot : null });
+      call.misses = 0;
+      if (!slot) return ask(call, say(lang, 'timeNone', { garage: o.garage, slot: o.slotText }));
+      o.slot = { dayOffset: slot.dayOffset, startHour: slot.startHour };
+      o.slotText = slotText(lang, slot.dayOffset, slot.startHour);
+      o.slotTextEn = slotText('en', slot.dayOffset, slot.startHour);
+      if (u.yesNo === 'yes') return book(call);
+      return ask(call, say(lang, 'timeOk', { garage: o.garage, slot: o.slotText }));
+    }
+  }
+  // A changed or added problem before the quotes: carry on asking for what is missing.
+  if (changed) {
+    if (u.car) call.car = u.car;
+    if (u.area) call.area = u.area;
+    return continueAfterProblem(call);
+  }
+  return null;
+}
+
 async function handleTurn(callId, rawText, heardLang = null) {
   const call = getCall(callId);
   if (!call) return null;
@@ -558,6 +735,9 @@ async function handleTurn(callId, rawText, heardLang = null) {
   if (u.complaint) return handoff(call, 'complaint', u.handoffNote);
   if (u.wantsHuman) return handoff(call, 'caller_asked', u.handoffNote);
   if (u.repeat && call.lastQuestion) return payload(call, call.lastQuestion);
+
+  const side = sideTurn(call, u, text);
+  if (side) return side;
 
   if (u.problemSummary) call.problemSummary = u.problemSummary;
   if (u.car) call.car = u.car;

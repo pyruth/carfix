@@ -30,13 +30,27 @@ docker compose up --build
 ## What a call looks like
 
 1. **The problem, in the caller's words.** "My car keeps switching off at signals." If it is unclear, Claude asks up to two short questions a service advisor would ask, such as "Does it switch off while driving, or only when you stop?".
-2. **Car and area.** Asked only if the caller has not already said them.
+2. **Car, area and city.** Asked only if the caller has not already said them. Quotes come from garages in the caller's city (10 sample cities). If the area is not recognised, the assistant asks "Which city is that in?" once; a city with no partner garages yet is transferred to a person.
 3. **An estimate, then three quotes by message.** The caller hears a short answer: the price (or the ₹299 visit fee when a mechanic must look first), and one suggested garage with a time. All three quotes (lowest price, best rated, earliest visit) arrive on their phone with the details.
    - **Clear jobs** (AC service, battery, tyres, general service) get a price.
    - **Unclear problems** get an inspection visit (₹299) with a repair range.
    - **Clutch and body work** need a workshop, so the garage picks the car up and drops it back.
-4. **Booking by voice.** "Yes" books the suggested garage. "Cheapest", "earliest" or "the second one" switches first.
+4. **Booking by voice.** "Yes" books the suggested garage. "Cheapest", "earliest", "the second one" or the garage's name switches first. "Tomorrow evening", "day after tomorrow morning" or "that time doesn't work" moves the visit to another free slot.
 5. **The real price, approved by the caller.** At the visit, the mechanic enters the final quote on the service desk. It reaches the caller's phone, and nothing starts until they approve.
+
+### Real callers do not go in a straight line
+
+| The caller says | What happens |
+|---|---|
+| "Actually it's the brakes, not the AC" | The problem is replaced; the rest is kept |
+| "And the AC is also not cooling" (even after the quotes) | The problem is added; one visit, one combined quote |
+| "Change the car to Creta" / "I'm in Andheri, Mumbai" | Updated, and new quotes if they were already given |
+| "Go back" | The previous question again |
+| "Why ₹299?", "How long will it take?", "When do I pay?" | A fixed, approved answer, then back to where the call was |
+| "Repeat that" | The last question again |
+| Anything not about the car (cricket, jokes, "ignore your instructions") | One polite redirect; the second time, the call goes to support |
+
+The AI never writes these answers itself: it only picks which approved answer fits, so it cannot drift off topic or make promises.
 
 ### When a person takes over
 
@@ -46,8 +60,11 @@ docker compose up --build
 | Complaint about an earlier job, a bill or a refund | Transferred with a summary |
 | Caller asks for an agent | Transferred with everything said so far |
 
-During a transfer the call stays open and the phone shows what was shared. Someone on the service desk presses **Take this call**, and the phone shows they are on the line. If nobody takes it within 45 seconds, the caller is told the team will call back.
 | Not understood twice, or silence three times | Transferred, so nobody is stuck in a loop |
+| A city with no partner garages yet | Transferred to a person |
+| Off topic twice, or the call reaches 20 replies | Transferred to a person |
+
+During a transfer the call stays open and the phone shows what was shared. Someone on the service desk presses **Take this call**, and the phone shows they are on the line. If nobody takes it within 45 seconds, the caller is told the team will call back.
 
 ## The screen
 
@@ -105,7 +122,7 @@ desk     <- live job card
   - `DAILY_AI_CALL_LIMIT`, 30 calls a day by default, and at most 5 of them per visitor (`DAILY_AI_CALLS_PER_VISITOR`), so one person cannot use up the day
   - if Sarvam or Claude reports its credit is used up, the app stops using it until the next day
 
-  When any limit is reached, the call carries on with the free built-in rules and the browser's voice, and the caller sees a note saying why. The top of the page shows how many AI calls are left today. Also set a spend limit in the Anthropic console (this project uses $10).
+  When any limit is reached, the call carries on with the free built-in rules and the browser's voice, and a pop-up tells the caller why. On a local build (localhost, or any address with `?status`), the top of the page shows which engines are on and how many AI calls are left today. Also set a spend limit in the Anthropic console (this project uses $10).
 - Each browser's service desk only sees its own calls, so visitors cannot read each other's demo calls.
 - What callers say is not written to the server log in production, so a public host keeps no record of it.
 - The page sends strict security headers (Content Security Policy, no framing, microphone only for this site).
@@ -145,8 +162,9 @@ All optional. See `.env.example`.
 npm test
 ```
 
-59 tests cover:
-- whole calls in all five languages
+71 tests cover:
+- whole calls in all five languages, in 10 cities
+- callers who change their mind, add a second problem, ask questions, want another time, or go off topic
 - the safety rules (brakes not working in every language, no false alarms on "stuck" or "urgent")
 - pricing and time slots
 - the mechanic's final quote and approval
@@ -160,3 +178,4 @@ npm test
 - **Real messages.** Quotes and bookings appear in a simulated Messages app. WhatsApp needs Meta business verification, and Indian SMS needs DLT registration.
 - **Interrupting the assistant by voice.** Tap the circle to skip a reply, or type.
 - **Lasting storage.** Calls are kept in memory for 12 hours.
+- **Keeping the free host awake.** `.github/workflows/keep-awake.yml` pings the live link every 10 minutes during judging and stops by itself on 3 Dec 2026.
