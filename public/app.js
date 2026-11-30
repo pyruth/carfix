@@ -233,6 +233,11 @@ function updateInbox(messages) {
   if (!messages) return;
   const fresh = messages.filter((m) => !state.seen.has(m.id));
   state.inbox = messages;
+  // The phone checks for new messages every few seconds. Redraw only when
+  // something changed, so the thread does not flicker or jump while being read.
+  const signature = JSON.stringify(messages);
+  if (signature === state.inboxSignature) return;
+  state.inboxSignature = signature;
   renderThread($('thread'), messages, { onDecide });
   $('threadEmpty').hidden = messages.length > 0;
   for (const m of fresh) {
@@ -453,6 +458,7 @@ function resetCallScreen() {
   notice('');
   stopPolling();
   state.inbox = [];
+  state.inboxSignature = null;
   state.seen.clear();
   state.unread = 0;
   state.sttErrors = 0;

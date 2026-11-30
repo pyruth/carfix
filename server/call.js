@@ -376,6 +376,31 @@ function resolveCar(fromClaude, fromRules) {
 // said, so "Indira Nagar, Lucknow" is not mistaken for Bangalore's Indiranagar.
 const OTHER_CITY = /\b(mumbai|bombay|thane|navi mumbai|pune|nashik|nagpur|delhi|new delhi|noida|gurgaon|gurugram|ghaziabad|faridabad|chennai|madras|coimbatore|kovai|madurai|trichy|tiruchi|salem|hyderabad|secunderabad|warangal|vijayawada|vizag|visakhapatnam|kolkata|calcutta|ahmedabad|surat|vadodara|rajkot|jaipur|lucknow|kanpur|varanasi|agra|patna|ranchi|bhopal|indore|raipur|chandigarh|ludhiana|amritsar|dehradun|kochi|cochin|trivandrum|thiruvananthapuram|goa|bhubaneswar|guwahati|mysore|mysuru|mangalore|mangaluru|hubli|belgaum|belagavi)\b|मुंबई|दिल्ली|पुणे|लखनऊ|जयपुर|कोलकाता|चेन्नई|हैदराबाद|अहमदाबाद|पटना|भोपाल|इंदौर|चंडीगढ़|சென்னை|கோவை|கோயம்புத்தூர்|மதுரை|திருச்சி|சேலம்|ಮೈಸೂರು|ಮಂಗಳೂರು|ಹುಬ್ಬಳ್ಳಿ|ಬೆಳಗಾವಿ|హైదరాబాద్|విజయవాడ|విశాఖ|వరంగల్/i;
 
+// Latin spellings vary ("Nandhi", "Nandi"), so compare without h's.
+const looseLatin = (t) => t.toLowerCase().replace(/h/g, '');
+
+/**
+ * The quote option whose garage the caller named, by the first word of its
+ * name in any language ("நந்திக்கார் புக் பண்ணுங்க" -> Nandi Car Care). When
+ * two are named ("not Kaveri, Nandi"), the last one named is the one they want.
+ */
+function garageNamed(text, quote) {
+  const said = String(text || '');
+  const saidLatin = looseLatin(said);
+  let best = null;
+  for (const o of quote.options) {
+    const g = pricing.catalogue.garages.find((x) => x.id === o.garageId);
+    if (!g) continue;
+    for (const name of Object.values(g.name)) {
+      const first = name.split(/\s+/)[0];
+      if (first.length < 3) continue;
+      const at = /^[a-z]/i.test(first) ? saidLatin.lastIndexOf(looseLatin(first)) : said.lastIndexOf(first);
+      if (at >= 0 && (!best || at > best.at)) best = { at, n: o.n };
+    }
+  }
+  return best ? best.n : null;
+}
+
 function resolveArea(fromClaude, fromRules, text = '', step = '') {
   if (OTHER_CITY.test(String(text)) || OTHER_CITY.test(String(fromClaude || ''))) {
     const said = fromClaude || (step === 'area' ? rules.freeTextAnswer(text) : null);
@@ -546,11 +571,12 @@ async function handleTurn(callId, rawText, heardLang = null) {
 
     case 'choose': {
       const q = call.quote;
-      const n = pricing.optionFor(q, u.choice)?.n || null;
+      const named = garageNamed(text, q);
+      const n = named || pricing.optionFor(q, u.choice)?.n || null;
       if (u.yesNo === 'yes') {
         // "Yes" books the garage the caller last heard offered. Only a named
-        // choice in the same breath ("yes, the cheapest") changes it.
-        if (n && u.choice !== 'suggested') call.selectedN = n;
+        // choice in the same breath ("yes, the cheapest", "book Nandi") changes it.
+        if (n && (named || u.choice !== 'suggested')) call.selectedN = n;
         return book(call);
       }
       if (n) return confirmOption(call, n);

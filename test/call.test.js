@@ -277,3 +277,22 @@ test('A real sentence in another language still switches the call', async () => 
   const r2 = await call.handleTurn(e.callId, 'my car AC is not cooling at all', 'en');
   assert.equal(r2.lang, 'en');
 });
+
+test('Naming a garage books that garage, not the suggested one', async () => {
+  // The caller's own words from a real call: "don't want that? Nandhi car, book Nandhi car."
+  const quoted = await play('ta', ['என் கார் ஏசி வேலை செய்யல', 'ஸ்விஃப்ட்', 'அண்ணா நகர் சென்னை']);
+  const names = quoted.agent.quote.options.map((o) => o.garage);
+  assert.ok(names.includes('Nandi Car Care') && !quoted.agent.quote.options.find((o) => o.garage === 'Nandi Car Care').suggested, names.join());
+  const r = await call.handleTurn(quoted.callId, 'காம்பேடி வேணா? நந்திக்கார், நந்திக்கார் புக் பண்ணுங்க.');
+  assert.equal(r.agent.status, 'booked');
+  assert.equal(r.agent.booking.garageId, 'nandi');
+
+  // In English letters, another spelling, after turning down a different garage.
+  const en = await play('en', ['My AC is not cooling', 'Swift', 'Indiranagar']);
+  // A "not" in the sentence means it checks before booking.
+  const asked = await call.handleTurn(en.callId, 'not Kaveri, book Nandhi please');
+  assert.match(asked.say, /^Nandi Car Care.*Shall I book it\?$/);
+  const r2 = await call.handleTurn(en.callId, 'yes');
+  assert.equal(r2.agent.status, 'booked');
+  assert.equal(r2.agent.booking.garageId, 'nandi');
+});
