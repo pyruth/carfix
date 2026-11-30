@@ -406,10 +406,12 @@ function book(call) {
 /* ---------- understanding: rules always, Claude when switched on ---------- */
 
 function resolveCar(fromClaude, fromRules) {
+  const claudeCar = fromClaude ? rules.detectCar(rules.normalize(fromClaude), true) : null;
+  // Claude hears "a Creta, not a Swift"; a known car from Claude wins over the rules.
+  if (claudeCar) return claudeCar;
   if (fromRules) return fromRules;
   if (!fromClaude) return null;
-  const norm = rules.normalize(fromClaude);
-  return rules.detectCar(norm, true) || { name: fromClaude, segment: pricing.catalogue.defaultSegment, known: false };
+  return { name: fromClaude, segment: pricing.catalogue.defaultSegment, known: false };
 }
 
 // Cities where we have no partner garages yet. Naming one hands the call to
@@ -552,7 +554,12 @@ const MAX_JOBS = 3;
 
 /** Say something, then the question we were waiting on, without losing our place. */
 function sayThenAgain(call, text) {
-  return payload(call, [text, call.lastQuestion].filter(Boolean).join(' '));
+  // At the quotes, a short "Shall I book X?" rather than reading every price again.
+  const again =
+    call.step === 'choose' && call.quote
+      ? say(call.lang, 'askChoiceAgain', { garage: call.quote.options[call.selectedN - 1].garage })
+      : call.lastQuestion;
+  return payload(call, [text, again].filter(Boolean).join(' '));
 }
 
 /** Clear what depends on the problem, so a new one starts clean. */

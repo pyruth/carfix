@@ -81,13 +81,27 @@ const carMatchers = catalogue.cars.map((c) => ({
 }));
 
 /** allowWeak: only right after "which car?", so "city" means Honda City. */
-function detectCar(norm, allowWeak = false) {
-  for (const m of carMatchers) {
-    if (m.strong(norm) || (allowWeak && m.weak(norm))) {
-      return { name: m.car.name, segment: m.car.segment, known: true };
-    }
+// "a Creta, not a Swift" / "Swift nahi, Creta": the car said with "not" is not the one.
+const NOT_BEFORE = /(^|\s)(not|no)\s+(a\s+|an\s+|the\s+)?$/;
+const NOT_AFTER = /^\s*(nahi|nahin|illa|illai|alla|kaadu|नहीं|ಅಲ್ಲ|இல்ல|இல்லை|కాదు)(\s|$)/;
+function negated(norm, car) {
+  for (const alias of car.aliases || []) {
+    const a = normalize(alias);
+    const at = a ? norm.indexOf(a) : -1;
+    if (at < 0) continue;
+    if (NOT_BEFORE.test(norm.slice(0, at)) || NOT_AFTER.test(norm.slice(at + a.length))) return true;
   }
-  return null;
+  return false;
+}
+
+function detectCar(norm, allowWeak = false) {
+  const found = carMatchers.filter((m) => m.strong(norm) || (allowWeak && m.weak(norm)));
+  if (!found.length) return null;
+  let m = found.find((x) => !negated(norm, x.car));
+  // Only the car they said "not" to was clear: look again for the one they meant.
+  if (!m) m = carMatchers.find((x) => (x.strong(norm) || x.weak(norm)) && !negated(norm, x.car));
+  if (!m) return null;
+  return { name: m.car.name, segment: m.car.segment, known: true };
 }
 
 const areaMatchers = catalogue.areas.map((a) => ({ area: a, find: makeList(a.aliases) }));

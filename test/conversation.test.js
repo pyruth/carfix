@@ -46,7 +46,7 @@ test('A second problem remembered later is added to the same visit', async () =>
 test('Changing the car or the place after the quotes gives new quotes', async () => {
   const q = await play('en', ['My AC is not cooling', 'Swift', 'Koramangala']);
   const swiftPrice = q.agent.quote.options[0].price;
-  const creta = await call.handleTurn(q.callId, 'sorry, change the car to Creta');
+  const creta = await call.handleTurn(q.callId, 'sorry, it is a Creta, not a Swift');
   assert.equal(creta.agent.car.name, 'Hyundai Creta');
   assert.match(creta.say, /^Okay, updated\./);
   assert.ok(creta.agent.quote.options[0].price > swiftPrice, 'an SUV costs more');
@@ -70,7 +70,7 @@ test('Questions get a fixed answer, then the call carries on', async () => {
   const q = await play('en', ['my car keeps switching off at signals', 'Creta', 'Whitefield']);
   const fee = await call.handleTurn(q.callId, 'why do I have to pay 299?');
   assert.match(fee.say, /^The 299 rupee visit is for the mechanic/);
-  assert.match(fee.say, /Shall I book it\?$/); // back to the question we were on
+  assert.match(fee.say, /Shall I book .+\? Please say yes or no\.$/); // back to the question, briefly
   assert.equal(fee.agent.step, 'choose');
   const time = await call.handleTurn(q.callId, 'how long will it take?');
   assert.match(time.say, /one to two hours/);
