@@ -1,0 +1,27 @@
+# Start with:  docker compose up --build
+# Then open:   http://localhost:3000
+#
+# Keys are read from a .env file next to this one (see .env.example) and passed
+# in at run time. They are never built into the image. With no keys, the app
+# runs on the built-in rules and the browser's own voice.
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      BRAND_NAME: ${BRAND_NAME:-CarFix}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CARFIX_CLAUDE_MODEL: ${CARFIX_CLAUDE_MODEL:-claude-opus-5-5}
+      CARFIX_CLAUDE_EFFORT: ${CARFIX_CLAUDE_EFFORT:-low}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      DAILY_AI_CALL_LIMIT: ${DAILY_AI_CALL_LIMIT:-30}
+      DAILY_AI_CALLS_PER_VISITOR: ${DAILY_AI_CALLS_PER_VISITOR:-5}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped

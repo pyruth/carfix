@@ -1,0 +1,166 @@
+{
+  "_note": "SAMPLE DATA ONLY. Garages, ratings and prices are invented for the prototype. They are not real businesses or real quotes.",
+  "currency": "INR",
+  "inspectionFee": 299,
+  "segments": { "hatchback": 1.0, "sedan": 1.2, "suv": 1.45 },
+  "defaultSegment": "hatchback",
+
+  "jobs": [
+    {
+      "code": "BRK-SVC", "kind": "fixed", "where": "doorstep", "range": [1800, 4200],
+      "describe": "Brake pads or discs: squeaking or grinding when braking, soft pedal, brake vibration. Not for brakes that have stopped working (that is an emergency).",
+      "name": { "en": "brake repair", "hi": "ब्रेक की मरम्मत", "kn": "ಬ್ರೇಕ್ ರಿಪೇರಿ", "ta": "பிரேக் ரிப்பேர்", "te": "బ్రేక్ రిపేర్" },
+      "keywords": ["brake", "brakes", "braking", "break", "breaks", "ब्रेक", "ಬ್ರೇಕ್", "பிரேக்", "ப்ரேக்", "బ్రేక్"]
+    },
+    {
+      "code": "CLUTCH", "kind": "fixed", "where": "workshop", "range": [5500, 11000],
+      "describe": "Clutch slipping, hard clutch pedal, gears hard to shift or grinding gears.",
+      "name": { "en": "clutch repair", "hi": "क्लच की मरम्मत", "kn": "ಕ್ಲಚ್ ರಿಪೇರಿ", "ta": "கிளட்ச் ரிப்பேர்", "te": "క్లచ్ రిపేర్" },
+      "keywords": ["clutch", "gear", "gears", "gearbox", "क्लच", "गियर", "गेयर", "ಕ್ಲಚ್", "ಗೇರ್", "ಗಿಯರ್", "கிளட்ச்", "க்ளட்ச்", "கியர்", "క్లచ్", "గేర్"]
+    },
+    {
+      "code": "AC-SVC", "kind": "fixed", "where": "doorstep", "range": [1500, 3200],
+      "describe": "AC not cooling, weak airflow, AC smell, AC gas top-up.",
+      "name": { "en": "AC service", "hi": "एसी सर्विस", "kn": "ಎಸಿ ಸರ್ವಿಸ್", "ta": "ஏசி சர்வீஸ்", "te": "ఏసీ సర్వీస్" },
+      "keywords": ["ac", "a c", "a/c", "air conditioner", "air conditioning", "aircon", "cooling", "thanda", "एसी", "ए सी", "कूलिंग", "ठंडा", "ठंडी", "ಎಸಿ", "ಏಸಿ", "ಎ ಸಿ", "ಕೂಲಿಂಗ್", "ತಂಪ", "ஏசி", "ஏ சி", "கூலிங்", "குளிர்", "ఏసీ", "ఏ సి", "కూలింగ్", "చల్ల"]
+    },
+    {
+      "code": "BAT-REPL", "kind": "fixed", "where": "doorstep", "range": [3800, 6500],
+      "describe": "The caller already knows the battery is dead or old and wants a new battery fitted.",
+      "name": { "en": "battery replacement", "hi": "बैटरी बदलना", "kn": "ಬ್ಯಾಟರಿ ಬದಲಾವಣೆ", "ta": "பேட்டரி மாற்றம்", "te": "బ్యాటరీ మార్పు" },
+      "keywords": ["new battery", "battery change", "change battery", "change the battery", "replace battery", "replace the battery", "battery replacement", "battery badal", "बैटरी बदल", "नई बैटरी", "ಬ್ಯಾಟರಿ ಬದಲ", "ಹೊಸ ಬ್ಯಾಟರಿ", "பேட்டரி மாத்த", "பேட்டரி மாற்ற", "புது பேட்டரி", "బ్యాటరీ మార్చ", "కొత్త బ్యాటరీ"]
+    },
+    {
+      "code": "START-DIAG", "kind": "inspect", "where": "doorstep", "range": [1500, 8000],
+      "describe": "Car will not start, slow cranking, clicking on start, battery keeps draining, battery warning light.",
+      "name": { "en": "starting problem check", "hi": "स्टार्टिंग की जाँच", "kn": "ಸ್ಟಾರ್ಟಿಂಗ್ ತಪಾಸಣೆ", "ta": "ஸ்டார்ட்டிங் பரிசோதனை", "te": "స్టార్టింగ్ చెకప్" },
+      "causes": { "en": "the battery, the alternator or the starter", "hi": "बैटरी, अल्टरनेटर या स्टार्टर", "kn": "ಬ್ಯಾಟರಿ, ಆಲ್ಟರ್ನೇಟರ್ ಅಥವಾ ಸ್ಟಾರ್ಟರ್", "ta": "பேட்டரி, ஆல்டர்னேட்டர் அல்லது ஸ்டார்ட்டர்", "te": "బ్యాటరీ, ఆల్టర్నేటర్ లేదా స్టార్టర్" },
+      "keywords": ["battery", "self start", "not starting", "won't start", "wont start", "does not start", "doesn't start", "start nahi", "start nahin", "बैटरी", "बैट्री", "स्टार्ट नहीं", "चालू नहीं", "ಬ್ಯಾಟರಿ", "ಸ್ಟಾರ್ಟ್ ಆಗ", "பேட்டரி", "ஸ்டார்ட் ஆக", "బ్యాటరీ", "స్టార్ట్ అవ్వ", "స్టార్ట్ కావ"]
+    },
+    {
+      "code": "SUSP-DIAG", "kind": "inspect", "where": "workshop", "range": [1500, 9000],
+      "describe": "Shaking or vibration while driving, car pulling to one side, knocking over bumps, hard or loose steering, wheel alignment.",
+      "name": { "en": "suspension and steering check", "hi": "सस्पेंशन और स्टीयरिंग की जाँच", "kn": "ಸಸ್ಪೆನ್ಷನ್ ಮತ್ತು ಸ್ಟೀರಿಂಗ್ ತಪಾಸಣೆ", "ta": "சஸ்பென்ஷன் மற்றும் ஸ்டீயரிங் பரிசோதனை", "te": "సస్పెన్షన్ మరియు స్టీరింగ్ చెకప్" },
+      "causes": { "en": "worn suspension parts or wheel alignment", "hi": "सस्पेंशन के घिसे पुर्ज़े या व्हील अलाइनमेंट", "kn": "ಸವೆದ ಸಸ್ಪೆನ್ಷನ್ ಭಾಗಗಳು ಅಥವಾ ವೀಲ್ ಅಲೈನ್‌ಮೆಂಟ್", "ta": "தேய்ந்த சஸ்பென்ஷன் பாகங்கள் அல்லது வீல் அலைன்மென்ட்", "te": "అరిగిన సస్పెన్షన్ భాగాలు లేదా వీల్ అలైన్‌మెంట్" },
+      "keywords": ["suspension", "steering", "alignment", "shaking", "shakes", "vibrating", "vibration", "vibrates", "pulling", "wobble", "सस्पेंशन", "स्टीयरिंग", "अलाइनमेंट", "हिल रही", "कांप", "ಸಸ್ಪೆನ್ಷನ್", "ಸ್ಟೀರಿಂಗ್", "ಅಲೈನ್‌ಮೆಂಟ್", "ಅಲುಗಾಡ", "சஸ்பென்ஷன்", "ஸ்டீயரிங்", "அலைன்மென்ட்", "ஆடுது", "குலுங்கு", "సస్పెన్షన్", "స్టీరింగ్", "అలైన్‌మెంట్", "వణుకు", "షేక్"]
+    },
+    {
+      "code": "TYRE-PUNC", "kind": "fixed", "where": "doorstep", "range": [200, 500],
+      "describe": "A flat or punctured tyre that needs a puncture repair.",
+      "name": { "en": "puncture repair", "hi": "पंक्चर ठीक करना", "kn": "ಪಂಕ್ಚರ್ ರಿಪೇರಿ", "ta": "பஞ்சர் ரிப்பேர்", "te": "పంక్చర్ రిపేర్" },
+      "keywords": ["puncture", "punctured", "puncher", "flat tyre", "flat tire", "tyre is flat", "tire is flat", "पंचर", "पंक्चर", "ಪಂಕ್ಚರ್", "ಪಂಚರ್", "பஞ்சர்", "పంక్చర్", "పంచర్"]
+    },
+    {
+      "code": "TYRE-REPL", "kind": "fixed", "where": "doorstep", "range": [3200, 5800],
+      "describe": "Worn, cracked or bald tyres that need replacing (price is per tyre).",
+      "name": { "en": "tyre replacement", "hi": "टायर बदलना", "kn": "ಟೈರ್ ಬದಲಾವಣೆ", "ta": "டயர் மாற்றம்", "te": "టైర్ మార్పు" },
+      "keywords": ["tyre", "tyres", "tire", "tires", "wheel", "टायर", "ಟೈರ್", "ಟಯರ್", "டயர்", "టైర్", "టైరు"]
+    },
+    {
+      "code": "COOL-DIAG", "kind": "inspect", "where": "doorstep", "range": [1200, 7000],
+      "describe": "Engine overheating, temperature needle high, coolant leak, radiator problems, steam from the bonnet.",
+      "name": { "en": "overheating check", "hi": "ओवरहीटिंग की जाँच", "kn": "ಓವರ್‌ಹೀಟಿಂಗ್ ತಪಾಸಣೆ", "ta": "ஓவர்ஹீட்டிங் பரிசோதனை", "te": "ఓవర్‌హీటింగ్ చెకప్" },
+      "causes": { "en": "low coolant, a leak or the radiator fan", "hi": "कूलेंट की कमी, लीक या रेडिएटर फैन", "kn": "ಕೂಲೆಂಟ್ ಕಡಿಮೆ, ಲೀಕ್ ಅಥವಾ ರೇಡಿಯೇಟರ್ ಫ್ಯಾನ್", "ta": "கூலண்ட் குறைவு, லீக் அல்லது ரேடியேட்டர் ஃபேன்", "te": "కూలెంట్ తక్కువ, లీక్ లేదా రేడియేటర్ ఫ్యాన్" },
+      "keywords": ["overheat", "overheating", "over heating", "heating up", "temperature", "coolant", "radiator", "ओवरहीट", "गरम हो", "गर्म हो", "रेडिएटर", "कूलेंट", "ಓವರ್‌ಹೀಟ್", "ಬಿಸಿ ಆಗ", "ರೇಡಿಯೇಟರ್", "ஓவர்ஹீட்", "சூடாகுது", "சூடு ஆகுது", "ரேடியேட்டர்", "ఓవర్‌హీట్", "వేడెక్కు", "రేడియేటర్"]
+    },
+    {
+      "code": "DENT", "kind": "fixed", "where": "workshop", "range": [2500, 5500],
+      "describe": "Dents, scratches and paint work on the body (price is per panel).",
+      "name": { "en": "dent and paint work", "hi": "डेंट और पेंट का काम", "kn": "ಡೆಂಟ್ ಮತ್ತು ಪೇಂಟ್ ಕೆಲಸ", "ta": "டென்ட் மற்றும் பெயிண்ட் வேலை", "te": "డెంట్ మరియు పెయింట్ పని" },
+      "keywords": ["dent", "dents", "dented", "scratch", "scratches", "paint", "painting", "bumper", "डेंट", "स्क्रैच", "खरोंच", "पेंट", "ಡೆಂಟ್", "ಗೀರು", "ಸ್ಕ್ರಾಚ್", "ಪೇಂಟ್", "டென்ட்", "கீறல்", "ஸ்கிராட்ச்", "பெயிண்ட்", "డెంట్", "గీత", "స్క్రాచ్", "పెయింట్"]
+    },
+    {
+      "code": "WASH", "kind": "fixed", "where": "doorstep", "range": [500, 1500],
+      "describe": "Car wash, interior cleaning, polishing.",
+      "name": { "en": "car wash and cleaning", "hi": "कार वॉश और सफाई", "kn": "ಕಾರ್ ವಾಶ್ ಮತ್ತು ಕ್ಲೀನಿಂಗ್", "ta": "கார் வாஷ் மற்றும் சுத்தம்", "te": "కార్ వాష్ మరియు క్లీనింగ్" },
+      "keywords": ["wash", "washing", "cleaning", "clean", "polish", "polishing", "detailing", "वॉश", "वाश", "धुलाई", "सफाई", "पॉलिश", "ವಾಶ್", "ವಾಷ್", "ಕ್ಲೀನಿಂಗ್", "ಪಾಲಿಶ್", "வாஷ்", "கிளீனிங்", "பாலிஷ்", "వాష్", "క్లీనింగ్", "పాలిష్"]
+    },
+    {
+      "code": "ELEC-MINOR", "kind": "fixed", "where": "doorstep", "range": [400, 2500],
+      "describe": "Small electrical faults: headlights, indicators, horn, wipers, power windows, music system.",
+      "name": { "en": "lights and electrical repair", "hi": "लाइट और बिजली का काम", "kn": "ಲೈಟ್ ಮತ್ತು ಎಲೆಕ್ಟ್ರಿಕಲ್ ರಿಪೇರಿ", "ta": "லைட் மற்றும் எலக்ட்ரிக்கல் ரிப்பேர்", "te": "లైట్ మరియు ఎలక్ట్రికల్ రిపేర్" },
+      "keywords": ["headlight", "headlights", "head light", "tail light", "indicator", "horn", "wiper", "wipers", "power window", "window not", "हेडलाइट", "इंडिकेटर", "हॉर्न", "वाइपर", "ಹೆಡ್‌ಲೈಟ್", "ಇಂಡಿಕೇಟರ್", "ಹಾರ್ನ್", "ವೈಪರ್", "ஹெட்லைட்", "இண்டிகேட்டர்", "ஹாரன்", "வைப்பர்", "హెడ్‌లైట్", "ఇండికేటర్", "హారన్", "వైపర్"]
+    },
+    {
+      "code": "ENG-DIAG", "kind": "inspect", "where": "doorstep", "range": [1500, 9000],
+      "describe": "Engine switching off or stalling, rough idle, loss of power or pickup, poor mileage, engine noise, smoke from the exhaust, check-engine or warning light.",
+      "name": { "en": "engine check", "hi": "इंजन की जाँच", "kn": "ಇಂಜಿನ್ ತಪಾಸಣೆ", "ta": "இன்ஜின் பரிசோதனை", "te": "ఇంజన్ చెకప్" },
+      "causes": { "en": "a fuel, sensor or ignition fault", "hi": "फ्यूल, सेंसर या इग्निशन की खराबी", "kn": "ಫ್ಯೂಯಲ್, ಸೆನ್ಸರ್ ಅಥವಾ ಇಗ್ನಿಷನ್ ದೋಷ", "ta": "ஃப்யூயல், சென்சார் அல்லது இக்னிஷன் கோளாறு", "te": "ఫ్యూయల్, సెన్సార్ లేదా ఇగ్నిషన్ లోపం" },
+      "keywords": ["engine", "noise", "noisy", "sound", "awaaz", "awaz", "aawaz", "smoke", "check light", "engine light", "warning light", "mileage", "pickup", "switching off", "switches off", "switch off", "turning off", "turned off", "turns off", "shuts off", "shutting off", "stalls", "stalling", "stops while driving", "stops suddenly", "keeps stopping", "band ho", "bar bar band", "इंजन", "आवाज", "धुआं", "धुआ", "माइलेज", "पिकअप", "बंद हो", "ಇಂಜಿನ್", "ಎಂಜಿನ್", "ಶಬ್ದ", "ಸದ್ದು", "ಹೊಗೆ", "ಮೈಲೇಜ್", "ಆಫ್ ಆಗ", "இன்ஜின்", "என்ஜின்", "இஞ்சின்", "சத்தம்", "புகை", "மைலேஜ்", "ஆஃப் ஆகுது", "நின்னுடுது", "ఇంజన్", "ఇంజిన్", "శబ్దం", "సౌండ్", "పొగ", "మైలేజ్", "ఆగిపోతుంది", "ఆఫ్ అవుతుంది"]
+    },
+    {
+      "code": "GEN-SVC", "kind": "fixed", "where": "doorstep", "range": [2800, 4200],
+      "describe": "Routine general service: oil change, filters, top-ups, overall check. Also when the caller just wants their car serviced.",
+      "name": { "en": "general service", "hi": "जनरल सर्विस", "kn": "ಜನರಲ್ ಸರ್ವಿಸ್", "ta": "ஜெனரல் சர்வீஸ்", "te": "జనరల్ సర్వీస్" },
+      "keywords": ["service", "servicing", "oil change", "oil", "check up", "checkup", "सर्विस", "सर्विसिंग", "ऑयल", "ऑइल", "ಸರ್ವಿಸ್", "ಸರ್ವೀಸ್", "ಆಯಿಲ್", "சர்வீஸ்", "ஆயில்", "సర్వీస్", "సర్వీసింగ్", "ఆయిల్"]
+    },
+    {
+      "code": "GEN-INSPECT", "kind": "inspect", "where": "doorstep", "range": [500, 6000],
+      "describe": "A car problem that is real but unclear, or does not fit any other job. A mechanic visits to find the cause.",
+      "name": { "en": "check-up visit", "hi": "जाँच के लिए विज़िट", "kn": "ತಪಾಸಣೆ ಭೇಟಿ", "ta": "பரிசோதனை வருகை", "te": "చెకప్ విజిట్" },
+      "keywords": []
+    }
+  ],
+
+  "garages": [
+    { "id": "kaveri", "rating": 4.6, "reviews": 1180, "priceFactor": 1.0, "leadHours": 3, "zones": ["south", "east", "central"], "base": "Koramangala",
+      "name": { "en": "Kaveri Auto Works", "hi": "कावेरी ऑटो वर्क्स", "kn": "ಕಾವೇರಿ ಆಟೋ ವರ್ಕ್ಸ್", "ta": "காவேரி ஆட்டோ வொர்க்ஸ்", "te": "కావేరి ఆటో వర్క్స్" } },
+    { "id": "nandi", "rating": 4.8, "reviews": 2040, "priceFactor": 1.12, "leadHours": 18, "zones": ["north", "central", "west"], "base": "Hebbal",
+      "name": { "en": "Nandi Car Care", "hi": "नंदी कार केयर", "kn": "ನಂದಿ ಕಾರ್ ಕೇರ್", "ta": "நந்தி கார் கேர்", "te": "నంది కార్ కేర్" } },
+    { "id": "lalbagh", "rating": 4.3, "reviews": 640, "priceFactor": 0.9, "leadHours": 6, "zones": ["south", "central"], "base": "Jayanagar",
+      "name": { "en": "Lalbagh Motors", "hi": "लालबाग मोटर्स", "kn": "ಲಾಲ್‌ಬಾಗ್ ಮೋಟಾರ್ಸ್", "ta": "லால்பாக் மோட்டார்ஸ்", "te": "లాల్‌బాగ్ మోటార్స్" } },
+    { "id": "varthur", "rating": 4.5, "reviews": 910, "priceFactor": 1.04, "leadHours": 4, "zones": ["east"], "base": "Whitefield",
+      "name": { "en": "Varthur Wheels", "hi": "वर्तूर व्हील्स", "kn": "ವರ್ತೂರು ವೀಲ್ಸ್", "ta": "வர்தூர் வீல்ஸ்", "te": "వర్తూర్ వీల్స్" } },
+    { "id": "cubbon", "rating": 4.7, "reviews": 1560, "priceFactor": 1.1, "leadHours": 5, "zones": ["central", "east", "north"], "base": "Indiranagar",
+      "name": { "en": "Cubbon Garage", "hi": "कब्बन गैराज कंपनी", "kn": "ಕಬ್ಬನ್ ಗ್ಯಾರೇಜ್ ಕಂಪನಿ", "ta": "கப்பன் கேரேஜ் கம்பெனி", "te": "కబ్బన్ గ్యారేజ్ కంపెనీ" } },
+    { "id": "silkboard", "rating": 4.4, "reviews": 720, "priceFactor": 0.94, "leadHours": 2, "zones": ["south", "east"], "base": "BTM Layout",
+      "name": { "en": "Silk Board Auto Hub", "hi": "सिल्क बोर्ड ऑटो हब", "kn": "ಸಿಲ್ಕ್ ಬೋರ್ಡ್ ಆಟೋ ಹಬ್", "ta": "சில்க் போர்டு ஆட்டோ ஹப்", "te": "సిల్క్ బోర్డ్ ఆటో హబ్" } },
+    { "id": "sampige", "rating": 4.6, "reviews": 830, "priceFactor": 1.0, "leadHours": 8, "zones": ["west", "north", "central"], "base": "Malleshwaram",
+      "name": { "en": "Sampige Motors", "hi": "संपिगे मोटर्स", "kn": "ಸಂಪಿಗೆ ಮೋಟಾರ್ಸ್", "ta": "சம்பிகே மோட்டார்ஸ்", "te": "సంపిగె మోటార్స్" } }
+  ],
+
+  "cars": [
+    { "name": "Maruti Dzire", "segment": "sedan", "aliases": ["swift dzire", "dzire", "desire", "डिजायर", "ಡಿಜೈರ್", "டிசையர்", "డిజైర్"] },
+    { "name": "Maruti Swift", "segment": "hatchback", "aliases": ["swift", "स्विफ्ट", "ಸ್ವಿಫ್ಟ್", "ஸ்விஃப்ட்", "ஸ்விப்ட்", "స్విఫ్ట్"] },
+    { "name": "Maruti Baleno", "segment": "hatchback", "aliases": ["baleno", "बलेनो", "ಬಲೆನೊ", "ಬಲೇನೋ", "பலேனோ", "బలెనో"] },
+    { "name": "Maruti WagonR", "segment": "hatchback", "aliases": ["wagon r", "wagonr", "वैगन आर", "वैगनआर", "ವ್ಯಾಗನ್ ಆರ್", "வேகன் ஆர்", "వ్యాగన్ ఆర్"] },
+    { "name": "Maruti Alto", "segment": "hatchback", "aliases": ["alto", "ऑल्टो", "आल्टो", "ಆಲ್ಟೊ", "ಆಲ್ಟೋ", "ஆல்டோ", "ఆల్టో"] },
+    { "name": "Maruti Brezza", "segment": "suv", "aliases": ["brezza", "breeza", "ब्रेजा", "ಬ್ರೆಜ್ಜಾ", "பிரெஸ்ஸா", "బ్రెజ్జా"] },
+    { "name": "Maruti Ertiga", "segment": "suv", "aliases": ["ertiga", "अर्टिगा", "ಎರ್ಟಿಗಾ", "எர்டிகா", "ఎర్టిగా"] },
+    { "name": "Hyundai i20", "segment": "hatchback", "aliases": ["i20", "i 20", "आई20", "आई 20", "आई ट्वेंटी", "ಐ20", "ಐ 20", "ஐ20", "ஐ 20", "ఐ20", "ఐ 20"] },
+    { "name": "Hyundai i10", "segment": "hatchback", "aliases": ["i10", "i 10", "आई10", "आई 10", "आई टेन", "ಐ10", "ಐ 10", "ஐ10", "ஐ 10", "ఐ10", "ఐ 10"] },
+    { "name": "Hyundai Verna", "segment": "sedan", "aliases": ["verna", "वरना", "वर्ना", "ವರ್ನಾ", "வெர்னா", "వెర్నా"] },
+    { "name": "Hyundai Creta", "segment": "suv", "aliases": ["creta", "क्रेटा", "ಕ್ರೆಟಾ", "கிரெட்டா", "க்ரெட்டா", "క్రెటా"] },
+    { "name": "Honda City", "segment": "sedan", "aliases": ["honda city", "होंडा सिटी", "ಹೋಂಡಾ ಸಿಟಿ", "ஹோண்டா சிட்டி", "హోండా సిటీ"], "weakAliases": ["city", "सिटी", "ಸಿಟಿ", "சிட்டி", "సిటీ"] },
+    { "name": "Honda Amaze", "segment": "sedan", "aliases": ["amaze", "अमेज", "ಅಮೇಜ್", "அமேஸ்", "అమేజ్"] },
+    { "name": "Tata Nexon", "segment": "suv", "aliases": ["nexon", "नेक्सॉन", "नेक्सन", "ನೆಕ್ಸಾನ್", "நெக்ஸான்", "నెక్సాన్"] },
+    { "name": "Tata Tiago", "segment": "hatchback", "aliases": ["tiago", "टियागो", "ಟಿಯಾಗೊ", "டியாகோ", "టియాగో"] },
+    { "name": "Tata Punch", "segment": "suv", "aliases": ["tata punch", "टाटा पंच", "ಟಾಟಾ ಪಂಚ್", "டாடா பஞ்ச்", "టాటా పంచ్"], "weakAliases": ["punch", "पंच", "ಪಂಚ್", "பஞ்ச்", "పంచ్"] },
+    { "name": "Kia Seltos", "segment": "suv", "aliases": ["seltos", "सेल्टोस", "ಸೆಲ್ಟೋಸ್", "செல்டோஸ்", "సెల్టోస్"] },
+    { "name": "Renault Kwid", "segment": "hatchback", "aliases": ["kwid", "quid", "क्विड", "ಕ್ವಿಡ್", "க்விட்", "క్విడ్"] },
+    { "name": "Volkswagen Polo", "segment": "hatchback", "aliases": ["polo", "पोलो", "ಪೋಲೊ", "போலோ", "పోలో"] },
+    { "name": "Toyota Innova", "segment": "suv", "aliases": ["innova", "इनोवा", "ಇನ್ನೋವಾ", "இன்னோவா", "ఇన్నోవా"] },
+    { "name": "Toyota Fortuner", "segment": "suv", "aliases": ["fortuner", "फॉर्च्यूनर", "ಫಾರ್ಚುನರ್", "ஃபார்ச்சூனர்", "ఫార్చ్యూనర్"] },
+    { "name": "Mahindra XUV", "segment": "suv", "aliases": ["xuv", "xuv700", "xuv 700", "xuv300", "xuv 300", "xuv500", "xuv 500", "एक्सयूवी", "ಎಕ್ಸ್‌ಯುವಿ", "எக்ஸ்யூவி", "ఎక్స్‌యూవీ"] },
+    { "name": "Mahindra Scorpio", "segment": "suv", "aliases": ["scorpio", "स्कॉर्पियो", "ಸ್ಕಾರ್ಪಿಯೋ", "ஸ்கார்பியோ", "స్కార్పియో"] },
+    { "name": "Mahindra Thar", "segment": "suv", "aliases": ["thar", "थार", "ಥಾರ್", "தார்", "థార్"] }
+  ],
+
+  "areas": [
+    { "name": "Koramangala", "zone": "south", "aliases": ["koramangla", "koramangala", "कोरमंगला", "ಕೋರಮಂಗಲ", "கோரமங்கலா", "కోరమంగళ"] },
+    { "name": "HSR Layout", "zone": "south", "aliases": ["hsr layout", "hsr", "एचएसआर", "ಎಚ್ಎಸ್ಆರ್", "எச்எஸ்ஆர்", "హెచ్ఎస్ఆర్"] },
+    { "name": "Whitefield", "zone": "east", "aliases": ["whitefield", "white field", "व्हाइटफील्ड", "ವೈಟ್‌ಫೀಲ್ಡ್", "வைட்ஃபீல்ட்", "వైట్‌ఫీల్డ్"] },
+    { "name": "Electronic City", "zone": "south", "aliases": ["electronic city", "electronics city", "इलेक्ट्रॉनिक सिटी", "ಎಲೆಕ್ಟ್ರಾನಿಕ್ ಸಿಟಿ", "எலக்ட்ரானிக் சிட்டி", "ఎలక్ట్రానిక్ సిటీ"] },
+    { "name": "Indiranagar", "zone": "central", "aliases": ["indiranagara", "indiranagar", "indira nagar", "इंदिरानगर", "इंदिरा नगर", "ಇಂದಿರಾನಗರ", "இந்திராநகர்", "இந்திரா நகர்", "ఇందిరానగర్"] },
+    { "name": "Jayanagar", "zone": "south", "aliases": ["jayanagara", "jayanagar", "jaya nagar", "जयनगर", "ಜಯನಗರ", "ஜெயநகர்", "జయనగర్"] },
+    { "name": "JP Nagar", "zone": "south", "aliases": ["jp nagar", "j p nagar", "जेपी नगर", "ಜೆಪಿ ನಗರ", "ஜேபி நகர்", "జేపీ నగర్"] },
+    { "name": "BTM Layout", "zone": "south", "aliases": ["btm layout", "btm", "बीटीएम", "ಬಿಟಿಎಂ", "பிடிஎம்", "బీటీఎం"] },
+    { "name": "Marathahalli", "zone": "east", "aliases": ["marathhalli", "marathahalli", "marathalli", "मराठाहल्ली", "ಮಾರತ್ತಹಳ್ಳಿ", "மாரத்தஹள்ளி", "మారతహళ్ళి"] },
+    { "name": "Hebbal", "zone": "north", "aliases": ["hebbala", "hebbal", "हेब्बाल", "ಹೆಬ್ಬಾಳ", "ஹெப்பால்", "హెబ్బాళ్"] },
+    { "name": "Yelahanka", "zone": "north", "aliases": ["yalahanka", "yelahanka", "येलहंका", "ಯಲಹಂಕ", "யெலஹங்கா", "యెలహంక"] },
+    { "name": "Bellandur", "zone": "east", "aliases": ["bellandur", "बेलंदूर", "ಬೆಳ್ಳಂದೂರು", "பெல்லந்தூர்", "బెల్లందూర్"] },
+    { "name": "Malleshwaram", "zone": "west", "aliases": ["malleshwara", "malleshwaram", "malleswaram", "मल्लेश्वरम", "ಮಲ್ಲೇಶ್ವರಂ", "மல்லேஸ்வரம்", "మల్లేశ్వరం"] },
+    { "name": "Rajajinagar", "zone": "west", "aliases": ["rajajinagara", "rajajinagar", "rajaji nagar", "राजाजीनगर", "ರಾಜಾಜಿನಗರ", "ராஜாஜிநகர்", "రాజాజీనగర్"] },
+    { "name": "Banashankari", "zone": "south", "aliases": ["banashankari", "बनशंकरी", "ಬನಶಂಕರಿ", "பனசங்கரி", "బనశంకరి"] }
+  ]
+}

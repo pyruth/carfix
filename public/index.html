@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CarFix</title>
+  <meta name="description" content="Call in your own language, hear an estimate and book a doorstep mechanic, all in one call.">
+  <meta name="theme-color" content="#e9ecef">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f2c230'/%3E%3Crect x='2.5' y='2.5' width='27' height='27' rx='5' fill='none' stroke='%2314171a' stroke-width='2.5'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='Arial,sans-serif' font-weight='800' font-size='14' fill='%2314171a'%3ECF%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="plate" id="brand">CarFix</span>
+      <span class="brand-line">Voice desk for doorstep car repair · Bangalore</span>
+    </div>
+    <ul class="engines" id="engines" aria-label="What is switched on"></ul>
+  </header>
+
+  <main class="stage">
+    <!-- ============ the caller's phone ============ -->
+    <section class="device" aria-label="Caller's phone">
+      <div class="phone" id="phone" data-screen="home" data-phase="idle">
+        <div class="island" aria-hidden="true"></div>
+        <div class="statusbar" aria-hidden="true">
+          <span id="clock">9:41</span>
+          <span class="sb-icons">
+            <svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+            <svg viewBox="0 0 26 12"><rect x="0.5" y="0.5" width="22" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="7" rx="1.5"/><rect x="24" y="4" width="2" height="4" rx="1"/></svg>
+          </span>
+        </div>
+
+        <!-- notification banner -->
+        <button type="button" class="banner" id="banner" hidden>
+          <span class="banner-icon" aria-hidden="true">CF</span>
+          <span class="banner-text"><b id="bannerTitle"></b><span id="bannerBody"></span></span>
+          <span class="banner-time">now</span>
+        </button>
+
+        <!-- home -->
+        <div class="screen screen-home" id="screenHome">
+          <p class="eyebrow"><span class="dot"></span>Doorstep car repair</p>
+          <h1 class="hero">Car trouble?<br>Just say it.</h1>
+          <p class="hero-sub" id="heroSub"><b>We'll fix it.</b> Speak Kannada, Hindi, Tamil, Telugu or English, hear an estimate, and book a mechanic in one call.</p>
+
+          <fieldset class="langs">
+            <legend id="langLegend">Start in</legend>
+            <div class="lang-row" id="langs"></div>
+          </fieldset>
+
+          <figure class="try">
+            <figcaption>Try saying</figcaption>
+            <blockquote id="sample"></blockquote>
+          </figure>
+
+          <div class="dial">
+            <button type="button" class="call-btn" id="callBtn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
+              <span>Call <span class="brand-name">CarFix</span></span>
+            </button>
+            <p class="fine" id="homeFine">Uses your microphone. Prices are sample data.</p>
+            <button type="button" class="link-btn" id="homeInbox" hidden>View messages</button>
+          </div>
+        </div>
+
+        <!-- in call -->
+        <div class="screen screen-call" id="screenCall">
+          <div class="call-head">
+            <span class="avatar" aria-hidden="true">CF</span>
+            <div class="call-who">
+              <b class="brand-name">CarFix</b>
+              <span id="timer">00:00</span>
+            </div>
+            <span class="lang-chip" id="langChip" title="Language of the conversation"></span>
+          </div>
+
+          <button type="button" class="orb" id="orb" aria-label="Voice activity. Tap to skip while the assistant is speaking.">
+            <canvas id="orbCanvas" width="220" height="220"></canvas>
+          </button>
+          <p class="call-state" id="callState" role="status">Connecting</p>
+
+          <ol class="captions" id="captions" aria-label="Conversation" aria-live="polite"></ol>
+
+          <form class="type-row" id="typeForm" autocomplete="off" hidden>
+            <label class="sr-only" for="typeInput">Type what you want to say</label>
+            <input id="typeInput" type="text" maxlength="300" placeholder="Type instead of speaking">
+            <button type="submit" aria-label="Send">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.6 21 12 3.4 3.4l.1 6.7L15 12 3.5 13.9z"/></svg>
+            </button>
+          </form>
+
+          <div class="call-controls">
+            <button type="button" class="ctl" id="keyboardBtn" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm1 3v2h2V9zm4 0v2h2V9zm4 0v2h2V9zm4 0v2h2V9zM7 14v1.5h10V14z"/></svg>
+              <span>Type</span>
+            </button>
+            <button type="button" class="ctl end" id="endBtn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.39.39.39 1.02 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+              <span>End</span>
+            </button>
+            <button type="button" class="ctl" id="toInboxBtn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7l-4 4V6a2 2 0 0 1 1-2z"/></svg>
+              <span>Messages</span>
+              <span class="badge" id="ctlBadge" hidden></span>
+            </button>
+          </div>
+
+          <div class="transfer" id="transferCard" role="status" hidden>
+            <span class="transfer-badge" id="transferBadge">Transferring</span>
+            <p class="transfer-title" id="transferTitle">Connecting you to the team…</p>
+            <p class="transfer-sub" id="transferSub"></p>
+            <ul class="shared" id="transferShared" aria-label="Shared with the team"></ul>
+            <button type="button" class="pill-btn danger" id="transferEnd">End call</button>
+          </div>
+
+          <div class="ended" id="endedCard" hidden>
+            <p class="ended-title" id="endedTitle">Call ended</p>
+            <p class="ended-sub" id="endedSub"></p>
+            <div class="ended-actions">
+              <button type="button" class="pill-btn" id="endedInbox">Open messages</button>
+              <button type="button" class="pill-btn primary" id="endedNew">New call</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- messages -->
+        <div class="screen screen-inbox" id="screenInbox">
+          <div class="inbox-head">
+            <button type="button" class="back" id="inboxBack" aria-label="Back">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>
+            </button>
+            <span class="avatar small" aria-hidden="true">CF</span>
+            <div><b class="brand-name">CarFix</b><span class="verified">Verified business</span></div>
+          </div>
+          <ol class="thread" id="thread" aria-label="Messages from CarFix" aria-live="polite"></ol>
+          <p class="thread-empty" id="threadEmpty">No messages yet. Your quotes arrive here during the call.</p>
+        </div>
+
+        <nav class="tabbar" id="tabbar" aria-label="Phone">
+          <button type="button" data-tab="call" id="tabCall">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
+            <span>Call</span>
+          </button>
+          <button type="button" data-tab="inbox" id="tabInbox">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7l-4 4V6a2 2 0 0 1 1-2z"/></svg>
+            <span>Messages</span>
+            <span class="badge" id="tabBadge" hidden></span>
+          </button>
+        </nav>
+        <div class="home-indicator" aria-hidden="true"></div>
+      </div>
+      <p class="notice" id="notice" role="alert" hidden></p>
+    </section>
+
+    <!-- ============ the service desk ============ -->
+    <section class="desk" aria-labelledby="deskTitle">
+      <div class="desk-head">
+        <div>
+          <h2 id="deskTitle">Service desk</h2>
+          <p>What your team sees, live, while the caller talks.</p>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Service desk views">
+          <button type="button" role="tab" id="tabLive" aria-selected="true" aria-controls="panelLive">Live call</button>
+          <button type="button" role="tab" id="tabAll" aria-selected="false" aria-controls="panelAll">All calls <span class="count" id="allCount">0</span></button>
+        </div>
+      </div>
+
+      <div class="panel" id="panelLive" role="tabpanel" aria-labelledby="tabLive">
+        <div class="empty" id="liveEmpty">
+          <div class="empty-art" aria-hidden="true">
+            <span class="plate small">CF</span>
+            <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <h3>No call yet</h3>
+          <p>Start a call on the phone. The job card fills in while the caller speaks: the problem, the car, the area, three garage quotes and the booking.</p>
+        </div>
+        <article class="jobcard" id="jobcard" hidden></article>
+      </div>
+
+      <div class="panel" id="panelAll" role="tabpanel" aria-labelledby="tabAll" hidden>
+        <div class="kpis" id="kpis"></div>
+        <div class="calls" id="callsList"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Prototype for Build for Bharat. Garages, ratings and prices are sample data. Best in Chrome or Edge.</p>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

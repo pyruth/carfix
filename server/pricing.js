@@ -1,0 +1,217 @@
+'use strict';
+
+/**
+ * The price database: jobs, garages and how an estimate is worked out.
+ *
+ * Every number the caller hears comes from here, never from the AI. The AI
+ * only picks which job code fits the symptoms.
+ *
+ *   estimate = job price range  x  car size  x  garage price level
+ */
+
+const catalogue = require('./data/catalogue.json');
+const { slotText } = require('./phrases');
+
+const JOBS = new Map(catalogue.jobs.map((j) => [j.code, j]));
+const JOB_CODES = catalogue.jobs.map((j) => j.code);
+const SLOT_STARTS = [9, 11, 13, 15, 17]; // two-hour visit windows, 9 am to 7 pm
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+const SCRIPTS = {
+  hi: /[ऀ-ॿ]/,
+  kn: /[ಀ-೿]/,
+  ta: /[஀-௿]/,
+  te: /[ఀ-౿]/,
+};
+
+/** Round to a number that is easy to say: 450, 2,600, 22,000. */
+const round50 = (n) => {
+  const step = n < 1000 ? 50 : n < 10000 ? 100 : 500;
+  return Math.round(n / step) * step;
+};
+const getJob = (code) => JOBS.get(code) || null;
+const localName = (names, lang) => (names && (names[lang] || names.en)) || '';
+
+/* ---------- names, as they should be spoken in each language ---------- */
+
+const jobName = (code, lang) => localName(getJob(code)?.name, lang);
+const jobCauses = (code, lang) => localName(getJob(code)?.causes, lang);
+
+/** A known name in the caller's script ("ಕ್ರೆಟಾ"), else the English name. */
+function nameInScript(entry, englishName, lang) {
+  const script = SCRIPTS[lang];
+  if (!script || !entry) return englishName;
+  return (entry.aliases || []).find((alias) => script.test(alias)) || englishName;
+}
+
+function spokenCar(car, lang) {
+  if (!car) return '';
+  const entry = catalogue.cars.find((c) => c.name === car.name);
+  return nameInScript(entry, car.name, lang);
+}
+
+function spokenArea(area, lang) {
+  if (!area) return '';
+  const entry = catalogue.areas.find((a) => a.name === area.name);
+  return nameInScript(entry, area.name, lang);
+}
+
+/* ---------- estimates ---------- */
+
+function segmentFactor(segment) {
+  return catalogue.segments[segment] || catalogue.segments[catalogue.defaultSegment];
+}
+
+/** The usual price range for a job on this size of car. */
+function estimateRange(code, segment) {
+  const job = getJob(code);
+  const f = segmentFactor(segment);
+  return { low: round50(job.range[0] * f), high: round50(job.range[1] * f) };
+}
+
+/* ---------- appointment slots (Bangalore time) ---------- */
+
+/** Hours since midnight today, in India Standard Time. */
+function istClock(now) {
+  const d = new Date(now.getTime() + IST_OFFSET_MS);
+  return d.getUTCHours() + d.getUTCMinutes() / 60;
+}
+
+/** The first two-hour window a garage can make, given how much notice it needs. */
+function earliestSlot(now, leadHours) {
+  const ready = istClock(now) + leadHours;
+  for (let day = 0; day < 4; day++) {
+    for (const start of SLOT_STARTS) {
+      if (day * 24 + start >= ready) return { dayOffset: day, startHour: start, waitHours: day * 24 + start - istClock(now) };
+    }
+  }
+  return { dayOffset: 2, startHour: SLOT_STARTS[0], waitHours: 48 };
+}
+
+/* ---------- three quotes ---------- */
+
+function garagesFor(zone) {
+  const byRating = [...catalogue.garages].sort((a, b) => b.rating - a.rating);
+  const local = zone ? byRating.filter((g) => g.zones.includes(zone)) : byRating;
+  // Fewer than three garages cover this area: add the best-rated ones nearby.
+  for (const g of byRating) if (local.length < 3 && !local.includes(g)) local.push(g);
+  return local;
+}
+
+/**
+ * Three garages for one job. The lowest price, the best rated and the
+ * earliest visit are always among them. Each garage carries every label that
+ * is true for it (one garage can be both the cheapest and the earliest), and
+ * the list is ordered by price. One garage is suggested.
+ */
+function buildQuote({ code, segment, zone, lang, now = new Date() }) {
+  const job = getJob(code);
+  const range = estimateRange(code, segment);
+  const f = segmentFactor(segment);
+
+  const candidates = garagesFor(zone).map((g) => {
+    const low = round50(job.range[0] * f * g.priceFactor);
+    const high = round50(job.range[1] * f * g.priceFactor);
+    const slot = earliestSlot(now, g.leadHours);
+    return { garage: g, low, high, price: round50((low + high) / 2), slot };
+  });
+
+  const best = (compare) => [...candidates].sort(compare)[0];
+  const cheapest = best((a, b) => a.price - b.price || b.garage.rating - a.garage.rating);
+  const bestRated = best((a, b) => b.garage.rating - a.garage.rating || a.price - b.price);
+  const earliest = best((a, b) => a.slot.waitHours - b.slot.waitHours || a.price - b.price);
+
+  const minPrice = cheapest.price;
+  const score = (p) => p.garage.rating - (p.price / minPrice - 1) * 1.5 - (p.slot.waitHours / 24) * 0.4;
+
+  const picked = [...new Set([cheapest, bestRated, earliest])];
+  for (const c of [...candidates].sort((a, b) => score(b) - score(a))) {
+    if (picked.length >= 3) break;
+    if (!picked.includes(c)) picked.push(c);
+  }
+  picked.sort((a, b) => a.price - b.price || b.garage.rating - a.garage.rating);
+
+  // Labels are worked out after picking, so every label is true.
+  const tagsFor = (p) =>
+    [
+      p.price === cheapest.price && 'cheapest',
+      p.garage.rating === bestRated.garage.rating && 'best_rated',
+      p.slot.waitHours <= earliest.slot.waitHours + 0.01 && 'earliest',
+    ].filter(Boolean);
+
+  const suggested = picked.reduce((top, p) => (score(p) > score(top) ? p : top), picked[0]);
+
+  const options = picked.map((p, i) => ({
+    n: i + 1,
+    tags: tagsFor(p),
+    garageId: p.garage.id,
+    garage: localName(p.garage.name, lang),
+    garageEn: p.garage.name.en,
+    rating: p.garage.rating,
+    reviews: p.garage.reviews,
+    low: p.low,
+    high: p.high,
+    price: p.price,
+    slot: { dayOffset: p.slot.dayOffset, startHour: p.slot.startHour },
+    slotText: slotText(lang, p.slot.dayOffset, p.slot.startHour),
+    slotTextEn: slotText('en', p.slot.dayOffset, p.slot.startHour),
+    suggested: p === suggested,
+  }));
+
+  return {
+    code,
+    kind: job.kind,
+    where: job.where,
+    low: range.low,
+    high: range.high,
+    fee: job.kind === 'inspect' ? catalogue.inspectionFee : 0,
+    options,
+    suggestedN: options.find((o) => o.suggested).n,
+  };
+}
+
+/** The option a caller means by "cheapest", "earliest", "the second one"... */
+function optionFor(quote, choice) {
+  if (!choice) return null;
+  if (choice === 'suggested') return quote.options[quote.suggestedN - 1];
+  const ordinal = /^option_(\d)$/.exec(choice);
+  if (ordinal) return quote.options[Number(ordinal[1]) - 1] || null;
+  return quote.options.find((o) => o.tags.includes(choice)) || null;
+}
+
+/** Re-label an existing quote for another language (the caller switched). */
+function relabelQuote(quote, lang) {
+  return {
+    ...quote,
+    options: quote.options.map((o) => {
+      const g = catalogue.garages.find((x) => x.id === o.garageId);
+      return { ...o, garage: localName(g.name, lang), slotText: slotText(lang, o.slot.dayOffset, o.slot.startHour) };
+    }),
+  };
+}
+
+/** A starting point for the mechanic's final quote: parts and labour. */
+function draftFinalItems(quote, option) {
+  const items = [];
+  if (quote.kind === 'inspect') items.push({ label: 'Inspection visit', amount: quote.fee });
+  const parts = round50(option.price * 0.6);
+  items.push({ label: 'Parts', amount: parts });
+  items.push({ label: 'Labour', amount: option.price - parts });
+  return items;
+}
+
+module.exports = {
+  catalogue,
+  JOB_CODES,
+  getJob,
+  jobName,
+  jobCauses,
+  spokenCar,
+  spokenArea,
+  estimateRange,
+  earliestSlot,
+  buildQuote,
+  optionFor,
+  relabelQuote,
+  draftFinalItems,
+};

@@ -1,0 +1,62 @@
+'use strict';
+
+/**
+ * All settings come from environment variables. Keys are read here and stay
+ * on the server: nothing in this file is ever sent to the browser.
+ *
+ * A local `.env` file is loaded if present (it is git-ignored). On a host,
+ * set the same variables as secrets in the host's dashboard instead.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const envFile = path.join(__dirname, '..', '.env');
+if (fs.existsSync(envFile) && typeof process.loadEnvFile === 'function') {
+  try {
+    process.loadEnvFile(envFile); // does not override variables that are already set
+  } catch (err) {
+    console.warn(`[config] could not read .env: ${err.message}`);
+  }
+}
+
+const str = (name, fallback = '') => (process.env[name] || '').trim() || fallback;
+const num = (name, fallback) => {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+const config = {
+  port: num('PORT', 3000),
+  brand: str('BRAND_NAME', 'CarFix'),
+  trustProxy: /^(1|true|yes)$/i.test(str('TRUST_PROXY')),
+
+  // Claude: understands the caller and writes follow-up questions.
+  // (Prefixed names, so they never clash with variables other tools set.)
+  anthropicKey: str('ANTHROPIC_API_KEY'),
+  claudeModel: str('CARFIX_CLAUDE_MODEL', 'claude-opus-5-5'),
+  claudeEffort: EFFORTS.includes(str('CARFIX_CLAUDE_EFFORT')) ? str('CARFIX_CLAUDE_EFFORT') : 'low',
+  claudeTimeoutMs: num('CARFIX_CLAUDE_TIMEOUT_MS', 12000),
+
+  // Sarvam: listens (speech to text) and speaks (text to speech).
+  sarvamKey: str('SARVAM_API_KEY'),
+  sarvamBaseUrl: str('SARVAM_BASE_URL', 'https://api.sarvam.ai').replace(/\/+$/, ''),
+  sttModel: str('SARVAM_STT_MODEL', 'saaras:v4'),
+  // Optional: one model and voice for every language. Normally each language
+  // uses its own recommended voice (see server/speech.js).
+  ttsModel: str('SARVAM_TTS_MODEL'),
+  ttsSpeaker: str('SARVAM_TTS_SPEAKER'),
+  sarvamTimeoutMs: num('SARVAM_TIMEOUT_MS', 15000),
+
+  // Protects the keys' credits when the live link is public.
+  dailyAiCallLimit: num('DAILY_AI_CALL_LIMIT', 30),
+  dailyAiCallsPerVisitor: num('DAILY_AI_CALLS_PER_VISITOR', 5), // so one visitor cannot use up everyone's calls
+  logTurns: process.env.LOG_TURNS ? /^(1|true|yes)$/i.test(process.env.LOG_TURNS) : process.env.NODE_ENV !== 'production',
+};
+
+config.claudeEnabled = Boolean(config.anthropicKey);
+config.sarvamEnabled = Boolean(config.sarvamKey);
+
+module.exports = config;
