@@ -897,8 +897,13 @@ function showEngines() {
   if ((state.cfg.brain === 'claude' || state.cfg.speech === 'sarvam') && limits.callsLeft != null) {
     items.push(['AI calls left today', String(limits.callsLeft), limits.callsLeft > 0 ? 'on' : 'warn']);
   }
+  // Which engines are on is for the team, not callers: shown only on a local
+  // build (localhost), or on any host with ?status in the address.
+  const showStatus = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
+    || new URLSearchParams(location.search).has('status');
+  $('engines').hidden = !showStatus;
   $('engines').innerHTML = '';
-  for (const [label, value, mode] of items) {
+  if (showStatus) for (const [label, value, mode] of items) {
     const li = document.createElement('li');
     if (mode !== 'on') li.className = mode;
     li.append(`${label} `);

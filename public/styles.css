@@ -140,6 +140,10 @@ button:disabled {
   font-size: 0.875rem;
 }
 
+.engines[hidden] {
+  display: none;
+}
+
 .engines {
   display: flex;
   flex-wrap: wrap;
