@@ -6,7 +6,10 @@ A voice desk for doorstep car repair, for car owners across India. A car owner c
 
 Emergencies, complaints, and anything it cannot understand go to a person, with a written summary, so the caller never repeats themselves.
 
-Built for Build for Bharat (Scaler x Wispr Flow), Round 2.
+Built for Build for Bharat (Scaler x Wispr Flow), Round 2. Theme: Livelihoods and small business.
+
+- **Live prototype:** https://carfix-4u4s.onrender.com (open in Chrome and allow the microphone)
+- **Code:** https://github.com/pyruth/carfix
 
 ## Run it
 
@@ -146,8 +149,11 @@ All optional. See `.env.example`.
 | `ANTHROPIC_API_KEY` | empty | Switches on Claude |
 | `CARFIX_CLAUDE_MODEL` | `claude-opus-5-5` | Claude model |
 | `CARFIX_CLAUDE_EFFORT` | `low` | How long Claude thinks; low keeps the call quick |
+| `CARFIX_CLAUDE_TIMEOUT_MS` | `12000` | After this, the turn uses the built-in rules |
 | `SARVAM_API_KEY` | empty | Switches on Sarvam listening and speaking |
+| `SARVAM_BASE_URL` | `https://api.sarvam.ai` | Sarvam API address |
 | `SARVAM_STT_MODEL` | `saaras:v4` | Sarvam speech-to-text model |
+| `SARVAM_TIMEOUT_MS` | `15000` | After this, the browser's voice takes over |
 | `SARVAM_TTS_MODEL` + `SARVAM_TTS_SPEAKER` | empty | Force one voice for every language. By default each language uses Sarvam's recommended voice (`bulbul:v4-flash` conversation voices; Tamil on `bulbul:v3` "ritu") |
 | `DAILY_AI_CALL_LIMIT` | `30` | Calls per day that may use the paid APIs |
 | `DAILY_AI_CALLS_PER_VISITOR` | `5` | The most of those one visitor can use in a day |
@@ -155,6 +161,7 @@ All optional. See `.env.example`.
 | `TRUST_PROXY` | `false` | Set `true` behind a host's proxy |
 | `BRAND_NAME` | `CarFix` | Name spoken and shown |
 | `PORT` | `3000` | Port |
+| `NODE_ENV` | `production` in Docker | `production` turns off logging what callers say (unless `LOG_TURNS` is set) |
 
 ## Tests
 
@@ -178,4 +185,4 @@ npm test
 - **Real messages.** Quotes and bookings appear in a simulated Messages app. WhatsApp needs Meta business verification, and Indian SMS needs DLT registration.
 - **Interrupting the assistant by voice.** Tap the circle to skip a reply, or type.
 - **Lasting storage.** Calls are kept in memory for 12 hours.
-- **Keeping the free host awake.** `.github/workflows/keep-awake.yml` pings the live link every 10 minutes during judging and stops by itself on 3 Dec 2026.
+- **Keeping the free host awake.** A free uptime monitor checks the live link every 5 minutes so the free Render plan does not sleep during judging; `.github/workflows/keep-awake.yml` pings it too, as a backup, and stops by itself on 3 Dec 2026.
