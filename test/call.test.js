@@ -236,3 +236,20 @@ test('Every language has every phrase and every message', () => {
     for (const key of Object.keys(MESSAGES.en)) assert.ok(MESSAGES[lang.id][key], `${lang.id} is missing message "${key}"`);
   }
 });
+
+test('Across India: places in other cities are kept as the caller said them', async () => {
+  for (const [lang, lines, area] of [
+    ['en', ['My AC is not cooling', 'Swift', 'Indira Nagar Lucknow', 'yes'], 'Indira Nagar Lucknow'],
+    ['en', ['My AC is not cooling', 'Creta', 'Andheri Mumbai', 'yes'], 'Andheri Mumbai'],
+    ['ta', ['என் கார் ஏசி வேலை செய்யல', 'ஸ்விஃப்ட்', 'அண்ணா நகர் சென்னை', 'ஆமா'], 'அண்ணா நகர் சென்னை'],
+  ]) {
+    const r = await play(lang, lines);
+    assert.equal(r.agent.status, 'booked', lines.join(' / '));
+    assert.equal(r.agent.area.name, area);
+    assert.equal(r.agent.area.known, false);
+  }
+  // A Bangalore locality on its own is still recognised.
+  const blr = await play('en', ['My AC is not cooling', 'Swift', 'Indiranagar']);
+  assert.equal(blr.agent.area.name, 'Indiranagar');
+  assert.equal(blr.agent.area.known, true);
+});

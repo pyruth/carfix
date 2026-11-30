@@ -2,7 +2,7 @@
 
 **Car trouble? Just say it. We'll fix it.**
 
-A voice desk for a doorstep car-repair service in Bangalore. A car owner calls and describes the problem in Kannada, Hindi, Tamil, Telugu, English or a mix. The assistant asks a follow-up question if it needs to, gives an estimate, sends three garage quotes to the caller's phone, and books a mechanic. All of that happens in one call.
+A voice desk for doorstep car repair, for car owners across India. A car owner calls and describes the problem in Kannada, Hindi, Tamil, Telugu, English or a mix. The assistant asks a follow-up question if it needs to, gives an estimate, sends three garage quotes to the caller's phone, and books a mechanic. All of that happens in one call.
 
 Emergencies, complaints, and anything it cannot understand go to a person, with a written summary, so the caller never repeats themselves.
 

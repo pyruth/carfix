@@ -737,7 +737,7 @@ function showTransfer(agent) {
   const rows = [
     ['What you said', agent.summary || agent.problem],
     ['Car', agent.car && agent.car.name !== 'Not given' ? agent.car.name : null],
-    ['Area', agent.area && agent.area.name !== 'Bangalore' ? agent.area.name : null],
+    ['Area', agent.area && agent.area.name !== 'Area not given' ? agent.area.name : null],
   ];
   for (const [label, value] of rows) {
     if (!value) continue;

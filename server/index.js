@@ -134,6 +134,10 @@ function clientIp(req) {
     console.warn('[server] requests come through a proxy, but TRUST_PROXY is not set: every visitor will share one rate limit. Set TRUST_PROXY=true on your host.');
   }
   if (config.trustProxy) {
+    // Render sits behind Cloudflare, which always overwrites cf-connecting-ip
+    // with the real visitor, so it cannot be faked to dodge the rate limit.
+    const cf = String(req.headers['cf-connecting-ip'] || '').trim();
+    if (cf) return cf.slice(0, 64);
     // Behind one proxy (most hosts), the last address is the one it saw.
     const forwarded = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (forwarded.length) return forwarded[forwarded.length - 1];

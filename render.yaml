@@ -1,0 +1,22 @@
+# One-click hosting on Render (https://render.com): New > Blueprint > pick this repo.
+# Render builds the Dockerfile, sets PORT itself and serves the app over HTTPS,
+# which browsers need before they allow the microphone.
+# The app runs with no keys. Add ANTHROPIC_API_KEY and SARVAM_API_KEY as secrets
+# in the Render dashboard (Environment tab), never in this file.
+services:
+  - type: web
+    name: carfix
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: TRUST_PROXY
+        value: "true"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: DAILY_AI_CALL_LIMIT
+        value: "30"
+      - key: DAILY_AI_CALLS_PER_VISITOR
+        value: "5"

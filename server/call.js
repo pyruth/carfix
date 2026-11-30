@@ -372,13 +372,21 @@ function resolveCar(fromClaude, fromRules) {
   return rules.detectCar(norm, true) || { name: fromClaude, segment: pricing.catalogue.defaultSegment, known: false };
 }
 
-function resolveArea(fromClaude, fromRules) {
+// Cities outside Bangalore. If the caller names one, their place is kept as
+// said, so "Indira Nagar, Lucknow" is not mistaken for Bangalore's Indiranagar.
+const OTHER_CITY = /\b(mumbai|bombay|thane|navi mumbai|pune|nashik|nagpur|delhi|new delhi|noida|gurgaon|gurugram|ghaziabad|faridabad|chennai|madras|coimbatore|kovai|madurai|trichy|tiruchi|salem|hyderabad|secunderabad|warangal|vijayawada|vizag|visakhapatnam|kolkata|calcutta|ahmedabad|surat|vadodara|rajkot|jaipur|lucknow|kanpur|varanasi|agra|patna|ranchi|bhopal|indore|raipur|chandigarh|ludhiana|amritsar|dehradun|kochi|cochin|trivandrum|thiruvananthapuram|goa|bhubaneswar|guwahati|mysore|mysuru|mangalore|mangaluru|hubli|belgaum|belagavi)\b|मुंबई|दिल्ली|पुणे|लखनऊ|जयपुर|कोलकाता|चेन्नई|हैदराबाद|अहमदाबाद|पटना|भोपाल|इंदौर|चंडीगढ़|சென்னை|கோவை|கோயம்புத்தூர்|மதுரை|திருச்சி|சேலம்|ಮೈಸೂರು|ಮಂಗಳೂರು|ಹುಬ್ಬಳ್ಳಿ|ಬೆಳಗಾವಿ|హైదరాబాద్|విజయవాడ|విశాఖ|వరంగల్/i;
+
+function resolveArea(fromClaude, fromRules, text = '', step = '') {
+  if (OTHER_CITY.test(String(text)) || OTHER_CITY.test(String(fromClaude || ''))) {
+    const said = fromClaude || (step === 'area' ? rules.freeTextAnswer(text) : null);
+    if (said) return { name: said, zone: null, known: false };
+  }
   if (fromRules) return fromRules;
   if (!fromClaude) return null;
   return rules.detectArea(rules.normalize(fromClaude)) || { name: fromClaude, zone: null, known: false };
 }
 
-function merge(r, ai, step) {
+function merge(r, ai, step, text) {
   return {
     emergency: r.emergency || !!ai?.emergency,
     complaint: r.complaint || !!ai?.complaint,
@@ -391,7 +399,7 @@ function merge(r, ai, step) {
     problemSummary: ai?.problemSummary || null,
     handoffNote: ai?.handoffNote || null,
     car: resolveCar(ai?.car, r.car),
-    area: resolveArea(ai?.area, r.area),
+    area: resolveArea(ai?.area, r.area, text, step),
     choice: step === 'choose' ? ai?.choice || r.choice : null,
     // A "no" heard by the rules can never be turned into a booking.
     yesNo: step === 'choose' ? (r.yesNo === 'no' ? 'no' : ai?.yesNo || r.yesNo) : null,
@@ -468,7 +476,7 @@ async function handleTurn(callId, rawText, heardLang = null) {
   if (ai?.ms) call.claudeMs.push(ai.ms);
 
   followLanguage(call, ai?.language || heardLang || r.language, text);
-  const u = merge(r, ai, call.step);
+  const u = merge(r, ai, call.step, text);
 
   // Safety exits come before anything else.
   if (u.emergency) return handoff(call, 'emergency', u.handoffNote);
@@ -514,7 +522,7 @@ async function handleTurn(callId, rawText, heardLang = null) {
         const free = ai ? null : rules.freeTextAnswer(text);
         if (free) call.area = { name: free, zone: null, known: false };
         else if (++call.areaAsks < 2) return ask(call, say(call.lang, 'askAreaAgain'));
-        else call.area = { name: 'Bangalore', zone: null, known: false, missing: true };
+        else call.area = { name: 'Area not given', zone: null, known: false, missing: true };
       }
       return giveQuote(call);
     }
