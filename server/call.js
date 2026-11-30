@@ -232,6 +232,7 @@ const HANDOFF_PHRASE = {
   complaint: 'handoffComplaint',
   unsure: 'handoffUnsure',
   no_coverage: 'handoffNoCoverage',
+  turn_limit: 'handoffUnsure',
 };
 
 const ENGLISH_NAMES = { en: 'English', hi: 'Hindi', kn: 'Kannada', ta: 'Tamil', te: 'Telugu' };
@@ -517,7 +518,7 @@ async function handleTurn(callId, rawText, heardLang = null) {
 
   const text = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 500);
   call.turns += 1;
-  if (call.turns > MAX_TURNS) return handoff(call, 'unsure');
+  if (call.turns > MAX_TURNS) return handoff(call, 'turn_limit');
 
   if (!text) {
     call.silences += 1;

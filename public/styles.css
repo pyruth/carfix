@@ -2379,3 +2379,21 @@ details.transcript li b {
     scroll-behavior: auto !important;
   }
 }
+
+/* Warnings (limits, errors) also pop up in the middle of the screen. */
+.popup {
+  max-width: 340px;
+  border: 0;
+  border-radius: 16px;
+  padding: 1.1rem 1.2rem 1rem;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  background: #fff;
+  color: #1c1d1f;
+}
+.popup::backdrop { background: rgba(10, 12, 14, 0.45); }
+.popup-title { margin: 0 0 0.4rem; font-weight: 700; font-size: 1rem; color: #8a5a00; }
+.popup-text { margin: 0 0 1rem; font-size: 0.92rem; line-height: 1.5; }
+.popup-ok {
+  display: block; margin-left: auto; border: 0; border-radius: 999px;
+  padding: 0.5rem 1.3rem; background: #1c1d1f; color: #fff; font-weight: 600; cursor: pointer;
+}

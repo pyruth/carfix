@@ -105,7 +105,20 @@ const desk = createDesk({
 function notice(text) {
   $('notice').textContent = text || '';
   $('notice').hidden = !text;
+  if (text) popup(text);
 }
+
+/** Every warning also pops up, once per message, so nobody misses a limit. */
+const popupsShown = new Set();
+function popup(text, title = 'Heads up') {
+  if (!text || popupsShown.has(text)) return;
+  popupsShown.add(text);
+  const box = $('popup');
+  $('popupTitle').textContent = title;
+  $('popupText').textContent = text;
+  if (!box.open) box.showModal();
+}
+$('popupOk').addEventListener('click', () => $('popup').close());
 
 function setScreen(screen) {
   phone.dataset.screen = screen;
@@ -465,6 +478,7 @@ function resetCallScreen() {
   state.quietTurns = 0;
   state.lastSaid = '';
   state.voiceNoticeShown = false;
+  popupsShown.clear();
   renderThread($('thread'), [], { onDecide });
   $('threadEmpty').hidden = false;
   updateBadges();
@@ -730,6 +744,9 @@ function finish(agent) {
 
 function showTransfer(agent) {
   setPhase('transfer');
+  if (agent.handoffReason === 'turn_limit') {
+    popup('This demo call reached its limit of 20 replies, so it is being handed to a person. Start a new call to try again.', 'Call limit reached');
+  }
   const urgent = agent.handoffReason === 'emergency';
   const badge = $('transferBadge');
   badge.textContent = urgent ? 'Priority line' : 'Transferring';

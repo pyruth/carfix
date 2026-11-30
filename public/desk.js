@@ -26,6 +26,8 @@ const REASON = {
   caller_asked: 'Caller asked for a person',
   unsure: 'Assistant could not understand',
   no_coverage: 'No partner garages in that city yet',
+  turn_limit: 'Demo call reached 20 turns',
+  off_topic: 'Caller kept going off topic',
 };
 
 function statusOf(a) {

@@ -261,7 +261,7 @@ test('Across India: quotes come from garages in the caller\'s city', async () =>
   const lucknow = await play('en', ['My AC is not cooling', 'Swift', 'Indira Nagar Lucknow']);
   assert.equal(lucknow.agent.status, 'handoff');
   assert.equal(lucknow.agent.handoffReason, 'no_coverage');
-  assert.match(lucknow.say, /do not have partner garages there yet/);
+  assert.match(lucknow.say, /do not have partner garages there yet. I am transferring your call/);
   // A city we cover, said on its own, is enough.
   const pune = await play('en', ['My AC is not cooling', 'Swift', 'Pune']);
   assert.equal(pune.agent.step, 'choose');
