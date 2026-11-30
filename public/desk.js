@@ -25,6 +25,7 @@ const REASON = {
   complaint: 'Complaint',
   caller_asked: 'Caller asked for a person',
   unsure: 'Assistant could not understand',
+  no_coverage: 'No partner garages in that city yet',
 };
 
 function statusOf(a) {
@@ -214,7 +215,7 @@ export function createDesk({ api }) {
       : `<p class="value dim">${missing}</p>`;
     cells.push(cell('car', 'Car', car));
     const area = a.area
-      ? `<p class="value">${esc(a.area.name)} <span class="dim">${a.area.zone ? `${ZONE[a.area.zone]} Bangalore` : 'not in catalogue'}</span></p>`
+      ? `<p class="value">${esc(a.area.name)} <span class="dim">${esc([a.area.zone && ZONE[a.area.zone], a.area.city || 'city not known'].filter(Boolean).join(' '))}${a.area.known ? '' : ' · not in catalogue'}</span></p>`
       : `<p class="value dim">${missing}</p>`;
     cells.push(cell('area', 'Area', area));
 

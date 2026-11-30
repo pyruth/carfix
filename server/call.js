@@ -141,7 +141,12 @@ function deskView(call) {
     jobCandidates: call.jobCodes.map((code) => ({ code, name: pricing.jobName(code, 'en') })),
     confidence: call.confidence,
     car: call.car && { name: call.car.name, segment: call.car.segment, known: call.car.known },
-    area: call.area && { name: call.area.name, zone: call.area.zone, known: call.area.known },
+    area: call.area && {
+      name: call.area.name,
+      zone: call.area.zone,
+      city: call.area.city && call.area.city !== NO_CITY ? pricing.cityName(call.area.city) : null,
+      known: call.area.known,
+    },
     quote: q && {
       low: q.low,
       high: q.high,
@@ -226,6 +231,7 @@ const HANDOFF_PHRASE = {
   caller_asked: 'handoffHuman',
   complaint: 'handoffComplaint',
   unsure: 'handoffUnsure',
+  no_coverage: 'handoffNoCoverage',
 };
 
 const ENGLISH_NAMES = { en: 'English', hi: 'Hindi', kn: 'Kannada', ta: 'Tamil', te: 'Telugu' };
@@ -286,10 +292,21 @@ function continueAfterProblem(call) {
 
 function giveQuote(call) {
   const { lang } = call;
+  if (call.area.city === undefined || call.area.city === null) call.area.city = cityIn(call.area.missing ? '' : call.area.name);
+  if (call.area.city === NO_CITY) return handoff(call, 'no_coverage');
+  if (!call.area.city) {
+    // Garages are local, so the city must be known. Ask once, then hand over.
+    if (call.cityAsked) return handoff(call, 'no_coverage');
+    call.cityAsked = true;
+    call.step = 'city';
+    call.misses = 0;
+    return ask(call, say(lang, 'askCity'));
+  }
   const q = pricing.buildQuote({
     code: call.job,
     segment: call.car.segment,
     zone: call.area.zone,
+    city: call.area.city,
     lang,
     now: clock(),
   });
@@ -372,9 +389,17 @@ function resolveCar(fromClaude, fromRules) {
   return rules.detectCar(norm, true) || { name: fromClaude, segment: pricing.catalogue.defaultSegment, known: false };
 }
 
-// Cities outside Bangalore. If the caller names one, their place is kept as
-// said, so "Indira Nagar, Lucknow" is not mistaken for Bangalore's Indiranagar.
-const OTHER_CITY = /\b(mumbai|bombay|thane|navi mumbai|pune|nashik|nagpur|delhi|new delhi|noida|gurgaon|gurugram|ghaziabad|faridabad|chennai|madras|coimbatore|kovai|madurai|trichy|tiruchi|salem|hyderabad|secunderabad|warangal|vijayawada|vizag|visakhapatnam|kolkata|calcutta|ahmedabad|surat|vadodara|rajkot|jaipur|lucknow|kanpur|varanasi|agra|patna|ranchi|bhopal|indore|raipur|chandigarh|ludhiana|amritsar|dehradun|kochi|cochin|trivandrum|thiruvananthapuram|goa|bhubaneswar|guwahati|mysore|mysuru|mangalore|mangaluru|hubli|belgaum|belagavi)\b|मुंबई|दिल्ली|पुणे|लखनऊ|जयपुर|कोलकाता|चेन्नई|हैदराबाद|अहमदाबाद|पटना|भोपाल|इंदौर|चंडीगढ़|சென்னை|கோவை|கோயம்புத்தூர்|மதுரை|திருச்சி|சேலம்|ಮೈಸೂರು|ಮಂಗಳೂರು|ಹುಬ್ಬಳ್ಳಿ|ಬೆಳಗಾವಿ|హైదరాబాద్|విజయవాడ|విశాఖ|వరంగల్/i;
+// Cities where we have no partner garages yet. Naming one hands the call to
+// the team instead of quoting garages from another city.
+const OTHER_CITY = /\b(nashik|nagpur|ghaziabad|faridabad|madurai|trichy|tiruchi|salem|warangal|vijayawada|vizag|visakhapatnam|surat|vadodara|rajkot|jaipur|lucknow|kanpur|varanasi|agra|patna|ranchi|bhopal|indore|raipur|chandigarh|ludhiana|amritsar|dehradun|trivandrum|thiruvananthapuram|goa|bhubaneswar|guwahati|mysore|mysuru|mangalore|mangaluru|hubli|belgaum|belagavi|nellore|tirupati|guntur|kozhikode|calicut|thrissur|jodhpur|udaipur|meerut|allahabad|prayagraj)\b|लखनऊ|जयपुर|पटना|भोपाल|इंदौर|चंडीगढ़|कानपुर|नागपुर|मदुरै|மதுரை|திருச்சி|சேலம்|திருநெல்வேலி|ಮೈಸೂರು|ಮಂಗಳೂರು|ಹುಬ್ಬಳ್ಳಿ|ಬೆಳಗಾವಿ|విజయవాడ|విశాఖ|వరంగల్|తిరుపతి|గుంటూరు/i;
+const NO_CITY = 'other';
+
+/** The city named in some words: one we cover, NO_CITY for one we do not, or null. */
+function cityIn(text) {
+  const said = String(text || '');
+  if (!said) return null;
+  return rules.detectCity(rules.normalize(said)) || (OTHER_CITY.test(said) ? NO_CITY : null);
+}
 
 // Latin spellings vary ("Nandhi", "Nandi"), so compare without h's.
 const looseLatin = (t) => t.toLowerCase().replace(/h/g, '');
@@ -391,10 +416,13 @@ function garageNamed(text, quote) {
   for (const o of quote.options) {
     const g = pricing.catalogue.garages.find((x) => x.id === o.garageId);
     if (!g) continue;
-    for (const name of Object.values(g.name)) {
-      const first = name.split(/\s+/)[0];
-      if (first.length < 3) continue;
-      const at = /^[a-z]/i.test(first) ? saidLatin.lastIndexOf(looseLatin(first)) : said.lastIndexOf(first);
+    // Generated garages list what callers may say ("anna nagar", "சாய்"); others use their first word.
+    const words = g.call || Object.values(g.name).map((name) => name.split(/\s+/)[0]);
+    for (const word of words) {
+      if (word.length < 3) continue;
+      const at = /^[a-z]/i.test(word)
+        ? saidLatin.search(new RegExp(`\\b${looseLatin(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`))
+        : said.lastIndexOf(word);
       if (at >= 0 && (!best || at > best.at)) best = { at, n: o.n };
     }
   }
@@ -402,13 +430,16 @@ function garageNamed(text, quote) {
 }
 
 function resolveArea(fromClaude, fromRules, text = '', step = '') {
-  if (OTHER_CITY.test(String(text)) || OTHER_CITY.test(String(fromClaude || ''))) {
+  const city = cityIn(text) || cityIn(fromClaude);
+  // An area we know, in the city the caller named (or no city named).
+  if (fromRules && (!city || city === fromRules.city)) return fromRules;
+  if (city) {
+    // "Indira Nagar, Lucknow" is not Bangalore's Indiranagar: keep it as said.
     const said = fromClaude || (step === 'area' ? rules.freeTextAnswer(text) : null);
-    if (said) return { name: said, zone: null, known: false };
+    return said ? { name: said, zone: null, city, known: false } : null;
   }
-  if (fromRules) return fromRules;
   if (!fromClaude) return null;
-  return rules.detectArea(rules.normalize(fromClaude)) || { name: fromClaude, zone: null, known: false };
+  return rules.detectArea(rules.normalize(fromClaude)) || { name: fromClaude, zone: null, city: null, known: false };
 }
 
 function merge(r, ai, step, text) {
@@ -467,6 +498,7 @@ function needsClaude(step, r) {
   if (r.emergency || r.complaint || r.wantsHuman) return false;
   if (step === 'car') return !r.car;
   if (step === 'area') return !r.area;
+  if (step === 'city') return false; // the city list answers this
   if (step === 'choose') return !(r.yesNo || r.choice);
   return true;
 }
@@ -562,9 +594,23 @@ async function handleTurn(callId, rawText, heardLang = null) {
     case 'area': {
       if (!call.area) {
         const free = ai ? null : rules.freeTextAnswer(text);
-        if (free) call.area = { name: free, zone: null, known: false };
+        if (free) call.area = { name: free, zone: null, city: cityIn(text), known: false };
         else if (++call.areaAsks < 2) return ask(call, say(call.lang, 'askAreaAgain'));
-        else call.area = { name: 'Area not given', zone: null, known: false, missing: true };
+        else call.area = { name: 'Area not given', zone: null, city: null, known: false, missing: true };
+      }
+      return giveQuote(call);
+    }
+
+    case 'city': {
+      // We asked which city; anything we cannot serve goes to the team.
+      const city = cityIn(text) || (u.area && u.area.city) || null;
+      if (city && city !== NO_CITY) {
+        const name = pricing.cityName(city);
+        call.area = call.area.missing
+          ? { name, zone: null, city, known: false }
+          : { ...call.area, name: `${call.area.name}, ${name}`, city };
+      } else {
+        call.area = { ...call.area, city: NO_CITY };
       }
       return giveQuote(call);
     }

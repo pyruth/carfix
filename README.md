@@ -81,7 +81,7 @@ desk     <- live job card
 | Call steps | `server/call.js` | Moves the call from problem to booking, decides when to hand over |
 | Understanding | `server/brain.js` | Claude, with a fixed JSON answer format (structured outputs) |
 | Safety net and backup | `server/rules.js` | Keyword rules in 5 languages |
-| Prices | `server/pricing.js`, `server/data/catalogue.json` | 15 job codes, 7 sample garages, car sizes, time slots |
+| Prices | `server/pricing.js`, `server/data/catalogue.json` | 15 job codes, 119 sample garages in 10 cities (made by `scripts/build-cities.js`), car sizes, city price levels, time slots |
 | Listening and speaking | `server/speech.js` | Sarvam `saaras:v4`, and a recommended `bulbul` voice per language, spoken sentence by sentence |
 | What the assistant says | `server/phrases.js` | Every reply and message, in 5 languages |
 | The page | `public/` | Phone, voice capture, messages and service desk |

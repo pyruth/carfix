@@ -93,7 +93,15 @@ function detectCar(norm, allowWeak = false) {
 const areaMatchers = catalogue.areas.map((a) => ({ area: a, find: makeList(a.aliases) }));
 
 function detectArea(norm) {
-  for (const m of areaMatchers) if (m.find(norm)) return { name: m.area.name, zone: m.area.zone, known: true };
+  for (const m of areaMatchers) if (m.find(norm)) return { name: m.area.name, zone: m.area.zone, city: m.area.city, known: true };
+  return null;
+}
+
+const cityMatchers = (catalogue.cities || []).map((c) => ({ id: c.id, find: makeList(c.aliases) }));
+
+/** The city we have partner garages in, if the caller named one ("Andheri, Mumbai"). */
+function detectCity(norm) {
+  for (const m of cityMatchers) if (m.find(norm)) return m.id;
   return null;
 }
 
@@ -296,7 +304,7 @@ function ruleUnderstand(text, step) {
   return {
     norm,
     language: detectScript(text),
-    emergency: !!findEmergency(norm) || brakesGone || (step !== 'car' && step !== 'area' && !!findStranded(norm)),
+    emergency: !!findEmergency(norm) || brakesGone || (step !== 'car' && step !== 'area' && step !== 'city' && !!findStranded(norm)),
     complaint: !!findComplaint(norm),
     wantsHuman: !!findHuman(norm),
     repeat: step !== 'problem' && !!findRepeat(norm),
@@ -316,6 +324,7 @@ module.exports = {
   detectJob,
   detectCar,
   detectArea,
+  detectCity,
   detectChoice,
   detectYesNo,
   freeTextAnswer,

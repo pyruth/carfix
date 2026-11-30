@@ -63,9 +63,18 @@ function segmentFactor(segment) {
 }
 
 /** The usual price range for a job on this size of car. */
-function estimateRange(code, segment) {
+const CITIES = new Map((catalogue.cities || []).map((c) => [c.id, c]));
+const cityFactor = (city) => CITIES.get(city)?.priceFactor || 1;
+
+/** A city's name in the caller's language ("சென்னை"), else English. */
+function cityName(city, lang = 'en') {
+  const c = CITIES.get(city);
+  return c ? c.name[lang] || c.name.en : '';
+}
+
+function estimateRange(code, segment, city) {
   const job = getJob(code);
-  const f = segmentFactor(segment);
+  const f = segmentFactor(segment) * cityFactor(city);
   return { low: round50(job.range[0] * f), high: round50(job.range[1] * f) };
 }
 
@@ -90,10 +99,12 @@ function earliestSlot(now, leadHours) {
 
 /* ---------- three quotes ---------- */
 
-function garagesFor(zone) {
-  const byRating = [...catalogue.garages].sort((a, b) => b.rating - a.rating);
-  const local = zone ? byRating.filter((g) => g.zones.includes(zone)) : byRating;
-  // Fewer than three garages cover this area: add the best-rated ones nearby.
+/** Garages in the caller's city; within a city, those that cover the area first. */
+function garagesFor(city, zone) {
+  const inCity = catalogue.garages.filter((g) => g.city === city);
+  const byRating = (inCity.length ? inCity : catalogue.garages).sort((a, b) => b.rating - a.rating);
+  const local = zone ? byRating.filter((g) => !g.zones.length || g.zones.includes(zone)) : [...byRating];
+  // Fewer than three garages cover this area: add the best-rated ones in the city.
   for (const g of byRating) if (local.length < 3 && !local.includes(g)) local.push(g);
   return local;
 }
@@ -104,12 +115,12 @@ function garagesFor(zone) {
  * is true for it (one garage can be both the cheapest and the earliest), and
  * the list is ordered by price. One garage is suggested.
  */
-function buildQuote({ code, segment, zone, lang, now = new Date() }) {
+function buildQuote({ code, segment, zone, city, lang, now = new Date() }) {
   const job = getJob(code);
-  const range = estimateRange(code, segment);
-  const f = segmentFactor(segment);
+  const range = estimateRange(code, segment, city);
+  const f = segmentFactor(segment) * cityFactor(city);
 
-  const candidates = garagesFor(zone).map((g) => {
+  const candidates = garagesFor(city, zone).map((g) => {
     const low = round50(job.range[0] * f * g.priceFactor);
     const high = round50(job.range[1] * f * g.priceFactor);
     const slot = earliestSlot(now, g.leadHours);
@@ -209,6 +220,7 @@ module.exports = {
   spokenCar,
   spokenArea,
   estimateRange,
+  cityName,
   earliestSlot,
   buildQuote,
   optionFor,

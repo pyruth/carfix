@@ -100,6 +100,7 @@ const STEP_NOTES = {
   problem: 'We are finding out what is wrong with the car.',
   car: 'We just asked which car it is.',
   area: 'We just asked which area and city they are in.',
+  city: 'We just asked which city their area is in.',
   choose: 'We just read an estimate and suggested a garage, and asked whether to book it or pick the cheapest, best rated or earliest.',
 };
 
