@@ -407,11 +407,28 @@ function merge(r, ai, step, text) {
 }
 
 /** Follow the caller's language, but not on one-word English answers like "Swift". */
+// Which language's script a line is written in; null for English letters.
+const SCRIPTS = { hi: /[\u0900-\u097F]/, ta: /[\u0B80-\u0BFF]/, te: /[\u0C00-\u0C7F]/, kn: /[\u0C80-\u0CFF]/ };
+const scriptOf = (text) => Object.keys(SCRIPTS).find((id) => SCRIPTS[id].test(text)) || null;
+const SWITCH_MIN_WORDS = 4;
+
+/**
+ * Follow the caller into another language, but only on clear evidence.
+ * Short answers near the end of a call ("ஆமா", "சரி", "two") are often
+ * detected as the wrong language, so they never switch the call: the caller
+ * must say a real sentence in the new language, written in its own script
+ * (or English letters for English and Hinglish).
+ */
 function followLanguage(call, detected, text) {
   if (!detected || !LANGUAGE_IDS.includes(detected)) return;
-  if (!call.languagesHeard.includes(detected)) call.languagesHeard.push(detected);
   if (detected === call.lang) return;
-  if (detected === 'en' && text.split(/\s+/).length < 4) return;
+  const script = scriptOf(text);
+  if (script === call.lang) return; // words in the call's own script are that language
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  if (words < SWITCH_MIN_WORDS) return;
+  const scriptFits = detected === 'en' ? !script : script === detected || (detected === 'hi' && !script);
+  if (!scriptFits) return;
+  if (!call.languagesHeard.includes(detected)) call.languagesHeard.push(detected);
   call.lang = detected;
   if (call.quote) call.quote = pricing.relabelQuote(call.quote, detected);
 }

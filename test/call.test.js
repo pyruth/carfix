@@ -253,3 +253,27 @@ test('Across India: places in other cities are kept as the caller said them', as
   assert.equal(blr.agent.area.name, 'Indiranagar');
   assert.equal(blr.agent.area.known, true);
 });
+
+test('A short answer heard as another language does not switch the call', async () => {
+  const quoted = await play('ta', ['என் கார் ஏசி வேலை செய்யல', 'ஸ்விஃப்ட்', 'அண்ணா நகர் சென்னை']);
+  assert.equal(quoted.agent.step, 'choose');
+  // Speech recognition guesses Telugu or Kannada for a one-word Tamil "yes".
+  for (const [word, guess] of [['ஆமா', 'te'], ['అవును', 'te'], ['ಹೌದು', 'kn'], ['ok', 'en'], ['haan', 'hi']]) {
+    const c = call.startCall({ lang: 'ta' });
+    await call.handleTurn(c.callId, 'என் கார் ஏசி வேலை செய்யல');
+    const r = await call.handleTurn(c.callId, word, guess);
+    assert.equal(r.lang, 'ta', `${word} heard as ${guess}`);
+  }
+  const booked = await call.handleTurn(quoted.callId, 'ஆமா', 'te');
+  assert.equal(booked.agent.status, 'booked');
+  assert.equal(booked.lang, 'ta');
+});
+
+test('A real sentence in another language still switches the call', async () => {
+  const c = call.startCall({ lang: 'ta' });
+  const r = await call.handleTurn(c.callId, 'मेरी गाड़ी का एसी ठंडा नहीं कर रहा', 'hi');
+  assert.equal(r.lang, 'hi');
+  const e = call.startCall({ lang: 'ta' });
+  const r2 = await call.handleTurn(e.callId, 'my car AC is not cooling at all', 'en');
+  assert.equal(r2.lang, 'en');
+});
