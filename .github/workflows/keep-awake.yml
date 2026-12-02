@@ -1,6 +1,6 @@
 # Keeps the free Render instance awake during judging, so the first visitor
-# does not wait ~50 seconds for it to start. Stops by itself after 3 Dec 2026,
-# 09:00 IST. Remove this file when judging is over.
+# does not wait ~50 seconds for it to start. Stops by itself at the end of 5 Dec 2026
+# (midnight IST). Remove this file when judging is over.
 name: Keep live link awake
 
 on:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Ping the health check
         run: |
-          if [ "$(date -u +%s)" -gt "$(date -u -d '2026-12-03T03:30:00Z' +%s)" ]; then
+          if [ "$(date -u +%s)" -gt "$(date -u -d '2026-12-05T18:30:00Z' +%s)" ]; then
             echo "Judging is over; not pinging."
             exit 0
           fi

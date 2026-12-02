@@ -185,4 +185,4 @@ npm test
 - **Real messages.** Quotes and bookings appear in a simulated Messages app. WhatsApp needs Meta business verification, and Indian SMS needs DLT registration.
 - **Interrupting the assistant by voice.** Tap the circle to skip a reply, or type.
 - **Lasting storage.** Calls are kept in memory for 12 hours.
-- **Keeping the free host awake.** A free uptime monitor checks the live link every 5 minutes so the free Render plan does not sleep during judging; `.github/workflows/keep-awake.yml` pings it too, as a backup, and stops by itself on 3 Dec 2026.
+- **Keeping the free host awake.** A free uptime monitor checks the live link every 5 minutes so the free Render plan does not sleep during judging; `.github/workflows/keep-awake.yml` pings it too, as a backup, and stops by itself at the end of 5 Dec 2026.
