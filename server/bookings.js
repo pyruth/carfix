@@ -21,6 +21,7 @@ const sync = require('./sync');
 const pricing = require('./pricing');
 const policy = require('./data/policy.json');
 const { slotText, getLanguage } = require('./phrases');
+const messages = require('./messages');
 
 const { catalogue } = pricing;
 const GARAGES = new Map(catalogue.garages.map((g) => [g.id, g]));
@@ -40,6 +41,7 @@ const store = () => conn || (conn = db.open(config.supabaseEnabled ? ':memory:' 
 function useDatabase(file) {
   conn = db.open(file);
   rings.clear();
+  holds.clear();
 }
 /** A row changed: Supabase gets it too, in the background (a no-op without Supabase). */
 const changed = (table, key) => sync.changed(store(), table, key);
@@ -51,6 +53,59 @@ const setClock = (fn) => {
 };
 
 const clean = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/* ---------- rules the owner can change in one place ---------- */
+
+/** A mechanic who can't make it this close to the visit makes the job urgent on the desk. */
+const URGENT_WITHIN_MS = 3 * 3600 * 1000;
+/** "Customer not here": charge the visit fee or not. The owner's default for the demo: not charged. */
+const CHARGE_VISIT_FEE_WHEN_MISSED = false;
+/** A final price this far above the top of the spoken range needs the mechanic's reason. */
+const PRICE_ABOVE_RANGE = 0.25;
+/** How far back a car's history counts. */
+const HISTORY_MONTHS = 12;
+
+/* ---------- the desk's settings (kept in the settings table, so they survive a restart) ---------- */
+
+const SETTING_DEFAULTS = { minNoticeMinutes: 90 };
+const SETTING_LIMITS = { minNoticeMinutes: [0, 24 * 60] };
+
+/** The desk's settings: { minNoticeMinutes, updatedAt, updatedBy }. */
+function getSettings() {
+  const row = store().prepare("SELECT data FROM settings WHERE key = 'desk'").get();
+  let saved = {};
+  try {
+    saved = row ? JSON.parse(row.data) : {};
+  } catch {
+    saved = {};
+  }
+  return { ...SETTING_DEFAULTS, ...saved };
+}
+
+/**
+ * The desk changes a setting. It applies at once (the next slot offered uses it)
+ * and every screen is told. -> { settings } or { error, status }
+ */
+function setSettings(changes = {}, by = 'desk') {
+  const next = getSettings();
+  for (const [key, [min, max]] of Object.entries(SETTING_LIMITS)) {
+    if (changes[key] === undefined) continue;
+    const n = Number(changes[key]);
+    if (!Number.isInteger(n) || n < min || n > max) return fail(`${key} must be a whole number from ${min} to ${max}.`, 400);
+    next[key] = n;
+  }
+  next.updatedAt = Date.now();
+  next.updatedBy = clean(by, 120) || 'desk';
+  store()
+    .prepare('INSERT INTO settings (key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at')
+    .run('desk', JSON.stringify(next), next.updatedAt);
+  changed('settings', 'desk');
+  emit({ type: 'settings' });
+  emit({ type: 'slots' });
+  return { settings: next };
+}
+
+const minNoticeMs = () => getSettings().minNoticeMinutes * 60 * 1000;
 
 /* ---------- mechanics ---------- */
 
@@ -152,14 +207,16 @@ function nearbyGarages(city, area) {
 }
 
 // A job still to do: it counts towards a mechanic's load.
-const DONE_WITH = ['cancelled', 'done'];
+const DONE_WITH = ['cancelled', 'done', 'missed'];
 
 /**
  * Who is already booked in each window: a Set of "mechanicId|date|hour", with
  * `.day` (open jobs per "mechanicId|date") and `.total` (open jobs per mechanic,
- * any day) for sharing new jobs out fairly.
+ * any day) for sharing new jobs out fairly, and `.noticeMs` (the desk's minimum
+ * notice). A window someone else holds (a caller who was just offered it)
+ * counts as booked; `holder`'s own holds and the hold `holdId` do not.
  */
-function busyWindows(fromDate, toDate, exceptBookingId) {
+function busyWindows(fromDate, toDate, exceptBookingId, { holder = null, holdId = null } = {}) {
   const rows = store()
     .prepare("SELECT id, mechanic_id, slot_date, slot_hour, status FROM bookings WHERE slot_date >= ? AND slot_date <= ? AND status != 'cancelled' AND mechanic_id IS NOT NULL")
     .all(fromDate, toDate)
@@ -168,13 +225,21 @@ function busyWindows(fromDate, toDate, exceptBookingId) {
   busy.day = new Map();
   for (const r of rows) if (!DONE_WITH.includes(r.status)) busy.day.set(`${r.mechanic_id}|${r.slot_date}`, (busy.day.get(`${r.mechanic_id}|${r.slot_date}`) || 0) + 1);
   busy.total = openJobCounts(exceptBookingId);
+  for (const hd of liveHolds()) {
+    if (hd.date < fromDate || hd.date > toDate || hd.id === holdId || (holder && hd.holder === holder)) continue;
+    const key = `${hd.mechanicId}|${hd.date}|${hd.startHour}`;
+    if (busy.has(key)) continue;
+    busy.add(key);
+    busy.day.set(`${hd.mechanicId}|${hd.date}`, (busy.day.get(`${hd.mechanicId}|${hd.date}`) || 0) + 1);
+  }
+  busy.noticeMs = minNoticeMs();
   return busy;
 }
 
 /** Open jobs per mechanic, on any day. */
 function openJobCounts(exceptBookingId = null) {
   const counts = new Map();
-  const list = store().prepare("SELECT id, mechanic_id FROM bookings WHERE status NOT IN ('cancelled', 'done') AND mechanic_id IS NOT NULL").all();
+  const list = store().prepare("SELECT id, mechanic_id FROM bookings WHERE status NOT IN ('cancelled', 'done', 'missed') AND mechanic_id IS NOT NULL").all();
   for (const r of list) if (r.id !== exceptBookingId) counts.set(r.mechanic_id, (counts.get(r.mechanic_id) || 0) + 1);
   return counts;
 }
@@ -192,8 +257,12 @@ function candidates({ city, area, date, busy }) {
   return MECHANICS.filter((m) => m.city === city).sort((a, b) => day(a) - day(b) || total(a) - total(b) || a.id.localeCompare(b.id));
 }
 
-/** Hours of notice a mechanic needs: their city team's, or their garage's. */
-const leadHoursOf = (m) => (CITY_TEAMS[m.city] ? CITY_TEAMS[m.city].leadHours : GARAGES.get(m.garageId).leadHours);
+/**
+ * Notice a mechanic needs, in ms. A city team (Bengaluru's four) follows the
+ * desk's minimum notice setting; a sample garage elsewhere keeps its own lead
+ * time if that is longer.
+ */
+const noticeMsOf = (m, minMs = minNoticeMs()) => (CITY_TEAMS[m.city] ? minMs : Math.max(minMs, GARAGES.get(m.garageId).leadHours * 3600 * 1000));
 
 /** A free mechanic near the car for one window, or null. Tries `preferMechanicId` first. */
 function freeMechanic({ city, area, date, startHour, at, busy, preferMechanicId }) {
@@ -204,7 +273,7 @@ function freeMechanic({ city, area, date, startHour, at, busy, preferMechanicId 
   for (const m of order) {
     const g = GARAGES.get(m.garageId);
     if (!g || g.city !== city || m.city !== city) continue;
-    if (when < at.getTime() + leadHoursOf(m) * 3600 * 1000) continue; // this much notice is needed
+    if (when < at.getTime() + noticeMsOf(m, busy.noticeMs ?? minNoticeMs())) continue; // this much notice is needed
     if (busy.has(`${m.id}|${date}|${startHour}`)) continue;
     return m;
   }
@@ -219,10 +288,10 @@ function freeMechanic({ city, area, date, startHour, at, busy, preferMechanicId 
  *
  *   -> { date, startHour, garageId, mechanicId } or null
  */
-function findSlot({ city, area = null, at = clock(), day = null, part = null, date = null, after = null, exceptBookingId = null } = {}) {
+function findSlot({ city, area = null, at = clock(), day = null, part = null, date = null, after = null, exceptBookingId = null, holder = null } = {}) {
   if (!pricing.isServed(city)) return null; // only the cities we book in (CARFIX_SERVICE_CITIES)
   const today = istDate(at);
-  const busy = busyWindows(today, addDays(today, policy.daysAhead), exceptBookingId);
+  const busy = busyWindows(today, addDays(today, policy.daysAhead), exceptBookingId, { holder });
   const afterMs = after ? startsAt(after.date, after.startHour) : 0;
   for (let d = 0; d <= policy.daysAhead; d++) {
     if (day !== null && d !== day) continue;
@@ -239,12 +308,12 @@ function findSlot({ city, area = null, at = clock(), day = null, part = null, da
 }
 
 /** Every window from a date for some days, and whether a mechanic near the car is free. */
-function freeWindows({ city, area = null, from = null, days = 7, at = clock(), exceptBookingId = null, preferMechanicId = null }) {
+function freeWindows({ city, area = null, from = null, days = 7, at = clock(), exceptBookingId = null, preferMechanicId = null, holder = null }) {
   const today = istDate(at);
   const start = isDate(from) && from > today ? from : today;
   const count = Math.max(1, Math.min(policy.daysAhead + 1, Number(days) || 7));
   const last = addDays(today, policy.daysAhead);
-  const busy = busyWindows(start, addDays(start, count), exceptBookingId);
+  const busy = busyWindows(start, addDays(start, count), exceptBookingId, { holder });
   const out = [];
   for (let d = 0; d < count; d++) {
     const date = addDays(start, d);
@@ -258,6 +327,114 @@ function freeWindows({ city, area = null, from = null, days = 7, at = clock(), e
   }
   return out;
 }
+
+/**
+ * The next `count` free windows, earliest first (today first), each one free
+ * of bookings and of anybody's hold. `from`: a date ('YYYY-MM-DD') to start on,
+ * or a slot ({ date, startHour }) to start after. `day` and `part` narrow it as
+ * in findSlot. -> [{ date, startHour, garageId, mechanicId, label }]
+ */
+function nextFreeSlots({ city, area = null, count = 3, from = null, day = null, part = null, at = clock(), holder = null, exceptBookingId = null } = {}) {
+  if (!pricing.isServed(city)) return [];
+  const want = Math.max(1, Math.min(20, Number(count) || 3));
+  const today = istDate(at);
+  const busy = busyWindows(today, addDays(today, policy.daysAhead), exceptBookingId, { holder });
+  const startDate = typeof from === 'string' && isDate(from) && from > today ? from : today;
+  const afterMs = from && typeof from === 'object' && isDate(from.date) ? startsAt(from.date, from.startHour) : 0;
+  const out = [];
+  for (let d = 0; d <= policy.daysAhead && out.length < want; d++) {
+    if (day !== null && d !== day) continue;
+    const dt = addDays(today, d);
+    if (dt < startDate) continue;
+    for (const hour of policy.slotStarts) {
+      if (out.length >= want) break;
+      if (part && PARTS[part] && !PARTS[part].includes(hour)) continue;
+      if (afterMs && startsAt(dt, hour) <= afterMs) continue;
+      const m = freeMechanic({ city, area, date: dt, startHour: hour, at, busy });
+      if (m) out.push({ date: dt, startHour: hour, garageId: m.garageId, mechanicId: m.id, label: slotLabel('en', { date: dt, startHour: hour }, at) });
+    }
+  }
+  return out;
+}
+
+/* ---------- holds: a window offered on a call, first come first served ---------- */
+
+// In memory only (one server instance): { id, holder, city, date, startHour, mechanicId, garageId, at, expiresAt }.
+const holds = new Map();
+const HOLD_TTL_MS = 120_000;
+const HOLD_TTL_LIMITS = [5_000, 30 * 60_000];
+
+/** Holds still valid. Expired ones are dropped here (and by the sweep), and the screens told. */
+function liveHolds() {
+  const nowMs = clock().getTime();
+  let dropped = false;
+  for (const [id, hd] of holds) {
+    if (hd.expiresAt <= nowMs) {
+      holds.delete(id);
+      dropped = true;
+    }
+  }
+  if (dropped) emit({ type: 'slots' });
+  return [...holds.values()];
+}
+
+const holdView = (hd) => ({ id: hd.id, date: hd.date, startHour: hd.startHour, mechanicId: hd.mechanicId, expiresAt: hd.expiresAt });
+
+/**
+ * Hold a window while it is offered: nobody else is offered or booked into it
+ * until it is booked, released or expires. The first caller wins; the second
+ * gets the next free window. Holding the same window again just renews it.
+ *
+ *   { slot: {date, startHour, mechanicId?}, city, area, holder (the callId), ttlMs = 120000 }
+ *   -> { hold: { id, date, startHour, mechanicId, expiresAt } }
+ *      or { error: 'slot_taken', next } | { error: 'not_served' } | { error: 'bad_slot' } | { error: 'no_holder' }
+ */
+function holdSlot({ slot, city, area = null, holder, ttlMs = HOLD_TTL_MS, at = clock() } = {}) {
+  if (!pricing.isServed(city)) return { error: 'not_served' };
+  if (!slot || !isDate(slot.date) || !policy.slotStarts.includes(slot.startHour)) return { error: 'bad_slot' };
+  const who = clean(holder, 120);
+  if (!who) return { error: 'no_holder' };
+  const ttl = Math.max(HOLD_TTL_LIMITS[0], Math.min(HOLD_TTL_LIMITS[1], Number(ttlMs) || HOLD_TTL_MS));
+  const expiresAt = at.getTime() + ttl;
+  const mine = liveHolds().find((hd) => hd.holder === who && hd.date === slot.date && hd.startHour === slot.startHour);
+  if (mine) {
+    mine.expiresAt = Math.max(mine.expiresAt, expiresAt);
+    return { hold: holdView(mine) };
+  }
+  const busy = busyWindows(slot.date, slot.date, null, { holder: who });
+  const m = freeMechanic({ city, area, date: slot.date, startHour: slot.startHour, at, busy, preferMechanicId: slot.mechanicId });
+  if (!m) return { error: 'slot_taken', next: findSlot({ city, area, at, after: slot, holder: who }) || findSlot({ city, area, at, holder: who }) };
+  const hd = { id: `hold_${crypto.randomUUID()}`, holder: who, city, date: slot.date, startHour: slot.startHour, mechanicId: m.id, garageId: m.garageId, at: at.getTime(), expiresAt };
+  holds.set(hd.id, hd);
+  emit({ type: 'slots' });
+  return { hold: holdView(hd) };
+}
+
+/** Let a held window go (declined, or another time picked). Safe to call twice. */
+function releaseHold(holdId) {
+  const had = holds.delete(String(holdId || ''));
+  if (had) emit({ type: 'slots' });
+  return { released: had ? 1 : 0 };
+}
+
+/** Every hold a call has: when the call ends or the caller hangs up. Safe to call twice. */
+function releaseHoldsFor(holder) {
+  let n = 0;
+  for (const [id, hd] of holds) {
+    if (hd.holder === holder) {
+      holds.delete(id);
+      n += 1;
+    }
+  }
+  if (n) emit({ type: 'slots' });
+  return { released: n };
+}
+
+/** Holds right now, for the desk: { id, holder, date, startHour, mechanicId, expiresAt }. */
+const activeHolds = () => liveHolds().map((hd) => ({ ...holdView(hd), holder: hd.holder }));
+
+// Expired holds go even when nobody asks, so the screens see the window free again.
+setInterval(liveHolds, 5_000).unref();
 
 /* ---------- prices ---------- */
 
@@ -376,6 +553,7 @@ function saveBooking(b, previousMechanicId = null) {
     .run(b.id, b.customer.id || null, b.mechanicId, b.slot.date, b.slot.startHour, b.status, JSON.stringify(b), b.createdAt, b.updatedAt);
   changed('bookings', b.id);
   emit({ type: 'booking', id: b.id, customerId: b.customer.id || null, mechanicIds: [b.mechanicId, previousMechanicId].filter(Boolean) });
+  emit({ type: 'slots' }); // every open calendar looks again
   return b;
 }
 
@@ -410,9 +588,16 @@ function createBooking(input) {
   const est = estimate({ codes: input.codes, segment: input.car?.segment, city });
   if (!est) return { error: 'no_job' };
 
-  const busy = busyWindows(slot.date, slot.date);
-  const m = freeMechanic({ city, area, date: slot.date, startHour: slot.startHour, at, busy, preferMechanicId: slot.mechanicId });
-  if (!m) return { error: 'slot_taken', next: findSlot({ city, area, at, after: slot }) };
+  // A valid hold for this window books its mechanic; the caller's own hold on it
+  // counts too. An expired or missing hold falls back to the re-check below.
+  const holder = input.callId ? clean(input.callId, 120) : null;
+  const live = liveHolds();
+  const matches = (hd) => hd.date === slot.date && hd.startHour === slot.startHour && hd.city === city;
+  const hold = (input.holdId && live.find((hd) => hd.id === input.holdId && matches(hd))) || (holder && live.find((hd) => hd.holder === holder && matches(hd))) || null;
+  const busy = busyWindows(slot.date, slot.date, null, { holder, holdId: hold ? hold.id : null });
+  const m = freeMechanic({ city, area, date: slot.date, startHour: slot.startHour, at, busy, preferMechanicId: hold ? hold.mechanicId : slot.mechanicId });
+  if (!m) return { error: 'slot_taken', next: findSlot({ city, area, at, after: slot, holder }) };
+  if (hold) holds.delete(hold.id); // booked: the hold has done its job
 
   const customer = input.customer?.id ? getCustomer(input.customer.id) : null;
   const b = {
@@ -440,7 +625,10 @@ function createBooking(input) {
     slot: { date: slot.date, startHour: slot.startHour },
     garageId: m.garageId,
     mechanicId: m.id,
-    needsDesk: null, // { reason, by, byName, at } when the mechanic said they can't make it
+    needsDesk: null, // { reason, by, byName, at, urgent } when the mechanic said they can't make it
+    notice: null, // { key, vars, at }: the latest in-app message to the customer (server/messages.js)
+    missed: null, // { at, by, byName, feeCharged, fee } when the customer was not there
+    deskRequest: null, // { at, why, state: 'open' | 'done', doneAt, doneBy } the customer asked the desk to call
     reminder: null,
     finalQuote: null,
     history: [],
@@ -465,9 +653,11 @@ const STATUS_TEXT = {
   declined: 'Repair declined',
   done: 'Done',
   cancelled: 'Cancelled',
+  missed: 'Missed: nobody was there',
 };
 const OPEN = ['booked', 'confirmed'];
-const canChangeTime = (b) => OPEN.includes(b.status);
+// A missed visit can be moved to a new time from the app: that rebooks it.
+const canChangeTime = (b) => OPEN.includes(b.status) || b.status === 'missed';
 const canCancel = (b) => [...OPEN, 'on_the_way'].includes(b.status);
 
 function slotView(b, at = clock()) {
@@ -482,6 +672,31 @@ function slotView(b, at = clock()) {
 function mechanicCard(id) {
   const m = getMechanic(id);
   return m && { firstName: m.firstName, years: m.years };
+}
+
+/** The customer's in-app message, in the booking's language: { key, text, at, action? }. */
+function noticeView(b) {
+  const n = b.notice;
+  if (!n) return null;
+  let text = messages.text(b.lang, n.key, n.vars);
+  if (n.key === 'missed') text = `${text} ${messages.text(b.lang, n.vars?.fee ? 'missedFee' : 'missedNoFee', n.vars)}`;
+  const action =
+    n.key === 'missed' && canChangeTime(b)
+      ? { kind: 'rebook', label: messages.text(b.lang, 'pickNewTime') }
+      : n.key === 'priceAbove' && b.status === 'quoted' && b.deskRequest?.state !== 'open'
+        ? { kind: 'talk', label: messages.text(b.lang, 'talkToDesk') }
+        : null;
+  return { key: n.key, text, at: n.at, action };
+}
+
+function setNotice(b, key, vars = {}) {
+  b.notice = { key, vars, at: Date.now() };
+}
+
+/** The final price above the spoken range: by how much, and the mechanic's reason. */
+function overRangeView(b) {
+  const o = b.finalQuote && b.finalQuote.overRange;
+  return o ? { top: o.top, total: b.finalQuote.total, pct: o.pct, reason: o.reason } : null;
 }
 
 /** The customer's screen: no garage names, the mechanic's first name and experience. */
@@ -505,6 +720,11 @@ function customerView(b) {
     reminder: b.reminder,
     canChangeTime: canChangeTime(b),
     canCancel: canCancel(b),
+    notice: noticeView(b),
+    overRange: overRangeView(b),
+    canTalkToDesk: b.status === 'quoted' && Boolean(overRangeView(b)) && b.deskRequest?.state !== 'open',
+    deskRequest: b.deskRequest ? { at: b.deskRequest.at, state: b.deskRequest.state } : null,
+    missed: b.missed ? { at: b.missed.at, feeCharged: b.missed.feeCharged, fee: b.missed.fee } : null,
     createdAt: b.createdAt,
   };
 }
@@ -523,7 +743,13 @@ function deskView(b) {
     garage: g ? { id: g.id, name: g.name.en, base: g.base || null, rating: g.rating } : null,
     mechanic: m ? { id: m.id, firstName: m.firstName, years: m.years } : null,
     reminderDue: reminderDue(b),
-    needsDesk: b.needsDesk || null,
+    needsDesk: b.needsDesk ? { ...b.needsDesk, urgent: needsDeskUrgent(b) } : null,
+    // Flags for the desk: a late "can't make it", a price far above the range, a
+    // customer who asked to talk, a visit the customer missed.
+    flags: deskFlags(b),
+    missed: b.missed || null,
+    deskRequest: b.deskRequest || null,
+    carHistory: historyFor(b),
     // Who could take it instead, for the desk's "Assign".
     mechanicChoices: b.needsDesk ? mechanicChoices(b) : undefined,
     history: b.history,
@@ -555,7 +781,24 @@ function mechanicView(b) {
     transcript: b.transcript,
     garage: g ? g.name.en : null,
     draft: draftItems(b),
+    // "This car, last 12 months: brake repair, 3 Oct". Empty for a car with no past jobs.
+    carHistory: historyFor(b),
+    // The final price needs a reason above this total (the top of the spoken range plus 25%).
+    priceReasonAbove: priceLimit(b),
+    canMarkNotHere: b.status === 'arrived',
   };
+}
+
+/** Still urgent: the mechanic gave it back within 3 hours of the visit, and nobody has it yet. */
+const needsDeskUrgent = (b) => Boolean(b.needsDesk && b.needsDesk.urgent && !b.mechanicId);
+
+function deskFlags(b) {
+  const flags = [];
+  if (b.needsDesk && !['done', 'cancelled', 'missed'].includes(b.status)) flags.push(needsDeskUrgent(b) ? 'urgent_reassign' : 'reassign');
+  if (overRangeView(b)) flags.push('price_above_range');
+  if (b.deskRequest && b.deskRequest.state === 'open') flags.push('customer_wants_desk');
+  if (b.status === 'missed') flags.push('customer_not_here');
+  return flags;
 }
 
 /* ---------- lists for the screens ---------- */
@@ -570,7 +813,7 @@ function bookingsForCustomer(customerId) {
 function bookingsForMechanic(mechanicId) {
   const weekAgo = addDays(istDate(clock()), -7);
   return rows(
-    "SELECT data FROM bookings WHERE mechanic_id = ? AND status != 'cancelled' AND (status != 'done' OR slot_date >= ?) ORDER BY slot_date, slot_hour LIMIT 300",
+    "SELECT data FROM bookings WHERE mechanic_id = ? AND status != 'cancelled' AND (status NOT IN ('done', 'missed') OR slot_date >= ?) ORDER BY slot_date, slot_hour LIMIT 300",
     String(mechanicId || ''),
     weekAgo,
   ).map(mechanicView);
@@ -598,7 +841,7 @@ function callsForCustomer(customerId) {
 function mechanicList(city = null) {
   const counts = new Map(
     store()
-      .prepare("SELECT mechanic_id, COUNT(*) AS n FROM bookings WHERE status NOT IN ('cancelled', 'done') GROUP BY mechanic_id")
+      .prepare("SELECT mechanic_id, COUNT(*) AS n FROM bookings WHERE status NOT IN ('cancelled', 'done', 'missed') GROUP BY mechanic_id")
       .all()
       .map((r) => [r.mechanic_id, Number(r.n)]),
   );
@@ -637,17 +880,22 @@ function setSpot(id, customerId, raw = {}) {
  * Move a visit to another window. The same mechanic keeps it if free;
  * otherwise another free mechanic near the car takes it.
  */
-function reschedule(id, { date, startHour }, by = 'customer', customerId = null) {
+function reschedule(id, { date, startHour }, by = 'customer', customerId = null, { holder = null, holdId = null } = {}) {
   const b = getBooking(id);
   if (!b || (by === 'customer' && b.customer.id !== customerId)) return fail('Booking not found', 404);
   if (!canChangeTime(b)) return fail('The time can no longer be changed.');
   const hour = Number(startHour);
   if (!isDate(date) || !policy.slotStarts.includes(hour)) return fail('Pick one of the times shown.', 400);
-  if (date === b.slot.date && hour === b.slot.startHour) return { booking: b };
+  const rebooking = b.status === 'missed';
+  if (!rebooking && date === b.slot.date && hour === b.slot.startHour) return { booking: b };
   const at = clock();
-  const busy = busyWindows(date, date, b.id);
-  const m = freeMechanic({ city: b.city, area: b.area, date, startHour: hour, at, busy, preferMechanicId: b.mechanicId });
+  // Someone else's hold on that window makes it taken; the mover's own hold does not.
+  const live = liveHolds();
+  const hold = (holdId && live.find((hd) => hd.id === holdId && hd.date === date && hd.startHour === hour)) || null;
+  const busy = busyWindows(date, date, b.id, { holder, holdId: hold ? hold.id : null });
+  const m = freeMechanic({ city: b.city, area: b.area, date, startHour: hour, at, busy, preferMechanicId: hold ? hold.mechanicId : b.mechanicId });
   if (!m) return fail('That time was just taken. Pick another.');
+  if (hold) holds.delete(hold.id);
   const before = b.mechanicId;
   const was = slotLabel('en', b.slot, at);
   b.slot = { date, startHour: hour };
@@ -655,7 +903,12 @@ function reschedule(id, { date, startHour }, by = 'customer', customerId = null)
   b.garageId = m.garageId;
   b.needsDesk = null; // a mechanic has it again
   if (b.status === 'confirmed') b.status = 'booked';
-  log(b, `Time changed from ${was} to ${slotLabel('en', b.slot, at)}${before !== m.id ? `; ${m.firstName} now takes it` : ''}`, by);
+  if (rebooking) {
+    b.status = 'booked';
+    b.reminder = null;
+    b.notice = null;
+  }
+  log(b, `${rebooking ? 'Rebooked after the missed visit' : 'Time changed'} from ${was} to ${slotLabel('en', b.slot, at)}${before !== m.id ? `; ${m.firstName} now takes it` : ''}`, by);
   return { booking: saveBooking(b, before) };
 }
 
@@ -712,8 +965,12 @@ function releaseJob(id, mechanicId, reason = '') {
   const why = clean(reason, 200) || null;
   b.mechanicId = null;
   if (b.status === 'on_the_way') b.status = 'booked';
-  b.needsDesk = { reason: why, by: mechanicId, byName: m ? m.firstName : null, at: Date.now() };
-  log(b, `${m ? m.firstName : 'The mechanic'} can't make it${why ? ` (${why})` : ''}; waiting for the desk to reassign`, 'mechanic');
+  // Close to the visit: urgent at the top of the desk, and the customer is told at once.
+  const left = startsAt(b.slot.date, b.slot.startHour) - clock().getTime();
+  const urgent = left <= URGENT_WITHIN_MS;
+  b.needsDesk = { reason: why, by: mechanicId, byName: m ? m.firstName : null, at: Date.now(), urgent };
+  if (urgent) setNotice(b, 'mechanicChanged');
+  log(b, `${m ? m.firstName : 'The mechanic'} can't make it${why ? ` (${why})` : ''}; ${urgent ? 'URGENT, the visit is within 3 hours: ' : ''}waiting for the desk to reassign`, 'mechanic');
   return { booking: saveBooking(b, mechanicId) };
 }
 
@@ -730,6 +987,8 @@ function assignMechanic(id, mechanicId, by = 'desk') {
   const before = b.mechanicId;
   b.mechanicId = m.id;
   b.garageId = m.garageId;
+  // The customer was told the mechanic changed: now tell them who is coming.
+  if (b.notice && b.notice.key === 'mechanicChanged') setNotice(b, 'mechanicConfirmed', { name: m.firstName });
   b.needsDesk = null;
   log(b, `Desk assigned it to ${m.firstName}`, by);
   return { booking: saveBooking(b, before) };
@@ -749,7 +1008,19 @@ function draftItems(b) {
 }
 
 /** The mechanic, on site, sends the real price. Nothing starts until the customer approves it. */
-function sendFinalQuote(id, mechanicId, rawItems) {
+/** The total above which the final price needs a reason: the spoken top (repair plus any visit fee) plus 25%. */
+function priceLimit(b) {
+  const top = (b.estimate?.high || 0) + (b.estimate?.visitFee || 0);
+  return top > 0 ? Math.round(top * (1 + PRICE_ABOVE_RANGE)) : null;
+}
+
+/**
+ * The mechanic, on site, sends the real price. Nothing starts until the customer
+ * approves it. More than 25% above the top of the spoken range needs a reason,
+ * which the customer sees with a "Talk to the desk" button; the desk sees it flagged.
+ * -> { booking } or { error, status, code: 'reason_needed', limit }
+ */
+function sendFinalQuote(id, mechanicId, rawItems, rawReason = '') {
   const b = getBooking(id);
   if (!b || b.mechanicId !== mechanicId) return fail('Job not found', 404);
   if (!['arrived', 'quoted', 'declined'].includes(b.status)) {
@@ -761,9 +1032,21 @@ function sendFinalQuote(id, mechanicId, rawItems) {
     .filter((i) => i.label && Number.isFinite(i.amount) && i.amount >= 0 && i.amount <= 500000);
   if (!items.length) return fail('Add at least one line with a price.', 400);
   const total = items.reduce((sum, i) => sum + i.amount, 0);
-  b.finalQuote = { items, total, status: 'pending', sentAt: Date.now(), decidedAt: null };
+  const limit = priceLimit(b);
+  const reason = clean(rawReason, 300);
+  let overRange = null;
+  if (limit !== null && total > limit) {
+    if (reason.length < 3) {
+      return { ...fail(`₹${total.toLocaleString('en-IN')} is more than 25% above the range told on the call. Write the reason for the customer.`, 400), code: 'reason_needed', limit };
+    }
+    const top = (b.estimate.high || 0) + (b.estimate.visitFee || 0);
+    overRange = { top, limit, pct: Math.round(((total - top) / top) * 100), reason };
+  }
+  b.finalQuote = { items, total, status: 'pending', sentAt: Date.now(), decidedAt: null, overRange };
   b.status = 'quoted';
-  log(b, `Final price sent: ₹${total.toLocaleString('en-IN')}`, 'mechanic');
+  if (overRange) setNotice(b, 'priceAbove', { reason });
+  else if (b.notice && b.notice.key === 'priceAbove') b.notice = null;
+  log(b, `Final price sent: ₹${total.toLocaleString('en-IN')}${overRange ? ` (${overRange.pct}% above the range told; reason: ${reason})` : ''}`, 'mechanic');
   return { booking: saveBooking(b) };
 }
 
@@ -779,6 +1062,85 @@ function decide(id, customerId, decision) {
   log(b, approved ? 'Customer approved the final price' : 'Customer declined the repair', 'customer');
   return { booking: saveBooking(b) };
 }
+
+/**
+ * "Customer not here": the mechanic arrived and nobody was there. The booking
+ * becomes `missed`, the desk is told (the change event and its flag), and the
+ * customer gets a message to pick a new time in the app. The visit fee is
+ * charged only if CHARGE_VISIT_FEE_WHEN_MISSED is true (not in the demo).
+ */
+function customerNotHere(id, mechanicId, note = '') {
+  const b = getBooking(id);
+  if (!b || b.mechanicId !== mechanicId) return fail('Job not found', 404);
+  if (b.status === 'missed') return { booking: b };
+  if (b.status !== 'arrived') return fail('Mark that you have arrived first.');
+  const m = getMechanic(mechanicId);
+  const fee = CHARGE_VISIT_FEE_WHEN_MISSED ? policy.visitFee : 0;
+  b.status = 'missed';
+  b.missed = { at: Date.now(), by: mechanicId, byName: m ? m.firstName : null, note: clean(note, 200) || null, feeCharged: fee > 0, fee };
+  setNotice(b, 'missed', { fee: fee || null });
+  log(b, `${m ? m.firstName : 'The mechanic'} arrived but the customer was not there${b.missed.note ? ` (${b.missed.note})` : ''}; ${fee ? `visit fee ₹${fee} due` : 'no visit fee'}`, 'mechanic');
+  return { booking: saveBooking(b) };
+}
+
+/**
+ * The customer pressed "Talk to the desk" (a final price far above the range).
+ * The booking shows on the desk as asking for a call; the customer is told.
+ */
+function requestDesk(id, customerId, why = 'price_above_range') {
+  const b = getBooking(id);
+  if (!b || b.customer.id !== customerId) return fail('Booking not found', 404);
+  if (b.deskRequest && b.deskRequest.state === 'open') return { booking: b };
+  b.deskRequest = { at: Date.now(), why: clean(why, 40) || 'price_above_range', state: 'open', doneAt: null, doneBy: null };
+  setNotice(b, 'deskWillCall');
+  log(b, 'Customer asked the desk to call them about the final price', 'customer');
+  return { booking: saveBooking(b) };
+}
+
+/** The desk called the customer back: the request leaves the desk's list. */
+function resolveDeskRequest(id, by = 'desk') {
+  const b = getBooking(id);
+  if (!b) return fail('Booking not found', 404);
+  if (!b.deskRequest || b.deskRequest.state !== 'open') return { booking: b };
+  b.deskRequest = { ...b.deskRequest, state: 'done', doneAt: Date.now(), doneBy: clean(by, 120) || 'desk' };
+  log(b, 'Desk called the customer back', 'desk');
+  return { booking: saveBooking(b) };
+}
+
+/* ---------- each car's history ---------- */
+
+const carKey = (name) => clean(name, 60).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const NO_CAR = ['', 'not given'];
+const shortDate = (date) => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+
+/**
+ * The past jobs for one of a customer's cars, newest first, from the last
+ * `sinceMonths` months (12). Another car has its own history; a car with no
+ * name has none. Cancelled and missed visits are not jobs done.
+ *   -> [{ bookingId, date, jobs: [name], status, text: 'brake repair, 3 Oct' }]
+ */
+function carHistory({ customerId, carName, sinceMonths = HISTORY_MONTHS, exceptBookingId = null, at = clock() } = {}) {
+  const key = carKey(carName);
+  if (!customerId || NO_CAR.includes(key)) return [];
+  const today = istDate(at);
+  const since = new Date(`${today}T00:00:00Z`);
+  since.setUTCMonth(since.getUTCMonth() - Math.max(1, Number(sinceMonths) || HISTORY_MONTHS));
+  const sinceDate = since.toISOString().slice(0, 10);
+  const nowMs = at.getTime();
+  return rows(
+    "SELECT data FROM bookings WHERE customer_id = ? AND slot_date >= ? AND status NOT IN ('cancelled', 'missed') ORDER BY slot_date DESC, slot_hour DESC LIMIT 100",
+    String(customerId),
+    sinceDate,
+  )
+    .filter((b) => b.id !== exceptBookingId && carKey(b.car?.name) === key)
+    .filter((b) => b.status === 'done' || startsAt(b.slot.date, b.slot.startHour) < nowMs)
+    .map((b) => {
+      const jobs = b.jobs.map((j) => j.name);
+      return { bookingId: b.id, date: b.slot.date, jobs, status: b.status, text: `${jobs.join(' + ')}, ${shortDate(b.slot.date)}` };
+    });
+}
+
+const historyFor = (b) => carHistory({ customerId: b.customer?.id, carName: b.car?.name, exceptBookingId: b.id });
 
 /* ---------- reminder calls ---------- */
 
@@ -923,6 +1285,12 @@ module.exports = {
   setClock,
   // the call uses these (see docs/CONTRACT.md)
   estimate,
+  holdSlot,
+  releaseHold,
+  releaseHoldsFor,
+  nextFreeSlots,
+  activeHolds,
+  carHistory,
   dayOffset: (date) => daysFrom(date, clock()),
   findSlot,
   slotLabel,
@@ -968,4 +1336,11 @@ module.exports = {
   recentCalls,
   savedCall,
   cityInfo,
+  // the desk's settings, and the edge cases of a visit
+  getSettings,
+  setSettings,
+  customerNotHere,
+  requestDesk,
+  resolveDeskRequest,
+  rules: { URGENT_WITHIN_MS, CHARGE_VISIT_FEE_WHEN_MISSED, PRICE_ABOVE_RANGE, HISTORY_MONTHS, HOLD_TTL_MS, SETTING_DEFAULTS },
 };

@@ -286,7 +286,15 @@ test('Every close code in the contract becomes a clear reason, with an error whe
   assert.deepEqual(d(1000, 'hangup'), { error: null, reason: 'hangup' });
   assert.deepEqual(d(1000, ''), { error: null, reason: 'closed' });
   const code = (c, reason, role) => d(c, reason, { role }).error.code;
-  assert.equal(code(1001, 'server_shutdown'), 'server_shutdown');
+  assert.equal(code(1001, 'server_restart'), 'server_restart');
+  assert.equal(code(1001, ''), 'server_restart', 'our side going down: "Tap to call again"');
+  assert.match(d(1001, '').error.message, /dropped on our side\. Tap to call again/);
+  assert.equal(d(1001, '').error.retry, true);
+  assert.deepEqual(
+    { ...d(4409, 'replaced', { role: 'customer' }), error: d(4409, 'replaced', { role: 'customer' }).error.code },
+    { error: 'call_replaced', reason: 'replaced' },
+  );
+  assert.equal(d(4409, 'replaced', { role: 'customer' }).error.message, 'You called from another device.');
   assert.equal(code(1006, ''), 'connection_lost');
   assert.equal(code(1009, ''), 'message_too_big');
   assert.equal(code(1011, 'conductor_unavailable'), 'conductor_unavailable');
@@ -455,7 +463,7 @@ const playingNow = (ctx) => ctx.sources.filter((s) => s.buffer && s.buffer.decod
 function recorder() {
   const events = [];
   const on = {};
-  for (const name of ['ready', 'state', 'partial', 'final', 'say', 'caption', 'lane', 'hold', 'ended', 'error', 'queue', 'offer', 'connected', 'callEnded', 'level', 'interrupted', 'playing', 'clear', 'event']) {
+  for (const name of ['ready', 'state', 'partial', 'final', 'say', 'caption', 'lane', 'hold', 'ended', 'error', 'queue', 'offer', 'connected', 'callEnded', 'level', 'interrupted', 'playing', 'clear', 'event', 'resumed']) {
     on[name] = (data) => events.push({ name, data });
   }
   const of = (name) => events.filter((e) => e.name === name).map((e) => e.data);
@@ -747,6 +755,28 @@ test('A desk replaced by another tab gets a clear `replaced` error and ends', as
   assert.equal(ended.reason, 'replaced');
   assert.deepEqual(r1.of('error').map((x) => [x.code, x.fatal]), [['replaced', true]]);
   assert.equal(first.ended, true);
+  assert.equal(second.ended, false);
+  await second.hangUp();
+});
+
+test('A second call from the same customer: the older device ends with `replaced` ("You called from another device"), the newer gets `resumed`', async (t) => {
+  const { createCallConductorFactory } = require('../server/voice/call-conductor');
+  const srv = await h.voiceServer({ createConductor: createCallConductorFactory(), mouth: null, log: h.quietLog() });
+  t.after(() => srv.close());
+  const sub = `cust-two-devices-${Date.now()}`;
+  const r1 = recorder();
+  const first = await CV.connect({ session: { wsUrl: srv.url(h.customerToken({ sub })) }, role: 'customer', on: r1.on });
+  await r1.wait('say');
+  const r2 = recorder();
+  const second = await CV.connect({ session: { wsUrl: srv.url(h.customerToken({ sub })) }, role: 'customer', on: r2.on });
+  const ended = await r1.wait('ended');
+  assert.equal(ended.reason, 'replaced');
+  const shown = r1.of('error').filter((x) => x.fatal);
+  assert.deepEqual(shown.map((x) => [x.code, x.message]), [['call_replaced', 'You called from another device.']]);
+  assert.equal(first.ended, true);
+  assert.deepEqual(await r2.wait('resumed'), { type: 'resumed', from: 'other_device' });
+  const said = await r2.wait('say', (m) => m.promptId === 'resume_plain');
+  assert.equal(said.clauses.map((c) => c.text).join(' '), 'We got cut off. Shall we continue?');
   assert.equal(second.ended, false);
   await second.hangUp();
 });

@@ -33,6 +33,25 @@ const bookings = require('./bookings');
 | `cancel(id, 'customer', customerId)` | `{ booking }` or `{ error, status }` | Reminder call: cancel it. |
 | `reminderOutcome(id, 'kept'│'moved'│'cancelled'│'none')` | nothing | Reminder call ended. |
 
+### Holding a window while it is offered (first come, first served)
+
+| Call | Returns | Used when |
+|---|---|---|
+| `holdSlot({ slot: { date, startHour, mechanicId? }, city, area, holder, ttlMs = 120000 })` | `{ hold: { id, date, startHour, mechanicId, expiresAt } }` or `{ error: 'slot_taken', next }` (also `not_served`, `bad_slot`, `no_holder`) | Offering a time. `holder` is the callId. Holding the same window again renews it. |
+| `releaseHold(holdId)` | `{ released: 0 or 1 }` | The caller declined that time. Safe to call twice. |
+| `releaseHoldsFor(holder)` | `{ released: n }` | The call ended or the caller hung up. |
+| `createBooking({ ...as above, holdId })` | as above | A valid hold for that window books its mechanic; the call's own hold on the window counts even without `holdId`. An expired or missing hold falls back to the re-check. |
+| `nextFreeSlots({ city, area, count = 3, from, day, part })` | `[{ date, startHour, garageId, mechanicId, label }]` | "The next 3 free times": today first, none held. `from`: a date, or a slot to start after. |
+
+A window someone else holds counts as busy in `findSlot`, `freeWindows`,
+`nextFreeSlots`, `reschedule` and `createBooking` until it is booked, released
+or expires (holds are in memory; one server instance). `findSlot` takes an
+optional `holder` so a call does not see its own holds as busy. Every hold
+change emits `slots`.
+
+Every way of picking a time also keeps the desk's **minimum notice**
+(`getSettings().minNoticeMinutes`, default 90, changed on the desk).
+
 Times are two-hour windows starting at 9, 11, 13, 15 and 17, India time, up to
 14 days ahead (`server/data/policy.json`). One mechanic, one job per window.
 
@@ -109,7 +128,7 @@ city as "another city" (saved to the not-serviceable list); `/api/config`
 ## Events
 
 `bookings.events` emits `change` with `{ type, id, customerId, mechanicIds }`
-for `booking`, `customer`, `ring`, `ring_end`, `call` and `not_serviceable`.
+for `booking`, `customer`, `ring`, `ring_end`, `call`, `not_serviceable`, `slots` (a window held, freed or booked: sent to every customer screen, no personal data) and `settings`.
 `server/live.js` sends each one to the screens that may see it. The voice
 engine does not need to emit anything: calls are saved after every turn by the
 route.

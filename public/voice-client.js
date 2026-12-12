@@ -283,13 +283,17 @@
     replaced: [false, 'The desk was opened in another tab or window.'],
     server_busy: [true, 'Too many calls right now. Try again in a few seconds.'],
     server_shutdown: [true, 'The server is restarting. Call again in a moment.'],
+    // Our side dropped the call (a restart or deploy). Calling again within 10 minutes picks it up.
+    server_restart: [true, 'The call dropped on our side. Tap to call again.'],
+    // A newer call from the same customer (another device, or a retry) took over this one.
+    call_replaced: [false, 'You called from another device.'],
     conductor_unavailable: [true, 'The agent could not start. Try again later.'],
     unsupported_version: [false, 'This page is out of date. Reload it.'],
     hello_timeout: [false, 'The call did not start in time.'],
     protocol_error: [false, 'The page sent too many bad messages.'],
     too_many_messages: [false, 'The page sent too many messages.'],
     message_too_big: [false, 'The page sent a message that was too large.'],
-    connection_lost: [true, 'The connection was lost.'],
+    connection_lost: [true, 'The connection was lost. Tap to call again.'],
     stt_error: [true, 'Speech to text had a passing problem.'],
     stt_unavailable: [false, 'The agent can no longer hear the microphone. Type instead.'],
     tts_failed: [false, "The agent's voice failed; the browser's voice takes over."],
@@ -320,7 +324,7 @@
   }
 
   const CLOSE_CODES = {
-    1001: 'server_shutdown',
+    1001: 'server_restart',
     1006: 'connection_lost',
     1009: 'message_too_big',
     1011: 'conductor_unavailable',
@@ -346,6 +350,8 @@
       return { error: errorFor(c), reason: c };
     }
     if (code === 4409) {
+      // A caller replaced by their own newer call: reason 'replaced', "You called from another device."
+      if (why === 'replaced' && o.role !== 'desk') return { error: errorFor('call_replaced'), reason: 'replaced' };
       const c = why === 'replaced' || o.role === 'desk' ? 'replaced' : 'session_in_use';
       return { error: errorFor(c), reason: c };
     }
@@ -637,6 +643,9 @@
           return emit('hold', m);
         case 'caption':
           return emit('caption', m);
+        case 'resumed':
+          // The call picked up where it dropped: from 'connection_lost', 'other_device' or 'server_restart'.
+          return emit('resumed', m);
         case 'ended':
           c.endInfo = { reason: m.reason || 'ended', caseRef: m.caseRef == null ? null : m.caseRef };
           hold.stop();

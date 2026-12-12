@@ -451,6 +451,46 @@ const PROMPTS = {
     te: 'మీ మాట వినిపించడం లేదు, అందుకే కాల్ ముగిస్తున్నాను. ఎప్పుడైనా మళ్ళీ కాల్ చేయండి. నమస్కారం.',
   },
 
+  /* ---------- the line itself: a long description, a dropped call ---------- */
+  // Said once while a caller has been describing for a long time (CARFIX_LONG_TURN_MS);
+  // it never ends their turn.
+  listening_long: {
+    en: "Okay, I'm listening.",
+    hi: 'जी, मैं सुन रही हूँ।',
+    kn: 'ಸರಿ, ನಾನು ಕೇಳುತ್ತಿದ್ದೇನೆ.',
+    ta: 'சரி, நான் கேட்டுக்கொண்டிருக்கிறேன்.',
+    te: 'సరే, నేను వింటున్నాను.',
+  },
+  // The same customer called back after the line dropped (their side or ours).
+  resume_job_car: {
+    en: 'We got cut off. You were telling me about {job} for your {car}. Shall we continue?',
+    hi: 'कॉल कट गई थी। आप अपनी {car} के {job} के बारे में बता रहे थे। क्या हम आगे बढ़ें?',
+    kn: 'ಕರೆ ಕಟ್ ಆಗಿತ್ತು. ನೀವು ನಿಮ್ಮ {car} ಗೆ {job} ಬಗ್ಗೆ ಹೇಳುತ್ತಿದ್ದಿರಿ. ಮುಂದುವರಿಸೋಣವೇ?',
+    ta: 'அழைப்பு துண்டிக்கப்பட்டது. உங்க {car}-க்கு {job} பற்றி சொல்லிக்கொண்டிருந்தீர்கள். தொடரலாமா?',
+    te: 'కాల్ కట్ అయింది. మీరు మీ {car} కి {job} గురించి చెబుతున్నారు. కొనసాగిద్దామా?',
+  },
+  resume_job: {
+    en: 'We got cut off. You were telling me about {job}. Shall we continue?',
+    hi: 'कॉल कट गई थी। आप {job} के बारे में बता रहे थे। क्या हम आगे बढ़ें?',
+    kn: 'ಕರೆ ಕಟ್ ಆಗಿತ್ತು. ನೀವು {job} ಬಗ್ಗೆ ಹೇಳುತ್ತಿದ್ದಿರಿ. ಮುಂದುವರಿಸೋಣವೇ?',
+    ta: 'அழைப்பு துண்டிக்கப்பட்டது. நீங்கள் {job} பற்றி சொல்லிக்கொண்டிருந்தீர்கள். தொடரலாமா?',
+    te: 'కాల్ కట్ అయింది. మీరు {job} గురించి చెబుతున్నారు. కొనసాగిద్దామా?',
+  },
+  resume_plain: {
+    en: 'We got cut off. Shall we continue?',
+    hi: 'कॉल कट गई थी। क्या हम आगे बढ़ें?',
+    kn: 'ಕರೆ ಕಟ್ ಆಗಿತ್ತು. ಮುಂದುವರಿಸೋಣವೇ?',
+    ta: 'அழைப்பு துண்டிக்கப்பட்டது. தொடரலாமா?',
+    te: 'కాల్ కట్ అయింది. కొనసాగిద్దామా?',
+  },
+  resume_ask_area: {
+    en: 'Which area are you in?',
+    hi: 'आप किस इलाके में हैं?',
+    kn: 'ನೀವು ಯಾವ ಏರಿಯಾದಲ್ಲಿ ಇದ್ದೀರಿ?',
+    ta: 'நீங்கள் எந்த ஏரியாவில் இருக்கிறீர்கள்?',
+    te: 'మీరు ఏ ఏరియాలో ఉన్నారు?',
+  },
+
   /* ---------- changing a booking ---------- */
   visit_found: {
     en: 'I see a visit for your {car} {when}.',

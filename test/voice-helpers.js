@@ -114,8 +114,12 @@ async function voiceServer(deps = {}) {
   };
 }
 
+// Each token is a different signed-in customer unless the test names one: one customer
+// may have only one live call (a second replaces the first), and tests open many at once.
+let customers = 0;
 function customerToken(extra = {}, ttl = 60) {
-  return token.mint({ role: 'customer', sub: 'cust-1', phone: '+919876543210', lang: 'en', direction: 'inbound', ...extra }, ttl);
+  customers += 1;
+  return token.mint({ role: 'customer', sub: `cust-${customers}`, phone: '+919876543210', lang: 'en', direction: 'inbound', ...extra }, ttl);
 }
 
 function deskToken(extra = {}, ttl = 60) {

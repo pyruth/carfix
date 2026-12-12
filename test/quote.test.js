@@ -13,9 +13,10 @@ const quote = (input) => pricing.quote({ now: NOW, ...input });
 const SCRIPTS = { hi: /[ऀ-ॿ]/, kn: /[ಀ-೿]/, ta: /[஀-௿]/, te: /[ఀ-౿]/ };
 
 test('The job list is unchanged: its codes feed the V1 model schema', () => {
+  // Six check jobs added in December 2026 (docs/edge-cases-plan.md row 9), each in front of the job it is more specific than.
   assert.deepEqual(pricing.JOB_CODES, [
-    'BRK-SVC', 'CLUTCH', 'AC-SVC', 'BAT-REPL', 'START-DIAG', 'SUSP-DIAG', 'TYRE-PUNC', 'TYRE-REPL',
-    'COOL-DIAG', 'DENT', 'WASH', 'ELEC-MINOR', 'ENG-DIAG', 'GEN-SVC', 'GEN-INSPECT',
+    'BRK-SVC', 'CLUTCH', 'AC-SMELL', 'AC-SVC', 'BAT-REPL', 'START-DIAG', 'SUSP-DIAG', 'TYRE-PUNC', 'TYRE-REPL',
+    'COOL-DIAG', 'BODY-LEAK', 'DENT', 'WASH', 'GLASS-DIAG', 'INFO-DIAG', 'RODENT', 'LOCK-DIAG', 'ELEC-MINOR', 'ENG-DIAG', 'GEN-SVC', 'GEN-INSPECT',
   ]);
 });
 

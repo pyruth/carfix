@@ -21,6 +21,8 @@
  *   POST /api/me/bookings/:id/cancel
  *   POST /api/me/bookings/:id/decision {decision: approve | decline}  the mechanic's final price
  *   POST /api/me/rings/:id/decline   a reminder call they did not take
+ *   POST /api/me/bookings/:id/talk   "Talk to the desk" (a final price far above the range): the desk calls back
+ *   GET  /api/me/next-slots?count=3&day=&part=   the next free windows in the customer's city (held by nobody)
  *
  * The call
  *   POST /api/call/start             {lang, ringId?}        -> greeting (a reminder call when ringId is given)
@@ -45,13 +47,21 @@
  *   POST /api/desk/remind            {bookingId}            ring the customer's app: the reminder call
  *   POST /api/desk/cancel            {bookingId}
  *   POST /api/desk/bookings/:id/assign {mechanicId}         give a job to a free mechanic
+ *   POST /api/desk/bookings/:id/desk-request-done           the desk called back a customer who pressed "Talk to the desk"
+ *   GET  /api/desk/settings          {settings: {minNoticeMinutes, updatedAt, updatedBy}}
+ *   PUT  /api/desk/settings          {minNoticeMinutes} (0 to 1440): applies at once, announced live (POST works too)
+ *   GET  /api/desk/callbacks         {callbacks, waiting}: callers kept as a callback by the voice queue, and who waits now
+ *   POST /api/desk/callbacks/:ticketId/done
+ *   GET  /api/desk/holds             windows held on calls right now
  *   GET  /api/mechanics?city=        the mechanics, with their open jobs
  *
  * A mechanic (their own id only)
  *   GET  /api/mechanic/:id/jobs      one mechanic's jobs (the desk may look too)
  *   GET  /api/mechanic/:id/events?staff_token=
  *   POST /api/mechanic/:id/jobs/:bookingId/status       {status: on_the_way | arrived | done}
- *   POST /api/mechanic/:id/jobs/:bookingId/final-quote  {items: [{label, amount}]}
+ *   POST /api/mechanic/:id/jobs/:bookingId/final-quote  {items: [{label, amount}], reason?}  over 25% above the range
+ *                                    needs a reason: else 400 {code: 'reason_needed', limit}
+ *   POST /api/mechanic/:id/jobs/:bookingId/not-here     {note?}  customer not there: the booking becomes "missed"
  *   POST /api/mechanic/:id/jobs/:bookingId/release      {reason?}  "can't make it": back to the desk
  *
  * Voice socket (server/voice/, protocol in contracts/voice-socket.md)
@@ -387,7 +397,46 @@ function deskOverview() {
     bookings: all,
     notServiceable: bookings.notServiceableList(),
     visitFee: bookings.policy.visitFee,
+    settings: bookings.getSettings(),
+    ...callbackLists(),
+    holds: bookings.activeHolds(),
   };
+}
+
+/* ---------- callbacks: tickets the voice queue kept as "we'll call you back" ---------- */
+
+// Which callbacks the desk has done. In memory, like the queue's tickets themselves.
+const callbacksDone = new Map(); // ticketId -> { at, by }
+
+/** A queue ticket as the desk's callback list shows it: number, problem, when, how long they waited. */
+function ticketRow(t, packet) {
+  const p = packet || {};
+  const customer = p.customer || null;
+  return {
+    ticketId: t.ticketId,
+    callId: t.callId || p.callId || null,
+    state: t.state,
+    kind: t.kind,
+    urgent: t.urgent,
+    lang: t.lang,
+    phone: (customer && customer.phone) || null,
+    name: (customer && customer.name) || null,
+    problem: p.summary || p.problem || (p.job && p.job.name) || null,
+    calledAt: p.startedAt || null,
+    waitedMs: t.waitedMs,
+    done: callbacksDone.get(t.ticketId) || null,
+  };
+}
+
+/** { callbacks: open callbacks first, then the done ones; waiting: callers waiting for a person now }. */
+function callbackLists() {
+  const queue = voiceGateway && voiceGateway.queue;
+  if (!queue) return { callbacks: [], waiting: [] };
+  const list = queue.list();
+  const row = (t) => ticketRow(t, (queue.get(t.ticketId) || {}).packet);
+  const callbacks = list.filter((t) => t.state === 'callback').map(row);
+  callbacks.sort((a, b) => Boolean(a.done) - Boolean(b.done) || b.urgent - a.urgent);
+  return { callbacks, waiting: list.filter((t) => t.state === 'waiting').map(row) };
 }
 
 async function route(req, res) {
@@ -448,7 +497,17 @@ async function route(req, res) {
     return live.subscribe(req, res, { role: 'customer', id: c.id, headers: SECURITY_HEADERS });
   }
 
-  let m = /^\/api\/me\/bookings\/(CF\d{4,8})\/(times|spot|time|cancel|decision)$/.exec(pathname);
+  if (is('GET', '/api/me/next-slots')) {
+    limit(req, 'desk');
+    const c = needCustomer(req, url);
+    const city = c.city || (c.lastArea && c.lastArea.city) || null;
+    const day = q('day') === '' ? null : Number(q('day'));
+    const part = ['morning', 'afternoon', 'evening'].includes(q('part')) ? q('part') : null;
+    const slots = city ? bookings.nextFreeSlots({ city, area: c.lastArea, count: Number(q('count')) || 3, day: Number.isInteger(day) ? day : null, part }) : [];
+    return sendJson(res, 200, { slots, minNoticeMinutes: bookings.getSettings().minNoticeMinutes });
+  }
+
+  let m = /^\/api\/me\/bookings\/(CF\d{4,8})\/(times|spot|time|cancel|decision|talk)$/.exec(pathname);
   if (m) {
     const [, id, what] = m;
     const c = needCustomer(req, url);
@@ -467,6 +526,7 @@ async function route(req, res) {
     if (what === 'time') result = bookings.reschedule(id, { date: body.date, startHour: Number(body.startHour) }, 'customer', c.id);
     if (what === 'cancel') result = bookings.cancel(id, 'customer', c.id);
     if (what === 'decision') result = bookings.decide(id, c.id, body.decision === 'approve' ? 'approve' : 'decline');
+    if (what === 'talk') result = bookings.requestDesk(id, c.id);
     return sendJson(res, 200, { booking: bookings.customerView(ok(result).booking) });
   }
 
@@ -664,6 +724,45 @@ async function route(req, res) {
     return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.assignMechanic(m[1], String(body.mechanicId || ''), 'desk')).booking) });
   }
 
+  m = /^\/api\/desk\/bookings\/(CF\d{4,8})\/desk-request-done$/.exec(pathname);
+  if (m && req.method === 'POST') {
+    limit(req, 'desk');
+    const who = await needStaff(req, url, 'desk');
+    return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.resolveDeskRequest(m[1], who.email || who.displayName || 'desk')).booking) });
+  }
+
+  if (pathname === '/api/desk/settings') {
+    limit(req, 'desk');
+    const who = await needStaff(req, url, 'desk');
+    if (req.method === 'GET') return sendJson(res, 200, { settings: bookings.getSettings() });
+    if (req.method !== 'PUT' && req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
+    const body = await readJson(req);
+    return sendJson(res, 200, ok(bookings.setSettings({ minNoticeMinutes: body.minNoticeMinutes }, who.email || who.displayName || 'desk')));
+  }
+
+  if (is('GET', '/api/desk/callbacks')) {
+    limit(req, 'desk');
+    await needStaff(req, url, 'desk');
+    return sendJson(res, 200, callbackLists());
+  }
+
+  m = /^\/api\/desk\/callbacks\/(tk_[\w-]{1,64})\/done$/.exec(pathname);
+  if (m && req.method === 'POST') {
+    limit(req, 'desk');
+    const who = await needStaff(req, url, 'desk');
+    const ticket = voiceGateway.queue.get(m[1]);
+    if (!ticket || ticket.state !== 'callback') throw new HttpError(404, 'Callback not found');
+    if (!callbacksDone.has(m[1])) callbacksDone.set(m[1], { at: Date.now(), by: who.email || who.displayName || 'desk' });
+    live.publish({ type: 'callbacks', at: Date.now() });
+    return sendJson(res, 200, { callback: ticketRow(ticket, ticket.packet) });
+  }
+
+  if (is('GET', '/api/desk/holds')) {
+    limit(req, 'desk');
+    await needStaff(req, url, 'desk');
+    return sendJson(res, 200, { holds: bookings.activeHolds() });
+  }
+
   /* ---------- the mechanic ---------- */
 
   if (is('GET', '/api/mechanics')) {
@@ -683,7 +782,7 @@ async function route(req, res) {
     return sendJson(res, 200, { mechanic: card, jobs: bookings.bookingsForMechanic(mech.id) });
   }
 
-  m = /^\/api\/mechanic\/([\w-]{1,80})\/jobs\/(CF\d{4,8})\/(status|final-quote|release)$/.exec(pathname);
+  m = /^\/api\/mechanic\/([\w-]{1,80})\/jobs\/(CF\d{4,8})\/(status|final-quote|release|not-here)$/.exec(pathname);
   if (m && req.method === 'POST') {
     limit(req, 'desk'); // staff actions have their own allowance, apart from callers' turns
     await needStaff(req, url, { mechanicId: m[1] });
@@ -694,7 +793,11 @@ async function route(req, res) {
         ? bookings.mechanicStatus(id, mechanicId, String(body.status || ''))
         : what === 'release'
           ? bookings.releaseJob(id, mechanicId, body.reason)
-          : bookings.sendFinalQuote(id, mechanicId, body.items);
+          : what === 'not-here'
+            ? bookings.customerNotHere(id, mechanicId, body.note)
+            : bookings.sendFinalQuote(id, mechanicId, body.items, body.reason);
+    // A price far above the range without a reason: the screen asks for one.
+    if (result && result.code === 'reason_needed') return sendJson(res, 400, { error: result.error, code: result.code, limit: result.limit });
     return sendJson(res, 200, { job: bookings.mechanicView(ok(result).booking) });
   }
 
@@ -747,6 +850,8 @@ const voiceGateway = voice.attach(server, { createConductor: voiceEngine(), visi
 
 // Every change reaches the screens that may see it.
 bookings.events.on('change', live.publish);
+// A caller starts waiting, is taken, or is kept as a callback: every desk is told.
+voiceGateway.queue.subscribe(() => live.publish({ type: 'queue', at: Date.now() }));
 
 // A reminder rings the customer's app a few hours before the visit, if the
 // app is open. Otherwise the desk sees "reminder due" and can ring it.

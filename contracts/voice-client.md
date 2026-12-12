@@ -31,7 +31,7 @@ const call = await CarfixVoice.connect({
 - **Call `connect` inside a click or tap handler.** Browsers allow sound and the microphone only after the person has touched the page. If sound is still blocked, you get `error` `audio_blocked`. The client starts the sound again at the next touch.
 - `connect` resolves once the server says `ready`. If the call cannot start (bad session, server busy, no network), it rejects, and `on.error` and `on.ended` fire as well.
 - If the microphone is refused or missing, the call still starts: you get `error` `no_microphone` (not fatal), the server is told not to listen, and the person types. Show a text box.
-- A customer session starts one call. Fetch a new one for every call; there is no reconnecting in version 1.
+- A customer session starts one call. Fetch a new one for every call; a socket is never reconnected. For a signed-in customer, a new call soon after a drop picks up the same call: you get the `resumed` event (section 4).
 
 Getting a session (the server's sign-in rules are in `contracts/voice-socket.md`, section 1):
 
@@ -87,7 +87,16 @@ All handlers are optional. Each receives one object, which is usually the server
 | `playing` | `{ active }`: the agent's voice started or stopped coming out | Animate while it talks |
 | `level` | About 20 times a second: `{ level }`, 0 to 1 | A microphone meter |
 | `error` | `{ code, message, retry, fatal }` | Show `message` if `fatal` is true; the call is over. Otherwise it is a passing problem, for a debug panel |
-| `ended` | Always last, exactly once: `{ reason, caseRef, code }` | The end screen. `reason` is `caller_done`, `hangup`, `silence`, `callback`, `connection_lost`, `server_busy`, … |
+| `resumed` | The call picked up where it dropped: `{ from }`, `from` is `connection_lost` (the line dropped, called back within 2 minutes), `other_device` (this device took the call over from another) or `server_restart` (our side dropped it, called back within 10 minutes) | Show "We got cut off" and keep the earlier transcript if you have it. The agent says "We got cut off … Shall we continue?" itself |
+| `ended` | Always last, exactly once: `{ reason, caseRef, code }` | The end screen. `reason` is `caller_done`, `hangup`, `silence`, `callback`, `connection_lost`, `server_busy`, `replaced`, `server_restart`, … (see below) |
+
+`ended` reasons the customer app should handle on its own screen (each also comes with a fatal `error` whose `message` you can show):
+
+| `reason` | `error.code` | `error.message` | What to show |
+| :--- | :--- | :--- | :--- |
+| `replaced` | `call_replaced` | You called from another device. | This device's call is over; the other device has it. No "call again" button needed |
+| `server_restart` | `server_restart` | The call dropped on our side. Tap to call again. | A "Call again" button. A new call within 10 minutes picks up where it was (`resumed { from: 'server_restart' }`) |
+| `connection_lost` | `connection_lost` | The connection was lost. Tap to call again. | A "Call again" button. A signed-in customer who calls again within 2 minutes continues the same call (`resumed { from: 'connection_lost' }`) |
 
 **Desk** (also `ready`, `partial`, `final`, `level`, `error` and `ended`)
 
@@ -148,7 +157,8 @@ endButton.onclick = () => desk.end();
 
 - **Microphone.** Echo cancellation, noise suppression and auto gain are on. Audio is resampled to 16 kHz in the worklet and sent in 60 ms frames whenever the server listens, and always while a person is on the line.
 - **The agent's voice.** Clauses are played in order. A newer reply, or the server's `clear`, stops an older one at once. If the server could not voice a clause, or the lane says the device speaks, the browser's own voice (`speechSynthesis`) says it. The server is told what played, which it needs to count silences.
-- **Interruptions.** While the agent talks, the client watches the microphone. After about 100 ms above the threshold it lowers the agent's voice. At 200 ms it stops it and tells the server. If the sound stops first (a cough, a door), the volume comes back.
+- **Interruptions.** While the agent talks, the client watches the microphone. After about 100 ms above the threshold it lowers the agent's voice. At 200 ms it stops it and tells the server. If the sound stops first (a cough, a door), the volume comes back. Nothing more of the interrupted reply plays, even audio already on its way; the agent answers what the caller says next.
+- **Long descriptions.** The caller can talk as long as they like. After about 40 s the agent says "Okay, I'm listening." once, at a pause, and answers when they stop.
 - **Hold.** A quiet music loop, made in the browser (no file, nothing to license). It dips under the agent's waiting lines and stops when a person answers or the wait ends.
 - **A person on the line.** The other side's microphone is played through a 100 ms buffer. Late audio is dropped, not queued.
 - **No server listening.** If the browser has speech recognition, the client uses it and sends what it hears as typed turns. Otherwise the person types.

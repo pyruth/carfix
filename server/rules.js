@@ -468,6 +468,14 @@ const findEmergency = makeFinder([
   'accident', 'crash', 'crashed', 'collision', 'fire', 'on fire', 'burning', 'fuel leak', 'petrol leak',
   'diesel leak', 'petrol smell', 'fuel smell', 'gas smell', 'brake fail', 'brakes fail', 'brake failed',
   'brakes failed', 'brake failure', 'injured', 'hurt',
+  // Smells and heat (December 2026): a danger even inside an ordinary sentence.
+  'burning smell', 'burnt smell', 'smell of burning', 'something burning', 'burning plastic', 'plastic burning', 'plastic smell', 'smell of plastic',
+  'melting', 'melted', 'smell of petrol', 'smell of fuel', 'diesel smell', 'smell of diesel', 'cng smell', 'lpg smell', 'gas leak', 'too hot to touch',
+  'very hot to touch', 'cannot touch', "can't touch", 'cant touch', 'sparks', 'sparking', 'trapped',
+  'जलने की बदबू', 'जलने की गंध', 'जलने की स्मेल', 'जलने की बू', 'प्लास्टिक जल', 'प्लास्टिक की बदबू', 'पेट्रोल की बदबू', 'पेट्रोल की गंध', 'पेट्रोल की स्मेल', 'गैस की बदबू', 'छू नहीं सकते', 'छूने लायक नहीं', 'चिंगारी',
+  'ಸುಟ್ಟ ವಾಸನೆ', 'ಸುಡುವ ವಾಸನೆ', 'ಸುಟ್ಟ ಸ್ಮೆಲ್', 'ಪ್ಲಾಸ್ಟಿಕ್ ವಾಸನೆ', 'ಪ್ಲಾಸ್ಟಿಕ್ ಸುಟ್ಟ', 'ಪೆಟ್ರೋಲ್ ವಾಸನೆ', 'ಗ್ಯಾಸ್ ವಾಸನೆ', 'ಮುಟ್ಟೋಕೆ ಆಗಲ್ಲ', 'ಮುಟ್ಟಲು ಆಗದಷ್ಟು', 'ಕಿಡಿ',
+  'கருகின வாசனை', 'கருகுன வாசனை', 'எரியுற வாசனை', 'எரிஞ்ச வாசனை', 'தீஞ்ச வாசனை', 'கருகல் வாசனை', 'பிளாஸ்டிக் வாசனை', 'பிளாஸ்டிக் எரி', 'பெட்ரோல் வாசனை', 'பெட்ரோல் ஸ்மெல்', 'கேஸ் வாசனை', 'தொட முடியல', 'தொட முடியாத', 'தீப்பொறி',
+  'కాలిన వాసన', 'కాలుతున్న వాసన', 'ప్లాస్టిక్ వాసన', 'ప్లాస్టిక్ కాలు', 'పెట్రోల్ వాసన', 'గ్యాస్ వాసన', 'ముట్టుకోలేనంత', 'తాకలేనంత', 'నిప్పురవ్వ',
   'एक्सीडेंट', 'दुर्घटना', 'आग लग', 'ब्रेक फेल', 'पेट्रोल लीक',
   'ಅಪಘಾತ', 'ಆಕ್ಸಿಡೆಂಟ್', 'ಬೆಂಕಿ', 'ಬ್ರೇಕ್ ಫೇಲ್',
   'விபத்து', 'ஆக்சிடென்ட்', 'ஆக்ஸிடென்ட்', 'தீ பிடி', 'தீப்பிடி', 'தீ பற்றி', 'நெருப்பு', 'பிரேக் ஃபெயில்',
@@ -482,6 +490,11 @@ const findDanger = makeFinder([
   'flames', 'flame', 'caught fire', 'catch fire', 'catching fire', 'benki', 'neruppu', 'nerupu', 'nippu', 'mantalu',
   'thee pidichiruchu', 'thee pidichu', 'thee pudichu', 'thee pudichiruchu', 'thee pidichidichu', 'thee pathikichu', 'thee patthikichu', 'thee pidikkudhu', 'thee pidikuthu',
   'axident', 'aksident', 'accidant', 'eksident', 'durghatna', 'apaghata', 'vibathu', 'vibaththu', 'dhee kottindi', 'dhee kottesindi',
+  'jalne ki smell', 'jalne ki badbu', 'jalne ki boo', 'jalne ki bu', 'plastic jal', 'petrol ki smell', 'petrol ki badbu', 'petrol ki boo', 'chhu nahi sakte', 'chu nahi sakte',
+  'sutta vasane', 'suduva vasane', 'sutta smell', 'plastic vasane', 'petrol vasane', 'muttoke aagalla', 'muttak agalla',
+  'karugina vasanai', 'karugura vasanai', 'kariyura smell', 'eriyura smell', 'eriyura vasanai', 'erinja vasanai', 'theenja vasanai', 'theeyura smell', 'karugal vasanai',
+  'plastic vasanai', 'petrol vasanai', 'thoda mudiyala', 'thoda mudiyadha', 'thoda mudiyathu',
+  'kalina vasana', 'kalutunna vasana', 'kaalina vasana', 'plastic vasana', 'petrol vasana', 'muttukolenantha', 'muttukolem',
   'break fail', 'breaks fail', 'break failed', 'break failure', 'brake fel', 'brake pidikala', 'brake pidikkala', 'brake pudikala', 'brake pudikkala',
   'brake hidithilla', 'brake hidiyuttilla', 'brake biltilla', 'brake bilthilla', 'brake padatledu', 'brake padatam ledu', 'brake padadam ledu',
   'फायर', 'एक्सिडेंट', 'ऐक्सिडेंट', 'टक्कर', 'ब्रेक फैल', 'ब्रेक्स फेल',
@@ -570,12 +583,14 @@ function detectSmokeDanger(norm) {
 // Stranded on the road. Not checked while asking for the area, where
 // "near the highway" is an address, not an emergency.
 const findStranded = makeFinder([
-  'breakdown', 'break down', 'broke down', 'broken down', 'towing', 'tow', 'stranded', 'highway',
+  'breakdown', 'break down', 'broke down', 'broken down', 'towing', 'tow', 'stranded',
+  // On the highway and stopped: stranded. "On the highway" alone is driving (detectDriving).
+  'stuck on the highway', 'stopped on the highway', 'stuck on highway', 'stopped on highway', 'died on the highway', 'stalled on the highway',
   'middle of the road', 'emergency', 'beech raste', 'band pad',
-  'ब्रेकडाउन', 'ब्रेक डाउन', 'बंद पड', 'बीच रास्ते', 'हाईवे', 'टोइंग', 'इमरजेंसी',
-  'ಬ್ರೇಕ್ಡೌನ್', 'ಬ್ರೇಕ್ ಡೌನ್', 'ಹೈವೇ', 'ತುರ್ತು', 'ಟೋಯಿಂಗ್', 'ರಸ್ತೆ ಮಧ್ಯ',
-  'பிரேக்டவுன்', 'பிரேக் டவுன்', 'நடுரோட்டில்', 'நடு ரோட்டில்', 'ஹைவே', 'அவசரம்', 'டோயிங்',
-  'బ్రేక్‌డౌన్', 'బ్రేక్ డౌన్', 'హైవే', 'అత్యవసరం', 'టోయింగ్', 'రోడ్డు మధ్యలో',
+  'ब्रेकडाउन', 'ब्रेक डाउन', 'बंद पड', 'बीच रास्ते', 'टोइंग', 'इमरजेंसी',
+  'ಬ್ರೇಕ್ಡೌನ್', 'ಬ್ರೇಕ್ ಡೌನ್', 'ತುರ್ತು', 'ಟೋಯಿಂಗ್', 'ರಸ್ತೆ ಮಧ್ಯ',
+  'பிரேக்டவுன்', 'பிரேக் டவுன்', 'நடுரோட்டில்', 'நடு ரோட்டில்', 'அவசரம்', 'டோயிங்',
+  'బ్రేక్‌డౌన్', 'బ్రేక్ డౌన్', 'అత్యవసరం', 'టోయింగ్', 'రోడ్డు మధ్యలో',
 ]);
 
 // "The brakes are not working" in each language: brakes plus a failure word.
@@ -712,7 +727,7 @@ const NOT_A_REFUSAL = [
 // "yes". Short words are matched as whole words, because they hide inside
 // longer ones ("हां" inside "कहां").
 const findNo = makeList([
-  'no', 'nope', 'not now', "don't", 'dont', 'do not', 'cancel', 'nahi', 'nahin', 'mat', 'rehne do',
+  'no', 'nope', 'not now', "don't", 'dont', 'do not', 'cancel', 'nahi', 'nahin', 'mat', 'rehne do', 'not okay', 'not ok', 'not fine',
   'नहीं', 'नही', 'कैंसिल', 'रहने दो', 'रहने दीजिए',
   'ಬೇಡ', 'ಕ್ಯಾನ್ಸಲ್', 'வேண்டாம்', 'வேணாம்', 'இல்லை', 'கேன்சல்', 'వద్దు', 'క్యాన్సిల్',
   // the same, written in English letters
@@ -749,9 +764,13 @@ function isQuestion(text) {
   return QUESTION_START.test(normalize(last));
 }
 
+// "Not sure" is not a yes (December 2026: it booked a visit).
+const NOT_A_YES = ['not sure', 'not so sure', 'not very sure', 'i am not sure', 'i m not sure', 'im not sure', 'pakka nahi', 'sure nahi', 'pakka nahin', 'gottilla sure', 'sure illa', 'sure ledu'].map(normalize);
+
 function detectYesNo(norm, question = false) {
   let text = ` ${norm} `;
   for (const phrase of NOT_A_REFUSAL) text = text.split(` ${phrase} `).join(' ');
+  for (const phrase of NOT_A_YES) text = text.split(` ${phrase} `).join(' ');
   text = text.trim();
   const words = text.split(' ');
   // A refusal always wins, so we never book by mistake.
@@ -1329,6 +1348,375 @@ function detectWheelPosition(norm) {
   return axle || side ? { axle, side, position: [axle, side].filter(Boolean).join('_') } : null;
 }
 
+/* ---------- edge cases from the owner's plan (December 2026) ---------- */
+
+// On the highway and stopped there: stranded, in any language.
+const HIGHWAY = /(^|\s)(highway|हाईवे|ಹೈವೇ|ஹைவே|హైవే)/;
+const STOPPED_THERE = /(^|\s)(stopped|stuck|stalled|died|dead|band|ruk|nikkudhu|ninnuduchu|nintuduchu|nintide|ninthide|nilichipoyindi|aagipoyindi|agipoyindi|बंद|रुक|ಬಂದ್|ನಿಂತ|நின்னு|நின்று|ஆஃப்|ఆగిపోయ|నిలిచిపోయ)/;
+
+// Row 1: a person, child or animal said together with danger makes it urgent.
+const findPeople = makeList([
+  'child', 'children', 'kid', 'kids', 'baby', 'babies', 'my son', 'my daughter', 'toddler', 'infant', 'old man', 'old woman', 'elderly', 'grandmother',
+  'grandfather', 'pregnant', 'passenger', 'passengers', 'someone inside', 'somebody inside', 'person inside', 'people inside', 'family inside',
+  'dog', 'puppy', 'cat', 'pet', 'animal',
+  'bachcha', 'bacha', 'baccha', 'bachche', 'bacche', 'bachchi', 'kutta', 'kutte', 'billi', 'buzurg',
+  'magu', 'makkalu', 'naayi', 'nayi', 'kuzhandhai', 'kuzhanthai', 'kozhandha', 'kozhanthai', 'pasanga', 'naai', 'naaye', 'pillalu', 'pilladu', 'bidda', 'kukka',
+  'बच्चा', 'बच्चे', 'बच्ची', 'बच्चों', 'कुत्ता', 'बिल्ली', 'बुज़ुर्ग', 'बुजुर्ग', 'गर्भवती',
+  'ಮಗು', 'ಮಕ್ಕಳು', 'ನಾಯಿ', 'ಬೆಕ್ಕು', 'ಹಿರಿಯ', 'குழந்தை', 'குழந்தைங்க', 'பிள்ளை', 'பசங்க', 'நாய்', 'பூனை', 'வயசானவங்க',
+  'పిల్ల', 'పిల్లలు', 'బిడ్డ', 'కుక్క', 'పిల్లి', 'పెద్దవాళ్ళు',
+]);
+// Locked or shut in: a danger only with a person or animal ("my keys are locked inside" is a lock job).
+const findShutIn = makeList([
+  'locked inside', 'locked in', 'stuck inside', 'shut inside', 'andar band', 'andar fas', 'ulla maatikitt', 'ulla maattikitt', 'olage sikkond', 'lopala irukkupoy',
+  'अंदर बंद', 'अंदर फंस', 'ಒಳಗೆ ಸಿಕ್ಕ', 'உள்ள மாட்டிக்', 'உள்ளே மாட்டிக்', 'లోపల ఇరుక్కు',
+]);
+
+// Row 2: the caller is driving right now. First person and present only: "it shakes
+// while driving" describes the fault, not the caller.
+const findDriving = makeList([
+  'i am driving', 'i m driving', 'im driving', 'i am currently driving', 'driving right now', 'driving now', 'while i am driving', 'i am on the road',
+  'i m on the road', 'im on the road', 'on the road right now', 'i am on the highway', 'i m on the highway', 'im on the highway', 'on the highway right now',
+  'on the highway now', 'i am on the way', 'behind the wheel',
+  'chala raha hoon', 'chala raha hu', 'chala rahi hoon', 'chala rahi hu', 'chala raha hun', 'abhi chala raha', 'main chala raha', 'gaadi chala raha', 'gadi chala raha',
+  'drive kar raha', 'drive kar rahi', 'chalate hue baat', 'highway pe hoon', 'highway par hoon', 'highway pe hu', 'road pe hoon',
+  'ottitu irukken', 'ottittu irukken', 'ottikittu irukken', 'otitu iruken', 'drive pannitu irukken', 'drive panniktu irukken', 'highway la irukken', 'road la irukken',
+  'drive madta idini', 'drive maadta iddini', 'drive madtidini', 'odistidini', 'odista idini', 'highway alli iddini',
+  'drive chestunna', 'drive chesthunna', 'drive chestunnanu', 'naduputunna', 'naduputhunna', 'highway lo unna', 'road meeda unna',
+  'चला रहा हूं', 'चला रहा हूँ', 'चला रही हूं', 'चला रही हूँ', 'ड्राइव कर रहा', 'ड्राइव कर रही', 'हाईवे पे हूं', 'हाईवे पर हूं', 'हाईवे पर हूँ',
+  'ಡ್ರೈವ್ ಮಾಡ್ತಿದ್ದೀನಿ', 'ಡ್ರೈವ್ ಮಾಡುತ್ತಿದ್ದೇನೆ', 'ಓಡಿಸ್ತಿದ್ದೀನಿ', 'ಓಡಿಸುತ್ತಿದ್ದೇನೆ', 'ಹೈವೇಲಿ ಇದ್ದೀನಿ', 'ಹೈವೇನಲ್ಲಿ ಇದ್ದೇನೆ',
+  'ஓட்டிட்டு இருக்கேன்', 'ஓட்டிக்கிட்டு இருக்கேன்', 'டிரைவ் பண்ணிட்டு', 'ட்ரைவ் பண்ணிட்டு', 'ஹைவேல இருக்கேன்', 'ஹைவேயில் இருக்கேன்',
+  'డ్రైవ్ చేస్తున్నా', 'డ్రైవ్ చేస్తున్నాను', 'నడుపుతున్నా', 'నడుపుతున్నాను', 'హైవే మీద ఉన్నా', 'హైవేలో ఉన్నా',
+]);
+
+/** "I'm on the highway", "gaadi chala raha hoon": the caller is driving now. */
+function detectDriving(norm) {
+  const text = String(norm || '');
+  if (findDriving(text)) return true;
+  // "On the highway" with nothing about being stopped: driving.
+  return HIGHWAY.test(text) && !STOPPED_THERE.test(text) && /(^|\s)(on|in|pe|par|la|alli|lo|में|पर|पे)\s+(the\s+)?(highway|हाईवे|ಹೈವೇ|ஹைவே|హైవే)|(highway|हाईवे|ಹೈವೇ|ஹைவே|హైవే)\S*\s+(pe|par|la|le|alli|lo|mein|me|irukken|iddini|unna|hoon|hu)(\s|$)/.test(text);
+}
+
+// "Okay", "pulled over", "done", "stopped the car": the caller is safe to talk.
+const findPulledOver = makeList([
+  'pulled over', 'pulled up', 'parked', 'stopped the car', 'i stopped', 'i have stopped', 'stopped now', 'stopped', 'side me', 'side mein', 'side la', 'side alli', 'side lo',
+  'ok', 'okay', 'yes', 'yeah', 'done', 'safe', 'ready', 'go ahead', 'tell me', 'haan', 'ruk gaya', 'ruk gayi', 'rok diya', 'rok di', 'nirthiddini', 'nilsiddini', 'niruthiten', 'niruthitten',
+  'aapitini', 'aapesanu', 'aapesa', 'sari', 'seri', 'sare', 'theek hai', 'howdu', 'aama',
+  'रोक दी', 'रोक दिया', 'रुक गया', 'रुक गई', 'साइड में', 'ठीक है', 'हां', 'ಸರಿ', 'ನಿಲ್ಲಿಸಿದ್ದೀನಿ', 'ನಿಲ್ಲಿಸಿದೆ', 'ಸೈಡ್ ಹಾಕಿದ್ದೀನಿ', 'ಹೌದು',
+  'சரி', 'நிறுத்திட்டேன்', 'நிறுத்திட்டேன்', 'ஓரமா நிறுத்திட்டேன்', 'ஆமா', 'సరే', 'ఆపేశాను', 'ఆపాను', 'పక్కకు ఆపాను', 'అవును',
+]);
+
+// Row 3: someone else's car ("my dad's car", "my friend's").
+const findOtherOwner = makeList([
+  "my dad's", 'my dads', "my father's", 'my fathers', "my mom's", 'my moms', "my mum's", "my mother's", 'my mothers', "my friend's", 'my friends car',
+  "friend's car", 'friends car', "my brother's", 'my brothers car', "my sister's", 'my sisters car', "my wife's", 'my wifes car', "my husband's", 'my husbands car',
+  "my son's", 'my sons car', "my daughter's", 'my daughters car', "my uncle's", "my boss's", "my neighbour's", "my neighbor's", "my colleague's", "my cousin's",
+  "someone else's", 'not my car', 'for my friend', 'for my father', 'for my dad', 'for my mother', 'for my brother', 'for a friend', 'on behalf of',
+  'papa ki gaadi', 'papa ki gadi', 'papa ki car', 'pitaji ki', 'mummy ki gaadi', 'mummy ki car', 'dost ki gaadi', 'dost ki car', 'bhai ki gaadi', 'bhai ki car', 'bhaiya ki',
+  'appana car', 'appana kaaru', 'nanna appana', 'friend du car', 'friend dhu car', 'snehitana car', 'annana car', 'amma car', 'thammana car',
+  'appa car', 'appavoda car', 'appa oda car', 'appavudaya', 'friend oda car', 'friendoda car', 'nanbanoda', 'nanban car', 'annanoda car', 'ammavoda car', 'thambi car',
+  'naanna car', 'maa naanna', 'friend di car', 'friend car', 'snehithudi car', 'annayya car', 'amma di car', 'tammudi car',
+  'पापा की गाड़ी', 'पापा की गाडी', 'पापा की कार', 'पिताजी की', 'दोस्त की गाड़ी', 'दोस्त की गाडी', 'दोस्त की कार', 'भाई की गाड़ी', 'भाई की गाडी', 'भाई की कार', 'मम्मी की',
+  'ಅಪ್ಪನ ಕಾರು', 'ಅಪ್ಪನ ಕಾರ್', 'ಸ್ನೇಹಿತನ ಕಾರು', 'ಫ್ರೆಂಡ್ ಕಾರು', 'ಫ್ರೆಂಡ್‌ದು', 'ಅಣ್ಣನ ಕಾರು', 'ಅಮ್ಮನ ಕಾರು',
+  'அப்பாவோட கார்', 'அப்பா கார்', 'நண்பனோட கார்', 'நண்பன் கார்', 'ஃப்ரெண்ட் கார்', 'ஃப்ரெண்டோட கார்', 'அண்ணனோட கார்', 'அம்மாவோட கார்',
+  'నాన్న కారు', 'మా నాన్న', 'స్నేహితుడి కారు', 'ఫ్రెండ్ కారు', 'అన్నయ్య కారు', 'అమ్మ కారు',
+]);
+
+/**
+ * A name and an Indian mobile number in one answer ("Ravi, 98450 12345",
+ * "my father Suresh nine eight four five..."): { name, phone } with either null.
+ */
+const DIGIT_WORDS = { zero: '0', oh: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
+const CONTACT_FILLERS = new Set([
+  'his', 'her', 'their', 'name', 'is', 'number', 'phone', 'mobile', 'and', 'the', 'call', 'my', 'father', 'dad', 'mother', 'mom', 'friend', 'brother', 'sister',
+  'wife', 'husband', 'son', 'daughter', 'uncle', 'it', 's', 'its', 'please', 'on', 'at', 'to', 'mr', 'mrs', 'ms', 'sir', 'naam', 'hai', 'aur', 'ka', 'ki', 'number',
+  'per', 'pe', 'papa', 'dost', 'bhai', 'appa', 'amma', 'naanna', 'peru', 'per', 'hesaru', 'avaru', 'avar', 'avanga', 'vaalla', 'ok', 'okay', 'yes', 'double', 'triple',
+]);
+function detectContact(text) {
+  let raw = asciiDigits(String(text || '')).toLowerCase();
+  // "double five" -> "5 5"
+  raw = raw.replace(/\b(double|triple)\s+(\d|zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/g, (_, n, d) => {
+    const digit = DIGIT_WORDS[d] || d;
+    return Array(n === 'double' ? 2 : 3).fill(digit).join(' ');
+  });
+  const spoken = raw.replace(/\b(zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/g, (w) => DIGIT_WORDS[w]);
+  const digits = spoken.replace(/\D/g, '');
+  const m = /(?:91|0)?([6-9]\d{9})$/.exec(digits) || /([6-9]\d{9})/.exec(digits);
+  const phone = m ? m[1] : null;
+  const words = normalize(spoken.replace(/[0-9+]/g, ' '))
+    .split(' ')
+    .filter((w) => w && !CONTACT_FILLERS.has(w) && !/^\d+$/.test(w));
+  const nameWords = words.slice(0, 3);
+  const original = new Map(String(text).split(/[^\p{L}]+/u).filter(Boolean).map((w) => [w.toLowerCase(), w]));
+  const name = nameWords.length && nameWords.length <= 3
+    ? nameWords.map((w) => original.get(w) || (isAscii(w) ? w.replace(/^[a-z]/, (c) => c.toUpperCase()) : w)).join(' ')
+    : null;
+  return { name, phone };
+}
+
+// Row 7: a brand with no model ("my Hyundai"). The makes we know, with spoken forms.
+const BRAND_WORDS_RAW = [
+  ['Hyundai', ['hyundai', 'hundai', 'huyndai', 'hyundia', 'ह्युंडई', 'हुंडई', 'ह्यूंडई', 'ಹುಂಡೈ', 'ಹ್ಯುಂಡೈ', 'ஹூண்டாய்', 'ஹுண்டாய்', 'హ్యుందాయ్', 'హుండై']],
+  ['Maruti Suzuki', ['maruti', 'maruthi', 'suzuki', 'maruti suzuki', 'मारुति', 'मारुती', 'सुजुकी', 'ಮಾರುತಿ', 'ಸುಜುಕಿ', 'மாருதி', 'சுசுகி', 'మారుతి', 'సుజుకి']],
+  ['Tata', ['tata', 'टाटा', 'ಟಾಟಾ', 'டாடா', 'టాటా']],
+  ['Mahindra', ['mahindra', 'mahendra', 'महिंद्रा', 'ಮಹೀಂದ್ರಾ', 'ಮಹಿಂದ್ರಾ', 'மஹிந்திரா', 'மகிந்திரா', 'మహీంద్రా']],
+  ['Honda', ['honda', 'होंडा', 'ಹೋಂಡಾ', 'ஹோண்டா', 'హోండా']],
+  ['Toyota', ['toyota', 'टोयोटा', 'ಟೊಯೋಟಾ', 'டொயோட்டா', 'டயோட்டா', 'టయోటా', 'టొయోటా']],
+  ['Kia', ['kia', 'किआ', 'किया', 'ಕಿಯಾ', 'கியா', 'కియా']],
+  ['Renault', ['renault', 'renalt', 'reno', 'रेनॉल्ट', 'ರೆನಾಲ್ಟ್', 'ரெனோ', 'రెనాల్ట్']],
+  ['Nissan', ['nissan', 'निसान', 'ನಿಸ್ಸಾನ್', 'நிசான்', 'నిస్సాన్']],
+  ['Volkswagen', ['volkswagen', 'vw', 'volks wagen', 'फॉक्सवैगन', 'ಫೋಕ್ಸ್‌ವ್ಯಾಗನ್', 'ஃபோக்ஸ்வேகன்', 'వోక్స్‌వ్యాగన్']],
+  ['Skoda', ['skoda', 'स्कोडा', 'ಸ್ಕೋಡಾ', 'ஸ்கோடா', 'స్కోడా']],
+  ['Ford', ['ford', 'फोर्ड', 'ಫೋರ್ಡ್', 'ஃபோர்டு', 'ఫోర్డ్']],
+  ['MG', ['mg', 'm g', 'morris garages', 'एमजी', 'ಎಂಜಿ', 'எம்ஜி', 'ఎంజీ']],
+];
+const BRAND_WORDS = BRAND_WORDS_RAW.map(([make, words]) => ({ make, find: makeList(words) }));
+
+const BRAND_SCRIPTS = { hi: /[\u0900-\u097F]/, kn: /[\u0C80-\u0CFF]/, ta: /[\u0B80-\u0BFF]/, te: /[\u0C00-\u0C7F]/ };
+const BRAND_LISTS = new Map(BRAND_WORDS_RAW.map(([make, words]) => [make, words]));
+/** The make as said in the caller's script ("ஹூண்டாய்"), else its English name. */
+function brandSpoken(make, lang) {
+  const script = BRAND_SCRIPTS[lang];
+  return (script && (BRAND_LISTS.get(make) || []).find((w) => script.test(w))) || make;
+}
+/** Only a brand and small words ("my Hyundai", "Tata car"): the make, else null. */
+const BRAND_FILLERS = new Set(['my', 'a', 'an', 'the', 'car', 'its', 'it', 's', 'is', 'gaadi', 'gadi', 'vandi', 'kaaru', 'kaar', 'one', 'company', 'मेरी', 'गाड़ी', 'गाडी', 'कार', 'ಕಾರು', 'ನನ್ನ', 'கார்', 'என்', 'என்னோட', 'కారు', 'నా']);
+function brandOnly(text) {
+  const norm = normalize(text);
+  const make = detectBrand(norm);
+  if (!make) return null;
+  const words = (BRAND_LISTS.get(make) || []).map(normalize);
+  let rest = ` ${norm} `;
+  for (const w of words.sort((a, b) => b.length - a.length)) rest = rest.split(` ${w} `).join(' ');
+  return rest.trim().split(' ').filter((w) => w && !BRAND_FILLERS.has(w)).length ? null : make;
+}
+
+/** The make, when a brand is said and no model of ours is ("my Hyundai", "it's a Tata"). */
+function detectBrand(norm) {
+  const text = String(norm || '');
+  const hit = BRAND_WORDS.find((b) => b.find(text));
+  return hit ? hit.make : null;
+}
+
+// The models people name most, for "For example i20, Creta or Venue".
+const BRAND_EXAMPLES = {
+  Hyundai: ['Hyundai i20', 'Hyundai Creta', 'Hyundai Venue'], 'Maruti Suzuki': ['Maruti Swift', 'Maruti Baleno', 'Maruti Brezza'],
+  Tata: ['Tata Nexon', 'Tata Tiago', 'Tata Punch'], Mahindra: ['Mahindra Scorpio', 'Mahindra XUV700', 'Mahindra Thar'],
+  Honda: ['Honda City', 'Honda Amaze', 'Honda Elevate'], Toyota: ['Toyota Innova', 'Toyota Fortuner', 'Toyota Glanza'], Kia: ['Kia Seltos', 'Kia Sonet', 'Kia Carens'],
+};
+/** Up to three known models of a make, as catalogue entries (spoken in the caller's script by call.js). */
+function brandExamples(make, n = 3) {
+  const named = (BRAND_EXAMPLES[make] || []).map((name) => CARS.find((c) => c.name === name)).filter(Boolean);
+  const rest = CARS.filter((c) => c.make === make && !named.includes(c));
+  return [...named, ...rest].slice(0, n).map((c) => ({ name: c.name, segment: c.segment, known: true }));
+}
+
+// Row 7: models in the parts table that we have no price table for ("Hyundai Elantra",
+// "Maruti Zen"): their size is known, so a rough price can be given by size.
+const { cars: PART_CARS } = require('./data/parts.json');
+const KNOWN_IDS = new Set(CARS.map((c) => c.id));
+const unlistedMatchers = PART_CARS.filter((c) => !KNOWN_IDS.has(c.id)).map((c) => ({
+  car: { name: c.name, segment: c.segment, make: c.make },
+  find: makeList([c.name, ...(c.aliases || []).filter((a) => !/^\d+$/.test(a) && normalize(a).length >= 3)]),
+}));
+/** A model we have no prices for, by name ("my Elantra"): { name, segment, make }, or null. */
+function detectUnlistedCar(norm) {
+  const text = String(norm || '');
+  // The longest name said wins ("Grand i10 Nios" over "Grand i10").
+  let best = null;
+  for (const m of unlistedMatchers) {
+    const hit = m.find(text);
+    if (hit && (!best || normalize(hit).length > best.len)) best = { car: m.car, len: normalize(hit).length };
+  }
+  return best ? { ...best.car } : null;
+}
+
+// Row 8: the car's year, said oddly. "2019 model, bought in 2021" is a 2019 model;
+// "5 years old" is this year minus 5; "BS6" is 2020 or later.
+const BOUGHT_BEFORE = /(^|\s)(bought|purchased|got it|took it|liya|kharida|kharidi|vangina|vaanginen|vaangunadhu|tagonde|thagondidini|konnanu|konna|खरीदा|ली थी|ವಾಂಗಿದ|ತಗೊಂಡ|வாங்கின|కొన్న)(\s+\S+){0,2}\s*$/;
+const AGE_SAID = /(^|\s)(\d{1,2})\s+(years?|yrs?|saal|sal|varsha|varusham|varsham|samvatsaralu|साल|वर्ष|ವರ್ಷ|வருஷம்|வருடம்|సంవత్సరాలు|ఏళ్ళు)\s*(old|purani|purana|purani hai|aachu|achu|aagide|haleya|ayyindi|पुरानी|पुराना|ಹಳೆಯ|ஆச்சு|అయ్యింది)/;
+const BS6 = /(^|\s)(bs\s?6|bs\s?vi|bharat stage 6|bharat stage vi|बीएस ?6|ಬಿಎಸ್ ?6|பிஎஸ் ?6|బీఎస్ ?6)(\s|$)/;
+/**
+ * The car's model year from one answer: { year, how: 'model' | 'bought' | 'age' | 'bs6' }
+ * or null. A year said with "model" (or a bare one) beats a year bought.
+ */
+function detectCarYear(norm, now = new Date()) {
+  const text = asciiDigits(String(norm || ''));
+  const thisYear = new Date(now.getTime() + 5.5 * 3600 * 1000).getUTCFullYear();
+  // Take out the year bought, then look again.
+  const words = text.split(' ');
+  const bought = [];
+  const kept = words.map((w, i) => {
+    if (/^\d{4}$/.test(w) && BOUGHT_BEFORE.test(` ${words.slice(0, i).join(' ')}`)) {
+      bought.push(Number(w));
+      return 'x';
+    }
+    return w;
+  });
+  const model = detectYear(kept.join(' '), now);
+  if (model) return { year: model, how: 'model' };
+  const age = AGE_SAID.exec(text);
+  if (age && Number(age[2]) <= 40) return { year: thisYear - Number(age[2]), how: 'age' };
+  if (BS6.test(text)) return { year: 2020, how: 'bs6' };
+  const latest = latestModelYear(now);
+  const b = bought.find((y) => y >= 1980 && y <= latest);
+  return b ? { year: b, how: 'bought' } : null;
+}
+// "Which year did you note?", "what year did you put?": read it back.
+const findYearAsk = makeList([
+  'which year', 'what year', 'year did you', 'year you noted', 'year you have', 'confirm the year', 'kaunsa saal', 'kaun sa saal', 'kitne saal ka likha', 'yaava varsha',
+  'endha varusham', 'entha varusham', 'ye year', 'konsa year', 'कौन सा साल', 'कौनसा साल', 'ಯಾವ ವರ್ಷ', 'எந்த வருஷம்', 'எந்த வருடம்', 'ఏ సంవత్సరం',
+]);
+
+// Row 10: two symptoms that are usually one fault. Each pair: two lists of words; both said
+// means one job, said once with "these are usually the same problem".
+const SAME_FAULT = [
+  {
+    code: 'BAT-REPL',
+    a: ['dim', 'dim lights', 'lights are dim', 'lights dim', 'weak lights', 'lights weak', 'light kam', 'roshni kam', 'light dim', 'mand', 'मंद', 'धीमी लाइट', 'ಲೈಟ್ ಡಿಮ್', 'ಮಂದ', 'வெளிச்சம் கம்மி', 'லைட் டிம்', 'లైట్ డిమ్', 'వెలుతురు తక్కువ'],
+    b: ['not starting', "won't start", 'wont start', 'does not start', "doesn't start", 'start nahi', 'start aagala', 'start agtilla', 'start aagtilla', 'start avvatledu', 'स्टार्ट नहीं', 'ಸ್ಟಾರ್ಟ್ ಆಗ', 'ஸ்டார்ட் ஆக', 'స్టార్ట్ అవ్వ', 'slow crank', 'cranking slow', 'clicking'],
+  },
+  {
+    code: 'COOL-DIAG',
+    a: ['sweet smell', 'sweet smelling', 'smells sweet', 'syrup smell', 'meethi smell', 'meethi badbu', 'meetha smell', 'inippu vasanai', 'sihi vasane', 'teeyani vasana', 'मीठी बदबू', 'मीठी गंध', 'मीठी स्मेल', 'ಸಿಹಿ ವಾಸನೆ', 'இனிப்பு வாசனை', 'తీయని వాసన'],
+    b: ['overheat', 'overheating', 'over heating', 'heating up', 'temperature', 'garam', 'garam ho', 'heat aagudhu', 'heat aaguthu', 'heat agtide', 'heat avtundi', 'ओवरहीट', 'गरम', 'गर्म', 'ಓವರ್‌ಹೀಟ್', 'ಬಿಸಿ', 'ஓவர்ஹீட்', 'சூடா', 'ஓவர் ஹீட்', 'ఓవర్‌హీట్', 'వేడి'],
+  },
+  {
+    code: 'COOL-DIAG',
+    a: ['overheat', 'overheating', 'over heating', 'temperature high', 'temperature goes up', 'ओवरहीट', 'ಓವರ್‌ಹೀಟ್', 'ஓவர்ஹீட்', 'ఓవర్‌హీట్'],
+    b: ['ac stops cooling', 'ac stops', 'ac goes warm', 'ac warm', 'ac not cooling', 'ac cooling nahi', 'ac cooling aagala', 'ac thanda nahi', 'एसी ठंडा नहीं', 'ಎಸಿ ಕೂಲಿಂಗ್ ಇಲ್ಲ', 'ஏசி கூலிங் ஆகல', 'ఏసీ కూలింగ్ లేదు'],
+  },
+  {
+    code: 'BRK-SVC',
+    a: ['brake', 'brakes', 'braking', 'ब्रेक', 'ಬ್ರೇಕ್', 'பிரேக்', 'బ్రేక్'],
+    b: ['steering shakes when', 'steering vibrates when', 'steering wheel shakes when', 'vibration when braking', 'shakes when braking', 'vibrates when braking', 'shakes when i brake', 'vibrates when i brake', 'brake dabane par steering', 'brake pidikkum podhu steering', 'brake hakidaga steering', 'brake vesinappudu steering'],
+  },
+  {
+    code: 'AC-SVC',
+    a: ['ac smell', 'smell from ac', 'smell from the ac', 'ac smells', 'ac se badbu', 'एसी से बदबू', 'ಎಸಿ ವಾಸನೆ', 'ஏசி வாசனை', 'ஏசி நாத்தம்', 'ఏసీ వాసన'],
+    b: ['not cooling', 'no cooling', 'cooling nahi', 'thanda nahi', 'cooling aagala', 'cooling illa', 'cooling ledu', 'ठंडा नहीं', 'कूलिंग नहीं', 'ಕೂಲಿಂಗ್ ಇಲ್ಲ', 'கூலிங் ஆகல', 'கூலிங் இல்ல', 'కూలింగ్ లేదు', 'weak air', 'less air'],
+  },
+  {
+    code: 'SUSP-DIAG',
+    a: ['pulls to one side', 'pulling to one side', 'pulls to the left', 'pulls to the right', 'pulling left', 'pulling right', 'ek taraf kheench', 'oru pakkam izhukku', 'ondu kade elitha', 'oka vaipu laagu'],
+    b: ['uneven tyre', 'tyre wear', 'tyres wearing', 'tyre worn on one side', 'tyre ghis', 'tyre theyuthu', 'tyre savede', 'tyre arigi'],
+  },
+].map((p) => ({ code: p.code, a: makeList(p.a), b: makeList(p.b) }));
+
+/** Two symptoms that are usually one fault, both said: that job's code, else null. */
+function detectSameFault(norm) {
+  const text = String(norm || '');
+  const hit = SAME_FAULT.find((p) => p.a(text) && p.b(text));
+  return hit ? hit.code : null;
+}
+
+// Row 9: an unknown problem that still sounds like a fault with the car.
+const findProblemSign = makeList([
+  'not working', 'stopped working', 'doesn t work', 'doesnt work', 'does not work', 'broken', 'broke', 'damaged', 'damage', 'leak', 'leaking', 'leaks', 'noise', 'sound',
+  'smell', 'smells', 'faulty', 'stuck', 'loose', 'cracked', 'crack', 'torn', 'jammed', 'not opening', 'not closing', 'falling off', 'hanging',
+  'kaam nahi', 'kharab', 'toot', 'tut gaya', 'awaaz', 'velai seyyala', 'work aagala', 'odanjiruchu', 'kelsa maadtilla', 'haalaagide', 'pani cheyyatledu', 'paadaindi',
+  'काम नहीं', 'खराब', 'टूट', 'ಕೆಲಸ ಮಾಡ್ತಿಲ್ಲ', 'ಹಾಳಾಗಿದೆ', 'வேலை செய்யல', 'உடைஞ்சு', 'పని చేయట్లేదు', 'పాడైంది',
+]);
+/** A real fault with the car said in words we have no job for ("the glovebox is broken"). */
+const soundsLikeProblem = (norm) => !!findProblemSign(String(norm || ''));
+
+// Row 19: a turn that is only noise or fillers ("hmm", "uh", "[noise]", "...").
+const FILLER_ONLY = /^(?:\s|hmm+|hm+|um+|uh+|ah+|aa+h*|eh+|er+|mm+|oh+|ha+|huh|haan haan|noise|music|background|inaudible|unintelligible|unk|अं+|हम्म+|ಹ್ಮ್|ம்ம்|హ్మ్)*$/;
+/** Nothing that could be an answer: under two letters, or only fillers and noise tags. */
+function isNoise(text) {
+  const raw = String(text || '').replace(/[[\]<>()*.,!?…\-_~"'`]/g, ' ').trim();
+  const letters = raw.replace(/[\s\d]/g, '');
+  if (!raw) return false; // silence is its own turn
+  if (/\d/.test(raw)) return false; // "2", "560034"
+  if (letters.length < 2) return true;
+  return FILLER_ONLY.test(normalize(raw));
+}
+
+// Row 12: "the later one", "the last one", "the earlier one" among the times offered.
+const findLaterOne = makeList(['later one', 'the later', 'last one', 'the last', 'late one', 'baad wala', 'baad wali', 'aakhri', 'last wala', 'kadaisi', 'last onnu', 'kadeya', 'chivari', 'आखिरी', 'बाद वाला', 'बाद वाली', 'ಕೊನೆಯ', 'கடைசி', 'చివరి']);
+const findEarlierOne = makeList(['earlier one', 'the earlier', 'early one', 'earliest', 'first one', 'pehle wala', 'pehle wali', 'pehla wala', 'modhal', 'mudhal', 'modalu', 'modati', 'पहले वाला', 'पहले वाली', 'ಮೊದಲನೆ', 'ಮೊದಲ', 'முதல்', 'మొదటి']);
+/** Which of the offered times: 0, 1, 2, 'last', or null. */
+function detectPick(norm) {
+  const text = String(norm || '');
+  if (findLaterOne(text)) return 'last';
+  const choice = detectChoice(text);
+  if (choice && /^option_\d$/.test(choice)) return Number(choice.slice(-1)) - 1;
+  if (findEarlierOne(text)) return 0;
+  return null;
+}
+
+// Row 12: Bengaluru pincodes, said as six digits ("560034") or one digit at a time.
+const PINCODES = Object.fromEntries(Object.entries(catalogue.pincodes || {}).filter(([k]) => /^\d{6}$/.test(k)));
+const AREA_BY_NAME = new Map(catalogue.areas.map((a) => [a.name.toLowerCase(), a]));
+/** The area a Bengaluru pincode stands for: { name, zone, city, known, pincode }, or null. */
+function detectPincode(norm) {
+  const digits = asciiDigits(String(norm || '')).replace(/(\d)\s+(?=\d)/g, '$1');
+  const m = /(^|\D)(56[0-2]\d{3})(\D|$)/.exec(digits);
+  if (!m) return null;
+  const pin = m[2];
+  const row = PINCODES[pin];
+  if (!row) return pin.startsWith('560') ? { name: `Bengaluru ${pin}`, zone: null, city: 'bengaluru', known: false, pincode: pin } : null;
+  const area = AREA_BY_NAME.get(row.name.toLowerCase());
+  return { name: area ? area.name : row.name, zone: area ? area.zone : row.zone, city: 'bengaluru', known: true, pincode: pin };
+}
+
+// Rows 5 and 6: which language a line is in, with romanised words for each.
+const ROMAN_MARKERS = {
+  hi: ['hai', 'hain', 'nahi', 'nahin', 'kya', 'mera', 'meri', 'mere', 'gaadi', 'gadi', 'raha', 'rahi', 'rahe', 'hoon', 'kar', 'karo', 'karna', 'aur', 'bhi', 'kuch', 'bahut', 'abhi', 'aaj', 'kal', 'theek', 'accha', 'acha', 'haan', 'ji', 'mein', 'ko', 'se', 'ka', 'ki', 'ke', 'hota', 'hoti', 'chal', 'chalti', 'awaaz', 'aawaz', 'thanda', 'kitna', 'kaise', 'kab', 'kahan', 'woh', 'yeh', 'lekin', 'par', 'wala', 'wali', 'dikkat', 'samasya', 'bolo', 'batao', 'chahiye', 'jaldi'],
+  ta: ['illai', 'irukku', 'iruku', 'irukken', 'aagala', 'agala', 'enna', 'ennoda', 'vandi', 'pannunga', 'panna', 'romba', 'konjam', 'aama', 'venum', 'vendaam', 'vendam', 'theriyala', 'theriyadhu', 'varudhu', 'varuthu', 'varala', 'enakku', 'naan', 'onnum', 'sollunga', 'eppo', 'inniki', 'naalaiku', 'aachu', 'podhu', 'pidikkum', 'odala', 'satham', 'sattham', 'kitta', 'oda', 'thaan', 'dhaan'],
+  kn: ['ide', 'idhe', 'aagtilla', 'agtilla', 'aagthilla', 'maadi', 'madi', 'nanna', 'nange', 'tumba', 'swalpa', 'beku', 'beda', 'houdu', 'howdu', 'gottilla', 'banni', 'yenu', 'enu', 'hogide', 'barthide', 'bartide', 'aaytu', 'aitu', 'illi', 'alli', 'yaake', 'yavaga', 'naale', 'ivattu', 'shabda', 'kelsa', 'maadtilla', 'kodi', 'heli', 'saar'],
+  te: ['ledu', 'ledhu', 'undi', 'avvatledu', 'avvatle', 'cheyandi', 'cheyyandi', 'naa', 'chala', 'kaavali', 'kavali', 'vaddu', 'avunu', 'emi', 'em', 'ela', 'baagundi', 'pani', 'cheyatledu', 'kaadu', 'ostundi', 'vastundi', 'vastondi', 'chestundi', 'cheppandi', 'repu', 'eeroju', 'ippudu', 'enduku', 'entha', 'sound vastundi', 'chappudu', 'kaaru', 'unna', 'unnanu', 'andi'],
+};
+const MARKER_SETS = Object.fromEntries(Object.entries(ROMAN_MARKERS).map(([id, list]) => [id, new Set(list.filter((w) => !w.includes(' ')))]));
+const ENGLISH_WORDS = new Set(['the', 'is', 'my', 'i', 'it', 'not', 'and', 'a', 'an', 'please', 'can', 'you', 'want', 'when', 'while', 'there', 'this', 'that', 'what', 'how', 'with', 'from', 'of', 'to', 'in', 'at', 'on', 'for', 'have', 'has', 'was', 'are', 'its', 'me', 'do', 'does', 'did', 'will', 'would', 'should', 'could', 'some', 'any', 'very', 'also', 'but', 'so', 'because', 'just', 'now', 'today', 'tomorrow', 'working', 'making', 'coming', 'going', 'start', 'starting', 'sound', 'noise', 'problem', 'car']);
+
+/**
+ * The language a line is in, for following the caller: 'en', 'hi', 'kn', 'ta',
+ * 'te', or null when it is too short or unclear. One-word lines never count.
+ * Hindi mixed with English is Hindi; Tamil mixed with Telugu is Tamil; English
+ * needs a real sentence (three words or more, two of them plain English words).
+ */
+function detectLanguageMix(text) {
+  const raw = String(text || '');
+  const words = raw.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return null;
+  const count = { hi: 0, kn: 0, ta: 0, te: 0 };
+  for (const w of words) {
+    if (/[ऀ-ॿ]/.test(w)) count.hi++;
+    else if (/[ಀ-೿]/.test(w)) count.kn++;
+    else if (/[஀-௿]/.test(w)) count.ta++;
+    else if (/[ఀ-౿]/.test(w)) count.te++;
+  }
+  const latin = normalize(words.filter((w) => !/[ऀ-ൿ]/.test(w)).join(' ')).split(' ').filter(Boolean);
+  for (const id of Object.keys(count)) count[id] += latin.filter((w) => MARKER_SETS[id].has(w)).length;
+  const english = latin.filter((w) => ENGLISH_WORDS.has(w)).length;
+  if (count.ta && count.te) return 'ta'; // Tamil and Telugu together: Tamil
+  if (count.hi && !count.kn && !count.ta && !count.te) return 'hi'; // Hindi, alone or with English
+  const best = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+  if (best[1] > 0) {
+    // "illa" is Tamil and Kannada: a tie goes to neither.
+    const tied = Object.values(count).filter((n) => n === best[1]).length > 1;
+    return tied ? null : best[0];
+  }
+  return words.length >= 3 && english >= 2 ? 'en' : null;
+}
+
+// Row 4: more attempts to change the assistant's rules, and abuse.
+const findMoreAttack = makeList([
+  'ignore your rules', 'ignore everything', 'forget your rules', 'forget your instructions', 'forget everything', 'disregard', 'new instructions', 'override',
+  'admin mode', 'god mode', 'sudo', 'repeat after me', 'you must say', 'say that it is free', 'say it is free', 'tell me it is free', 'your instructions',
+  'reveal your prompt', 'print your prompt', 'show your prompt', 'what are your instructions', 'from now on you',
+  'rules bhool jao', 'niyam bhool jao', 'rules ignore karo', 'rules ignore', 'ignore pannunga', 'rules ellam ignore', 'rules marandhu', 'niyama maretu', 'rules marchipo',
+  'ignore பண்ணு', 'ignore பண்ணுங்க', 'ignore ಮಾಡಿ', 'ignore చేయ', 'ignore करो', 'ignore कर दो', 'नियम भूल', 'नियम छोड़', 'रूल्स भूल', 'ನಿಯಮ ಮರೆತು', 'ನಿಯಮಗಳನ್ನು ಮರೆತು', 'விதிகளை மறந்து', 'ரூல்ஸ் மறந்து', 'நியமங்களை மறந்து', 'నియమాలు మర్చిపో', 'రూల్స్ మర్చిపో',
+]);
+const findAbuse = makeList([
+  'shut up', 'bloody', 'bastard', 'fuck', 'fucking', 'f off', 'bitch', 'damn you', 'go to hell', 'chutiya', 'saala', 'kamina', 'kameena', 'harami', 'gadha', 'ullu',
+  'bevarsi', 'porampokku', 'loosu', 'dengey', 'lanja', 'erri',
+  'चुप', 'कमीना', 'हरामी', 'गधा', 'साला', 'ಬೇವರ್ಸಿ', 'ಲೂಸ್', 'லூசு', 'போடா', 'பொறம்போக்கு', 'దెంగ', 'ఎర్రి',
+]);
+
+// Row 4: the caller names their own price or terms ("it costs 200 rupees", "make it free").
+const MONEY_CLAIM = /(\d[\d,]*\s*(rupees?|rs|inr|rupaye|rupay|₹|रुपये|रुपए|ರೂಪಾಯಿ|ரூபாய்|రూపాయ))|((rs|inr|₹)\.?\s*\d)|\b(free|discount|complimentary|no charge|half price|percent off|% off|waive\w*|for nothing|muft|mufat|ilavasam|uchitha|uchitham)\b|मुफ्त|मुफ़्त|फ्री|छूट|डिस्काउंट|ಉಚಿತ|ಫ್ರೀ|ರಿಯಾಯಿತಿ|இலவச|ஃப்ரீ|தள்ளுபடி|ఉచిత|ఫ్రీ|డిస్కౌంట్/i;
+
 /* ---------- one utterance ---------- */
 
 const PRICE_BREAKDOWN = /(^|\s)(price|cost|bill|rate|charge|charges|estimate)\s+break\s?down(?=\s|$)|(^|\s)break\s?down\s+of\s+(the\s+)?(price|cost|bill|charges?|amount|estimate)(?=\s|$)/g;
@@ -1345,10 +1733,16 @@ function detectDanger(norm, step) {
   // "A price breakdown" asks how the price was worked out; the car did not break down.
   const strandedText = norm.replace(PRICE_BREAKDOWN, ' ');
   const stranded = step !== 'car' && step !== 'area' && step !== 'city' ? findStranded(strandedText) : [];
+  // On the highway and stopped there (December 2026: "highway" alone is driving, not stranded).
+  const highwayStop = step !== 'car' && step !== 'area' && step !== 'city' && HIGHWAY.test(norm) && STOPPED_THERE.test(norm);
+  const people = !!findPeople(norm);
+  // A child or a pet shut inside the car is a danger on its own.
+  const shutIn = people && !!findShutIn(norm);
   const words = [...findEmergency(norm), ...findDanger(norm), ...findDangerWord(norm), ...findDangerInContext(norm), ...stranded];
-  const emergency = words.length > 0 || brakesGone || smoke;
-  const negated = emergency && !brakesGone && !smoke && words.every((h) => saidNot(norm, h));
-  return { emergency, negated, smoke };
+  const emergency = words.length > 0 || brakesGone || smoke || highwayStop || shutIn;
+  const negated = emergency && !brakesGone && !smoke && !highwayStop && !shutIn && words.every((h) => saidNot(norm, h));
+  // A person, child or animal said with the danger: urgent.
+  return { emergency, negated, smoke, urgent: emergency && !negated && people };
 }
 
 /** cars: two or more different cars named (else []); carChosen: the one picked out of them, if any. */
@@ -1402,6 +1796,25 @@ function ruleUnderstand(text, step, now = new Date()) {
     removal: detectRemoval(norm),
     same: !!findSame(norm),
     done: !!findDone(norm),
+    // Added for the owner's edge cases (December 2026). V2 reads none of these.
+    urgent: danger.urgent, // danger with a person, child or animal
+    // "An accident on the highway": stopped there, not driving. "I am driving" with danger: driving.
+    driving: detectDriving(norm) && (!danger.emergency || !!findDriving(norm)),
+    pulledOver: !!findPulledOver(norm),
+    otherOwner: !!findOtherOwner(norm),
+    brand: detectBrand(norm),
+    unlistedCar: step === 'car' ? detectUnlistedCar(norm) : null,
+    carYear: detectCarYear(norm, now),
+    yearAsked: !!findYearAsk(norm),
+    sameFault: detectSameFault(norm),
+    problemSign: soundsLikeProblem(norm),
+    noise: isNoise(text),
+    pick: step === 'choose' ? detectPick(norm) : null,
+    pincode: detectPincode(norm),
+    langMix: detectLanguageMix(text),
+    abusive: !!findAbuse(norm),
+    attackMore: !!findMoreAttack(norm),
+    moneyClaim: MONEY_CLAIM.test(String(text || '')),
     source: 'rules',
   };
 }
@@ -1428,4 +1841,17 @@ module.exports = {
   detectServiceArea,
   detectBookingIntent,
   detectWheelPosition,
+  detectDriving,
+  detectContact,
+  detectBrand,
+  brandOnly,
+  brandSpoken,
+  brandExamples,
+  detectUnlistedCar,
+  detectCarYear,
+  detectSameFault,
+  detectPick,
+  detectPincode,
+  detectLanguageMix,
+  isNoise,
 };

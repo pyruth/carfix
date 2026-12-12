@@ -12,13 +12,18 @@
  *     that is a single word which is not a whole answer by itself. "Yes",
  *     "illa", "sari", "2019" are whole answers; "Swift" or "brake" may not be.
  * A new piece or new speech during the hold extends it. If the caller keeps
- * talking with no new piece, the turn is handed on after holds.speaking (8 s).
+ * talking with no new piece, the turn is handed on after holds.speaking (8 s),
+ * unless words are still being recognised (activity(), on every partial): a
+ * long description keeps merging for as long as the caller keeps talking.
+ * There is no cap on a turn's length here; trimTurnText() shortens only the
+ * text handed onward, past 1,500 characters.
  *
  *   const m = createTurnMerger({ clock, onTurn, holds: { short, long, speaking }, fastAnswers });
  *     fastAnswers: a lone yes/no word or bare number is handed on at once (no short hold)
  *   m.segment(text, lang)   a final piece from speech to text
  *   m.speechStart()         voice detected
  *   m.speechEnd()           voice stopped
+ *   m.activity()            words are still being recognised (a partial): hold on
  *   m.flush()               hand on whatever is held now (returns the turn or null)
  *   m.cancel()              drop whatever is held (the call ended)
  *   m.peek()                { text, lang } held so far, or null
@@ -164,12 +169,36 @@ function createTurnMerger({ clock = realClock, onTurn, holds = {}, fastAnswers =
     if (pieces.length) wait(hold);
   }
 
+  function activity() {
+    if (speaking && pieces.length) wait(h.speaking); // still talking, and saying words
+  }
+
   function cancel() {
     stop();
     pieces = [];
   }
 
-  return { segment, speechStart, speechEnd, flush, cancel, peek };
+  return { segment, speechStart, speechEnd, activity, flush, cancel, peek };
 }
 
-module.exports = { createTurnMerger, soundsUnfinished, isQuickAnswer, DEFAULT_HOLDS };
+/**
+ * A very long turn, shortened for the dialogue: unchanged up to maxChars; past it,
+ * the first part (how the caller began) and the last part (where they ended up),
+ * cut at word boundaries and joined with " … ". The result is at most maxChars.
+ */
+function trimTurnText(text, maxChars = 1500) {
+  const t = String(text || '');
+  if (!(maxChars > 0) || t.length <= maxChars) return t;
+  const room = maxChars - 3; // " … "
+  const headLen = Math.floor(room / 3);
+  const tailLen = room - headLen;
+  let head = t.slice(0, headLen);
+  const cut = head.lastIndexOf(' ');
+  if (cut > headLen / 2) head = head.slice(0, cut);
+  let tail = t.slice(t.length - tailLen);
+  const start = tail.indexOf(' ');
+  if (start >= 0 && start < tailLen / 2) tail = tail.slice(start + 1);
+  return `${head.trim()} … ${tail.trim()}`;
+}
+
+module.exports = { createTurnMerger, soundsUnfinished, isQuickAnswer, trimTurnText, DEFAULT_HOLDS };

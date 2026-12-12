@@ -31,9 +31,13 @@ const TABLES = {
   calls: { key: 'id', times: ['created_at', 'updated_at'] },
   // Insert-only; Supabase numbers the rows itself (an identity column).
   not_serviceable: { key: 'id', times: ['created_at'], insertOnly: true },
+  // The desk's settings (minimum notice): one row per key. Optional: until the
+  // migration supabase/migrations/20261213120000_settings.sql is applied, the
+  // server starts with the defaults instead of refusing to start.
+  settings: { key: 'key', times: ['updated_at'], optional: true },
 };
 // The order tables are read in (and the order foreign keys need).
-const LOAD_ORDER = ['customers', 'sessions', 'bookings', 'calls', 'not_serviceable'];
+const LOAD_ORDER = ['customers', 'sessions', 'bookings', 'calls', 'not_serviceable', 'settings'];
 
 const MAX_BATCH = 200; // rows in one request
 const MAX_ATTEMPTS = 5; // for a row Supabase refuses (a 4xx): then it is dropped and logged
@@ -86,7 +90,14 @@ function createSync({ client, log = console, maxBatch = MAX_BATCH, baseBackoffMs
     let total = 0;
     for (const table of LOAD_ORDER) {
       const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
-      const rows = await client.selectAll(table, { order: TABLES[table].key });
+      let rows;
+      try {
+        rows = await client.selectAll(table, { order: TABLES[table].key });
+      } catch (err) {
+        if (!TABLES[table].optional) throw err;
+        log.warn(`[supabase] could not read ${table} (${err.message}); using the defaults. Apply the migration in supabase/migrations/.`);
+        continue;
+      }
       db.exec('BEGIN');
       try {
         for (const remote of rows) {

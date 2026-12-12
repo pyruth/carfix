@@ -152,6 +152,8 @@ function buildTurnMessage({ text, step, transcript, known, followUpsLeft }) {
 }
 
 const MONEY = /₹|rupee|rs\.?\s*\d|रुपय|ರೂಪಾಯಿ|ரூபாய்|రూపాయ/i;
+// A follow-up question may never promise anything: no price, discount, free work, time or guarantee.
+const PROMISE = /\b(free|discount|guarantee\w*|warranty|promise\w*|refund|cashback|waive\w*|no charge|complimentary|book(ed|ing)?|send (a|the) mechanic|will come|\d+\s*(am|pm|baje|o'?clock))\b|मुफ्त|मुफ़्त|फ्री|छूट|डिस्काउंट|गारंटी|ಉಚಿತ|ಫ್ರೀ|ರಿಯಾಯಿತಿ|ಗ್ಯಾರಂಟಿ|இலவச|ஃப்ரீ|தள்ளுபடி|கேரண்டி|ఉచిత|ఫ్రీ|డిస్కౌంట్|గ్యారెంటీ/i;
 function clip(value, max) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const text = value.trim();
@@ -174,7 +176,7 @@ function sanitize(raw) {
     jobCodes: Array.isArray(raw.job_codes) ? [...new Set(raw.job_codes.filter((c) => JOB_CODES.includes(c)))].slice(0, 3) : [],
     confidence: ['high', 'medium', 'low'].includes(raw.confidence) ? raw.confidence : 'low',
     // The caller hears this one, so it must never carry a price.
-    followUp: question && !MONEY.test(question) ? question : null,
+    followUp: question && !MONEY.test(question) && !PROMISE.test(question) ? question : null,
     likelyCauses: clip(raw.likely_causes, 80),
     problemSummary: clip(raw.problem_summary, 200),
     car: clip(raw.car, 40),

@@ -60,7 +60,7 @@ const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.hos
 
 - Opaque to clients: `v1.<payload>.<signature>`, HMAC-SHA256 with the server's `VOICE_TOKEN_SECRET`.
 - It only has to be valid when the socket opens. Default lifetime: 5 minutes. A call can last longer.
-- **A customer token starts one call.** After that call ends the token is refused (`4410`). While the call is live, a second socket with the same token is refused (`4409`). Version 1 has no reconnect or resume: after a lost connection, start a new session.
+- **A customer token starts one call.** After that call ends the token is refused (`4410`). While the call is live, a second socket with the same token is refused (`4409`). There is no reconnecting with the same token: after a lost connection, start a new session. For a signed-in customer the new session picks up the same call (section 7).
 - A desk token can be used again until it expires. A new desk socket for the same desk user replaces the older one (the older one is closed with `4409 replaced`).
 
 ---
@@ -89,19 +89,19 @@ On `token_expired`, ask the app for a new session and connect again. On `bad_tok
 | Code | Reason text | Meaning | What the client does |
 | ---: | :--- | :--- | :--- |
 | 1000 | the `ended.reason`, e.g. `hangup`, `silence` | The call ended normally, after `ended` | Finish playing, show the end screen |
-| 1001 | `server_shutdown` | The server is restarting (after `ended {reason:"server_shutdown"}`) | Offer to call again |
+| 1001 | `server_restart` | Our side is going down (a restart or deploy), after `ended {reason:"server_restart"}` | "The call dropped on our side. Tap to call again." A new call within 10 minutes picks it up (section 7) |
 | 1009 | (from the WebSocket library) | A message was over 64 KiB | Fix the client |
 | 1011 | `conductor_unavailable` | The agent could not start | Offer to call again later |
 | 1013 | `server_busy` | Too many calls at once | Try again in a few seconds with a **new** session |
 | 4400 | `protocol_error` | More than 20 bad messages on this socket | Fix the client |
 | 4401 | `bad_token` / `token_expired` | See above | See above |
 | 4408 | `hello_timeout` | No `hello` within 10 s of connecting | Send `hello` first |
-| 4409 | `session_in_use` (customer), `replaced` (desk) | Token already has a live socket / a newer desk socket took over | Customer: new session. Desk: stop, the other tab won |
+| 4409 | `session_in_use` (customer), `replaced` (customer or desk) | Token already has a live socket / a newer call from the same customer, or a newer desk socket, took over | `session_in_use`: new session. Customer `replaced`: "You called from another device." Desk: stop, the other tab won |
 | 4410 | `session_ended` | This customer token's call is over | New session |
 | 4426 | `unsupported_version` | `hello.v` is not 1 | Upgrade the client |
 | 4429 | `too_many_messages` | More than 600 messages in 5 s | Fix the client |
 
-A client that closes the socket with `1000` or `1001` is treated as hanging up. Any other close, or a dropped connection, is a lost connection (the agent is told `connection_lost`).
+A client that closes the socket with `1000` or `1001` is treated as hanging up. Any other close, or a dropped connection, is a lost connection: a signed-in caller's call is kept for 2 minutes for them to call back (section 7); otherwise the agent is told `connection_lost` and the call ends.
 
 ### Heartbeat
 
@@ -188,6 +188,7 @@ DOWN (server → caller):
 | `hold` | `state: "waiting"\|"connected"\|"callback_offered", position` | 3.9 |
 | *(binary, only in `with_person`)* the person's microphone | `[seq u32][captureMs u32][PCM16 mono 16 kHz]` | 3.10 |
 | `ended` | `reason, caseRef` | 3.11 |
+| `resumed` | `from: "connection_lost"\|"other_device"\|"server_restart"` | 7 |
 | `error` | `code, retry` | 3.12 |
 | `pong` | - | 2 |
 | `caption` | `genId, text` | Reserved for the `native-audio` lane; not sent in v1 |
@@ -262,7 +263,7 @@ When the caller talks over the agent and the client decides to interrupt (by its
 { "type": "barge_in", "genId": 3, "clauseId": 1, "playedMs": 870 }
 ```
 
-`clauseId` is the clause that was playing and `playedMs` how much of it played. Do not also send `played ended` for it. After `barge_in` for a generation the server sends no more of that generation's audio; drop any that is already on its way. The agent then decides what to do; usually it listens.
+`clauseId` is the clause that was playing and `playedMs` how much of it played. Do not also send `played ended` for it. After `barge_in` for a generation the server sends no more of that generation (no `say`, no audio, even for clauses it had already made); drop any that is already on its way. The agent listens and answers what the caller says next; it never picks the cut-off sentence up again. With the default dialogue, call.js is told which prompt was cut off (`call.noteInterrupted(callId, { promptKind })`, for example `choose` for the price offer), so a "yes" said over the price can be confirmed first.
 
 The server can stop the agent's speech too (the caller started a new turn, or something urgent was heard):
 
@@ -397,7 +398,7 @@ From `state with_person` until the next `state`:
 
 then a close (normally `1000`, with the reason as the close reason). `caseRef` may be `null`. If the agent ended the call, its last words' audio is sent **before** `ended`: finish playing everything already received, then tear down.
 
-Reasons from the server: `hangup`, `server_shutdown`, `no_hello`, `unsupported_version`, `conductor_unavailable`. Reasons from the default dialogue (`call.js`), with `caseRef`:
+Reasons from the server: `hangup`, `server_restart` (our side is going down; close `1001`), `replaced` (a newer call from the same customer; close `4409`), `no_hello`, `unsupported_version`, `conductor_unavailable`. Reasons from the default dialogue (`call.js`), with `caseRef`:
 
 | `reason` | Meaning | `caseRef` |
 | :--- | :--- | :--- |
@@ -597,8 +598,49 @@ DOWN state {value:"ended"}   ended {reason:"no_desk", caseRef:null}   close 1000
 
 ## 6. Not in version 1
 
-- Reconnecting to a call after the socket drops (resume). A lost connection ends the call.
+- Reconnecting a socket with the same token. A dropped call is picked up by a new session instead (section 7).
 - Server-side voice-activity detection on the raw frames: the server learns that the caller is speaking from speech to text.
 - `caption` and the `native-audio` lane (speech to speech).
 - Streaming text to speech: a clause's audio arrives whole. `audio_start` already gives the `mime` before the chunks, so a streaming format (such as `audio/pcm;rate=24000`) can be added later without changing the message shapes.
 - Checking the `Origin` header.
+
+---
+
+## 7. Edge cases: interruptions, long descriptions, dropped calls, two devices
+
+These follow the owner's decisions in `docs/edge-cases-plan.md` (rows 20 to 23). Code: `server/voice/session.js` and `server/voice/call-conductor.js`.
+
+### 7.1 Interruptions
+
+See 3.5. After `barge_in`, nothing more of that generation is sent or played, and the next reply answers the new turn only. The cut-off prompt's kind reaches call.js (`noteInterrupted`), and the desk sees a `call.interrupted { promptKind }` event.
+
+### 7.2 A long description
+
+- **No cap on the caller.** Speech-to-text pieces keep merging into one turn while the caller keeps talking (each `partial` keeps the turn open); the turn is handed on when they stop.
+- After **40 s** of one turn (`CARFIX_LONG_TURN_MS`, 5,000 to 600,000), the agent says "Okay, I'm listening." (`say` with `promptId: "listening_long"`) **once**, at the caller's next pause, never while they are talking, and their turn goes on. A client may duck or stop it if the caller talks over it, as for any line.
+- The text handed to the dialogue is trimmed only past **1,500 characters**, to its first and last parts joined by " … ". The caller's own `final` still shows every word.
+- **Sarvam's limits** (realtime speech to text, checked 13 Dec 2026, <https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/realtime-streaming>): no maximum utterance or session length is stated. The socket closes after 60 s with no audio (`1008 inactivity_timeout`), and one `audio_input` frame over 500 ms is refused (`chunk_too_large`, not fatal; we send 100 ms batches). The only listening cap is our own per-call budget (`MAX_LISTEN_SEC_PER_CALL`, 3.7); when it is reached mid-turn, what was heard so far is handed on as the turn.
+
+### 7.3 The caller's line drops
+
+- A signed-in caller (not an anonymous `anon-…` one) whose socket drops while talking with the agent (not while holding or with a person): the server **keeps the call for 2 minutes**. The agent stops speaking; nothing is lost from the call so far.
+- If the **same customer** opens a new socket (a **new session token**, same customer) within that time, the new socket takes over the same call. After `ready` and `lane` it gets
+
+  ```json
+  { "type": "resumed", "from": "connection_lost" }
+  ```
+
+  and the agent says "We got cut off. You were telling me about brake repair for your Creta. Shall we continue?" (`promptId` `resume_job_car`, `resume_job` or `resume_plain`, by what is known). A short "yes" hears the question they were on again (the step is restored); a short "no" ends the call (`ended { reason: "abandoned" }`); anything else is answered as an ordinary turn.
+- After 2 minutes without a new socket the call ends as `abandoned`, and its slot holds are released.
+- Slot holds are released whenever a call ends, for any reason.
+
+### 7.4 Our side drops (a restart or deploy)
+
+- **Before going down** the server ends every live call with `state ended`, `ended { reason: "server_restart" }` and close `1001 server_restart`, and saves each call as it is (still in progress; the desk's history shows `droppedBy: "server"`). A crash skips this step; the call was already saved after every reply.
+- **The client** shows "The call dropped on our side. Tap to call again." (`voice-client.js`: `ended { reason: "server_restart" }`, error `server_restart`, `retry: true`).
+- **After the restart** the old call is gone from memory. A new inbound call from the same signed-in customer within **10 minutes** of the saved call's last change, if it was still in progress, starts with the same "We got cut off …" line (`resumed { from: "server_restart" }`): its problem, car and area are restored from the saved call (`bookings.savedCall`), and the old saved call is marked `abandoned` with `resumedAs` set to the new call. With the problem, car and area all known, a "yes" goes straight to the price and time.
+- Best practice we follow: never keep a caller's state only in the socket (it is saved after every reply), end calls cleanly with a reason the client can show, and pick up where we were rather than start again.
+
+### 7.5 One live call per customer
+
+A new call from a signed-in customer who already has a live call ends the older socket with `state ended`, `ended { reason: "replaced" }` and close `4409 replaced`; the older device shows "You called from another device." If the older call was with the agent, the newer socket takes it over (`resumed { from: "other_device" }` and the "We got cut off" line); otherwise the newer call starts afresh. Anonymous callers are never matched to each other.

@@ -190,6 +190,7 @@
           },
           clear: (m) => log('caller', 'clear', m),
           interrupted: (m) => log('caller', 'interrupted', m),
+          resumed: (m) => log('caller', `resumed (${m.from}): the same call picks up`, m),
           playing: (m) => log('caller', m.active ? 'agent voice on' : 'agent voice off'),
           level: (x) => {
             $('cLevel').value = x.level;

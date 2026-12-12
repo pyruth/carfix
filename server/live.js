@@ -9,8 +9,13 @@
  *
  *   desk      every change
  *   mechanic  changes to their own jobs
- *   customer  changes to their own bookings and calls, and reminder rings
+ *   customer  changes to their own bookings and calls, and reminder rings, and
+ *             "slots" (a window was held, freed or booked; no personal data) so an
+ *             open calendar looks again
  */
+
+// Events with no personal data that every customer screen gets.
+const FOR_EVERY_CUSTOMER = ['slots', 'settings'];
 
 const MAX_CLIENTS = 500;
 const clients = new Set();
@@ -18,7 +23,7 @@ const clients = new Set();
 function matches(client, event) {
   if (client.role === 'desk') return true;
   if (client.role === 'mechanic') return (event.mechanicIds || []).includes(client.id);
-  if (client.role === 'customer') return event.customerId === client.id;
+  if (client.role === 'customer') return event.customerId === client.id || (FOR_EVERY_CUSTOMER.includes(event.type) && !event.customerId);
   return false;
 }
 

@@ -81,6 +81,8 @@ async function runScenario(call, sc, { checkExpectations = true } = {}) {
   }
   if (checkExpectations && turns.length === sc.lines.length) problems.push(...checkExpect(sc.expect || {}, last, prev));
   const c = call.getCall(start.callId);
+  // The caller hangs up: a time still held for this call is let go, as on a real call.
+  call.hangUp(start.callId);
   return { id: sc.id, turns, problems, checked: checkExpectations, tokens: (c && c.claudeTokens) || {}, claudeMs: (c && c.claudeMs) || [] };
 }
 

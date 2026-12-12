@@ -56,6 +56,31 @@
  *     While a person is on the call, the session drops the conductor's `say` (the person has
  *     the floor) and does not pass the caller's turns to it; the desk gets the transcript.
  *   - Callers' words are never logged here.
+ *
+ * Edge cases (docs/edge-cases-plan.md, rows 20 to 23; contracts/voice-socket.md section 9):
+ *   - Interruptions: a barge_in stops that generation for good; nothing more of it is
+ *     sent, and the conductor is told (onPlayback state 'interrupted').
+ *   - Long descriptions: no cap on a caller's turn. turn.js keeps merging while words
+ *     keep coming; after longTurnMs (CARFIX_LONG_TURN_MS, 40 s) of one turn the
+ *     conductor's onLongTurn() says a short backchannel once, at the caller's next
+ *     pause; the turn is handed on when they stop. Text past maxTurnChars (1,500) is
+ *     trimmed to its first and last parts before it goes to the conductor.
+ *     Sarvam's realtime speech to text states no maximum utterance or session length
+ *     (checked 13 Dec 2026, https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/realtime-streaming):
+ *     it closes after 60 s with no audio (1008 inactivity_timeout) and refuses one
+ *     audio_input frame over 500 ms (chunk_too_large, not fatal). The only listening cap
+ *     is our own per-call budget, call.MAX_LISTEN_SEC, below.
+ *   - A dropped line: a signed-in caller's call whose socket drops (not a hang-up) is
+ *     kept for resumeMs (2 minutes) when the conductor can pause() and resume(). The
+ *     same customer's next socket (a new token) takes it over: `resumed` goes down and
+ *     the conductor says "We got cut off …". After resumeMs the conductor ends it
+ *     ('abandoned'). Anonymous callers are never kept.
+ *   - One live call per customer: a newer call from the same signed-in customer ends
+ *     the older socket with ended { reason: 'replaced' } (close 4409 'replaced'); if
+ *     the older call could be kept, the newer socket takes it over as above.
+ *   - Our side going down (close()): every call ends with ended { reason:
+ *     'server_restart' } (close 1001); the conductor saves it as it is, so a call
+ *     again soon picks it up (call-conductor.js).
  */
 
 const crypto = require('node:crypto');
@@ -65,7 +90,7 @@ const { WebSocketServer } = require('ws');
 const config = require('../config');
 const { LANGUAGE_IDS } = require('../phrases');
 const token = require('./token');
-const { createTurnMerger } = require('./turn');
+const { createTurnMerger, trimTurnText } = require('./turn');
 const { createQueue, holdTimingsFromEnv } = require('./queue');
 const { createBridge } = require('./bridge');
 const { createCallTiming } = require('./timing');
@@ -103,6 +128,9 @@ const DEFAULTS = {
   connectLineMs: 4000, // after a desk accepts, time allowed for "You're connected" before the line opens
   bridgeMaxBufferedBytes: 32 * 1024,
   holds: undefined, // turn.js defaults
+  resumeMs: 2 * 60 * 1000, // a signed-in caller's dropped call is kept this long for them to call back
+  longTurnMs: undefined, // one turn this long gets a backchannel; default speed.longTurnMs (CARFIX_LONG_TURN_MS, 40 s)
+  maxTurnChars: 1500, // a merged turn longer than this is trimmed to its first and last parts
 };
 
 const CLOSE = {
@@ -158,8 +186,10 @@ function attach(httpServer, deps = {}) {
   if (!g.opts.holds) g.opts.holds = { short: g.speed.holdShortMs, long: g.speed.holdLongMs };
   // Server listening per call, as /api/call/stt allows (call.MAX_LISTEN_SEC); then the client's own.
   g.opts.maxListenSec = Number.isFinite(g.opts.maxListenSec) ? g.opts.maxListenSec : require('../call').MAX_LISTEN_SEC;
+  g.opts.longTurnMs = Number.isFinite(g.opts.longTurnMs) ? g.opts.longTurnMs : g.speed.longTurnMs;
   Object.assign(g, {
     live: new Map(), // callId -> caller session
+    parked: new Map(), // customer id -> a dropped call kept for them (see park)
     ended: new Map(), // callId -> when its token expires (ms): a used token cannot start a second call
     desks: new Map(), // desk user -> desk connection
     heartbeat: null,
@@ -197,13 +227,15 @@ function attach(httpServer, deps = {}) {
     g.clock.clearTimeout(g.heartbeat);
     httpServer.off('upgrade', onUpgrade);
     unsubscribe();
-    for (const s of [...g.live.values()]) endCall(g, s, 'server_shutdown', { code: CLOSE.goingAway });
+    // Our side is going down: each call is told, and saved as it is (call-conductor.js).
+    for (const s of [...g.live.values()]) endCall(g, s, 'server_restart', { code: CLOSE.goingAway });
+    for (const p of [...g.parked.values()]) expireParked(g, p, 'server_restart');
     for (const ws of g.wss.clients) ws.close(CLOSE.goingAway, 'server_shutdown');
     if (g.ownQueue) g.queue.close();
     g.wss.close();
   }
 
-  return { close, queue: g.queue, sessions: g.live, desks: g.desks, path: g.opts.path, options: { ...g.opts } };
+  return { close, queue: g.queue, sessions: g.live, parked: g.parked, desks: g.desks, path: g.opts.path, options: { ...g.opts } };
 }
 
 function refuse(socket, status) {
@@ -409,6 +441,11 @@ function startCaller(g, conn, claims, visitor = 'unknown') {
     desk: null,
     bridge: null,
     helloTimer: null,
+    link: null, // { s, parked }: where the conductor's actions go (moves with a resumed call)
+    turnOpenedAt: null, // when the turn being heard began (a long description)
+    longTimer: null,
+    longDue: false,
+    longSaid: false,
   };
   g.live.set(s.callId, s);
   s.helloTimer = g.clock.setTimeout(() => {
@@ -416,8 +453,10 @@ function startCaller(g, conn, claims, visitor = 'unknown') {
   }, g.opts.helloTimeoutMs);
   conn.ws.on('message', (data, isBinary) => receive(g, s, data, isBinary, CALLER_HANDLERS));
   conn.ws.on('close', (code) => {
+    if (s.phase === 'ended') return;
     const reason = s.hangingUp || code === CLOSE.normal || code === CLOSE.goingAway ? 'hangup' : 'connection_lost';
-    endCall(g, s, reason, { closed: true });
+    if (reason === 'connection_lost' && canPark(g, s)) return park(g, s, 'connection_lost');
+    return endCall(g, s, reason, { closed: true });
   });
 }
 
@@ -466,7 +505,159 @@ function onCallerHello(g, s, msg) {
   });
   sendLane(s, startReason(g, s));
   if (s.hello.in !== INPUT_FORMAT) s.conn.send({ type: 'error', code: 'unsupported_input', retry: false });
+  const key = customerKey(s.claims);
+  const tookOver = key ? replaceOlder(g, s, key) : false;
+  const kept = key ? g.parked.get(key) : null;
+  if (kept && s.claims.direction !== 'outbound') return resumeCall(g, s, kept, tookOver ? 'other_device' : 'connection_lost');
   return startConductor(g, s);
+}
+
+/* ---------- one live call per customer, and a dropped line ---------- */
+
+/** The signed-in customer a call belongs to; null for an anonymous caller (never kept, never replaced). */
+function customerKey(claims) {
+  const sub = claims && claims.role === 'customer' && typeof claims.sub === 'string' ? claims.sub : '';
+  return sub && !sub.startsWith('anon-') ? sub : null;
+}
+
+/**
+ * A newer call from the same customer: the older socket hears ended { reason:
+ * 'replaced' } and closes (4409). Its call is kept for the newer socket when it can
+ * be (returns true), else ended.
+ */
+function replaceOlder(g, s, key) {
+  let kept = false;
+  for (const older of [...g.live.values()]) {
+    if (older === s || customerKey(older.claims) !== key) continue;
+    g.log.info(`[voice] ${tag(older)} replaced by a newer call from the same customer`);
+    if (s.claims.direction !== 'outbound' && canPark(g, older)) {
+      older.conn.send({ type: 'state', value: 'ended' });
+      older.conn.send({ type: 'ended', reason: 'replaced', caseRef: null });
+      park(g, older, 'replaced');
+      older.conn.close(CLOSE.inUse, 'replaced');
+      kept = true;
+    } else {
+      endCall(g, older, 'replaced', { code: CLOSE.inUse, closeReason: 'replaced' });
+    }
+  }
+  return kept;
+}
+
+/** A call can be kept for its caller when it is with the agent and the conductor can pause and resume. */
+function canPark(g, s) {
+  const c = s.conductor;
+  return Boolean(
+    !g.closed &&
+      g.opts.resumeMs > 0 &&
+      s.phase === 'agent' &&
+      s.started &&
+      !s.closing &&
+      s.link &&
+      c &&
+      typeof c.pause === 'function' &&
+      typeof c.resume === 'function' &&
+      customerKey(s.claims) &&
+      s.claims.direction !== 'outbound',
+  );
+}
+
+/** The socket is gone but the call is kept for resumeMs; the conductor is paused. */
+function park(g, s, why) {
+  const key = customerKey(s.claims);
+  const before = g.parked.get(key);
+  if (before) expireParked(g, before, 'replaced');
+  s.phase = 'ended';
+  s.closing = true;
+  g.clock.clearTimeout(s.helloTimer);
+  stopSilence(g, s);
+  closeTurn(g, s);
+  g.live.delete(s.callId);
+  rememberEnded(g, s.claims);
+  if (s.merger) s.merger.cancel();
+  closeEars(g, s);
+  if (s.timing) s.timing.finish();
+  const p = { key, s, conductor: s.conductor, link: s.link, parkedAt: g.clock.now(), timer: null };
+  s.link.parked = p;
+  p.timer = g.clock.setTimeout(() => expireParked(g, p, 'abandoned'), g.opts.resumeMs);
+  g.parked.set(key, p);
+  g.log.info(`[voice] ${tag(s)} line dropped (${why}): the call is kept ${Math.round(g.opts.resumeMs / 1000)} s`);
+  callEvent(g, s, 'call.parked', { reason: why, resumeMs: g.opts.resumeMs });
+  run(g, s, 'pause', [{ reason: why }]);
+}
+
+/** A kept call's time is up (or it ended by itself, or the server is going down). */
+function expireParked(g, p, reason) {
+  if (g.parked.get(p.key) !== p) return;
+  g.parked.delete(p.key);
+  g.clock.clearTimeout(p.timer);
+  p.link.parked = null;
+  p.link.s = p.s; // its actions go nowhere now (the old session is over)
+  if (!reason) return;
+  callEvent(g, p.s, 'call.drop_ended', { reason });
+  run(g, p.s, 'end', [reason], g.opts.conductorTimeoutMs);
+}
+
+/** What the conductor does while nobody is on the line: only an ending or a handoff matters. */
+function onParkedAction(g, p, a) {
+  if (!a || typeof a !== 'object') return;
+  if (a.type === 'event') return callEvent(g, p.s, a.name, a.data);
+  if (a.type === 'ended') return expireParked(g, p, null); // it ended by itself (a booking made just before the drop)
+  // A handoff with nobody on the line: the call ends; the desk sees it in the calls list.
+  if (a.type === 'handoff') return expireParked(g, p, 'connection_lost');
+  return null;
+}
+
+/** The same customer is back: this socket takes over the kept call. */
+function resumeCall(g, s, p, from) {
+  g.parked.delete(p.key);
+  g.clock.clearTimeout(p.timer);
+  s.conductor = p.conductor;
+  s.link = p.link;
+  p.link.s = s;
+  p.link.parked = null;
+  g.log.info(`[voice] ${tag(s)} resumes ${tag(p.s)} (${from}) after ${Math.round((g.clock.now() - p.parkedAt) / 1000)} s`);
+  return run(g, s, 'resume', [{ from }], g.opts.conductorTimeoutMs).then(() => {
+    s.started = true;
+    updateSilence(g, s);
+  });
+}
+
+/* ---------- a long description ---------- */
+
+function openTurn(g, s) {
+  if (s.turnOpenedAt !== null) return;
+  s.turnOpenedAt = g.clock.now();
+  s.longDue = false;
+  s.longSaid = false;
+  if (s.longTimer) g.clock.clearTimeout(s.longTimer);
+  s.longTimer = g.opts.longTurnMs > 0 ? g.clock.setTimeout(() => longTurnDue(g, s), g.opts.longTurnMs) : null;
+}
+
+function closeTurn(g, s) {
+  if (s.longTimer) g.clock.clearTimeout(s.longTimer);
+  s.longTimer = null;
+  s.turnOpenedAt = null;
+  s.longDue = false;
+}
+
+function longTurnDue(g, s) {
+  s.longTimer = null;
+  if (s.phase !== 'agent' || !(s.userSpeaking || s.merger.peek())) {
+    s.turnOpenedAt = null; // nothing came of it (a noise)
+    return;
+  }
+  s.longDue = true;
+  if (!s.userSpeaking) sayStillListening(g, s); // a pause right now; else at the next one
+}
+
+/** "Okay, I'm listening.", once per turn, at a pause: the caller's turn goes on. */
+function sayStillListening(g, s) {
+  if (!s.longDue || s.longSaid) return;
+  s.longDue = false;
+  s.longSaid = true;
+  if (s.phase !== 'agent' || s.closing) return;
+  callEvent(g, s, 'call.long_turn', { ms: g.clock.now() - s.turnOpenedAt, turnSeq: s.turnSeq });
+  run(g, s, 'onLongTurn', [{ ms: g.clock.now() - s.turnOpenedAt, turnSeq: s.turnSeq }]);
 }
 
 /** The mime types a client says it can play, tidied; MP3 if it says nothing. */
@@ -500,6 +691,9 @@ function sendLane(s, reason, value = laneValue(s.lane)) {
 }
 
 function startConductor(g, s) {
+  // Actions go through the link, so a call taken over by a newer socket speaks there.
+  const link = { s, parked: null };
+  s.link = link;
   try {
     s.conductor = g.createConductor({
       callId: s.callId,
@@ -513,7 +707,7 @@ function startConductor(g, s) {
         visitor: s.visitor,
       },
       clock: g.clock,
-      emit: (action) => onAction(g, s, action),
+      emit: (action) => (link.parked ? onParkedAction(g, link.parked, action) : onAction(g, link.s, action)),
       desksOnline: () => g.queue.desksOnline(), // so nobody is told "connecting you" when nobody is there
     });
   } catch (err) {
@@ -613,6 +807,7 @@ function countListening(g, s, pcmBytes) {
   g.log.info(`[voice] ${tag(s)} listened ${Math.round(s.listenedSec)} s: the server stops listening for this call`);
   closeEars(g, s);
   s.lane.listen = 'client';
+  s.merger.flush(); // what was heard so far is the turn: no more pieces will come
   sendLane(s, 'call_limit');
 }
 
@@ -623,6 +818,8 @@ function onEarsPartial(g, s, x) {
   const msg = { type: 'partial', text: held ? `${held.text} ${text}` : text, lang, turnSeq: s.turnSeq };
   s.conn.send(msg);
   toDesk(s, msg);
+  openTurn(g, s);
+  s.merger.activity(); // words are still coming: a long description keeps merging
   callerActive(g, s);
   if (!personHasFloor(s)) run(g, s, 'onPartial', [{ text: msg.text, lang, turnSeq: msg.turnSeq }]);
 }
@@ -635,11 +832,19 @@ function onEarsFinal(g, s, x) {
   const msg = { type: 'final', text: held ? held.text : text, lang, turnSeq: s.turnSeq, source: 'stt' };
   s.conn.send(msg);
   toDesk(s, msg);
+  if (held) openTurn(g, s);
   callerActive(g, s);
 }
 
 function onSpeechStart(g, s) {
   s.userSpeaking = true;
+  // Nothing held and the last voice long gone: this speech starts a new turn. A breath
+  // in the middle of a description (no final yet) keeps the turn's clock running.
+  const quietFor = s.lastVoiceAt === null ? Infinity : g.clock.now() - s.lastVoiceAt;
+  if (!s.merger.peek() && quietFor > (g.opts.holds.long ?? 1400)) {
+    closeTurn(g, s);
+    openTurn(g, s);
+  }
   s.merger.speechStart();
   callerActive(g, s);
 }
@@ -648,6 +853,7 @@ function onSpeechEnd(g, s) {
   s.userSpeaking = false;
   s.lastVoiceAt = g.clock.now();
   s.merger.speechEnd();
+  sayStillListening(g, s); // only when a long turn is due one
   callerActive(g, s);
 }
 
@@ -677,8 +883,12 @@ const personHasFloor = (s) => s.phase === 'connecting' || s.phase === 'with_pers
 
 function onMergedTurn(g, s, turn) {
   const turnSeq = s.turnSeq++;
+  closeTurn(g, s);
   if (personHasFloor(s) || s.phase === 'ended' || s.closing) return; // the person is listening, or the call is over
-  handOn(g, s, { text: turn.text, lang: turn.lang || s.lang, turnSeq, source: 'stt' }, s.lastVoiceAt);
+  // No cap on how long a caller talks; only the text handed on is trimmed, past maxTurnChars.
+  const text = trimTurnText(turn.text, g.opts.maxTurnChars);
+  if (text.length < turn.text.length) callEvent(g, s, 'call.turn.trimmed', { chars: turn.text.length, kept: text.length, turnSeq });
+  handOn(g, s, { text, lang: turn.lang || s.lang, turnSeq, source: 'stt' }, s.lastVoiceAt);
 }
 
 function onText(g, s, msg) {
@@ -689,6 +899,7 @@ function onText(g, s, msg) {
   const final = { type: 'final', text, lang: s.lang, turnSeq, source: 'typed' };
   s.conn.send(final);
   toDesk(s, final);
+  closeTurn(g, s);
   callerActive(g, s);
   if (!personHasFloor(s)) handOn(g, s, { text, lang: s.lang, turnSeq, source: 'typed' }, null);
   return null;
@@ -1139,6 +1350,11 @@ function toDesk(s, msg) {
 
 function callEvent(g, s, name, data) {
   if (typeof name !== 'string' || !name) return;
+  if (name === 'call.resumed' && s.phase !== 'ended') {
+    // The call picked up where it dropped (edge case 22): the page can say so.
+    const from = data && typeof data.from === 'string' ? data.from.slice(0, 32) : 'connection_lost';
+    s.conn.send({ type: 'resumed', from });
+  }
   toDesk(s, { type: 'event', name: name.slice(0, 64), data: data === undefined ? null : data });
   if (!g.onCallEvent) return;
   try {
@@ -1193,6 +1409,7 @@ function endCall(g, s, reason, { code = CLOSE.normal, closeReason, closed = fals
   s.closing = true;
   g.clock.clearTimeout(s.helloTimer);
   stopSilence(g, s);
+  closeTurn(g, s);
   g.live.delete(s.callId);
   rememberEnded(g, s.claims);
   if (s.desk) {
@@ -1413,6 +1630,7 @@ const SPEED_DEFAULTS = {
   ttsWarmup: false,
   warmupLangs: ['en'],
   warmupMaxChars: 1500, // per language, so a start spends a bounded amount of credit
+  longTurnMs: 40_000, // one turn this long gets "Okay, I'm listening." once (edge case 21)
 };
 
 /**
@@ -1424,6 +1642,7 @@ const SPEED_DEFAULTS = {
  *   CARFIX_TURN_FAST_ANSWERS   a lone yes/no or number is handed on at once      true|false  (false)
  *   CARFIX_TTS_WARMUP          make the most-said fixed sentences once at start  true|false  (false)
  *   CARFIX_TTS_WARMUP_LANGS    for these languages                               en,hi,kn,ta,te (en)
+ *   CARFIX_LONG_TURN_MS        a turn this long gets one "Okay, I'm listening."  5000..600000 (40000)
  */
 function speedSettings(env = process.env, log = console) {
   const out = { ...SPEED_DEFAULTS };
@@ -1444,6 +1663,7 @@ function speedSettings(env = process.env, log = console) {
   whole('CARFIX_STT_SILENCE_MS', 'sttSilenceMs', 100, 5000);
   whole('CARFIX_TURN_HOLD_SHORT_MS', 'holdShortMs', 0, 5000);
   whole('CARFIX_TURN_HOLD_LONG_MS', 'holdLongMs', 0, 10000);
+  whole('CARFIX_LONG_TURN_MS', 'longTurnMs', 5000, 600000);
   if (out.holdLongMs < out.holdShortMs) {
     log.warn(`[voice] CARFIX_TURN_HOLD_LONG_MS is below the short hold; using ${out.holdShortMs}.`);
     out.holdLongMs = out.holdShortMs;

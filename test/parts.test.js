@@ -60,7 +60,10 @@ test('Every car in the catalogue is in the parts table with the same id', () => 
 });
 
 test('Job codes are the catalogue\'s, and part types only use those', () => {
-  assert.deepEqual(data.jobCodes, catalogue.jobs.map((j) => j.code));
+  // The catalogue may have check jobs with no parts (the December 2026 extras: AC smell, water leak...).
+  const catalogueCodes = catalogue.jobs.map((j) => j.code);
+  assert.deepEqual(data.jobCodes, catalogueCodes.filter((c) => data.jobCodes.includes(c)));
+  for (const job of catalogue.jobs.filter((j) => !data.jobCodes.includes(j.code))) assert.equal(job.kind, 'inspect', `${job.code} has no parts, so it must be a check job`);
   const codes = new Set(data.jobCodes);
   for (const t of data.partTypes) {
     for (const code of [...t.jobs, ...t.routine]) assert.ok(codes.has(code), `${t.id}: ${code}`);

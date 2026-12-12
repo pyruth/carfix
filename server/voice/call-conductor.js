@@ -35,10 +35,29 @@
  *     once. The reply then continues the same generation (it never cuts the line
  *     off), unless the caller talked over the line. Never before a safety handoff
  *     the rules hear (willAskClaude is false then).
+ *   - interruptions (edge case 20): when the caller talks over a reply, the session
+ *     stops it (nothing more of it is sent) and this tells call.js which prompt was
+ *     cut off, call.noteInterrupted(id, { promptKind }) when call.js has it ('choose'
+ *     is the price offer). The next reply answers the new turn; the old one is never
+ *     resumed.
+ *   - a long description (edge case 21): onLongTurn() says "Okay, I'm listening." once,
+ *     without ending the caller's turn.
+ *   - a dropped line (edge case 22): pause() when the caller's socket dropped (the
+ *     session keeps the call for 2 minutes), resume() when the same customer is back:
+ *     "We got cut off. You were telling me about brake repair for your Creta. Shall
+ *     we continue?" A short "yes" hears the question they were on again; a short "no"
+ *     ends the call; anything else is an ordinary turn. After our own restart the call
+ *     is gone from memory: a new inbound call from the same customer within 10 minutes
+ *     (RESUME_SAVED_MS) of the saved call's last change, still in progress, starts
+ *     from the saved call (bookings.savedCall) with the same line, its problem, car
+ *     and area restored, and the old saved call is marked abandoned.
+ *   - slot holds: released (bookings.releaseHoldsFor, when it exists) whenever the call
+ *     ends, for any reason.
  */
 
 const P = require('./prompts');
 const config = require('../config');
+const pricing = require('../pricing');
 const { say: phrase } = require('../phrases');
 const { splitSentences } = require('../speech');
 
@@ -55,7 +74,22 @@ function createCallConductorFactory({ call = require('../call'), bookings = requ
 // (for a client that never reports what it played).
 const SPEAK_GRACE_MS = 9000;
 
-function createCallConductor({ session = {}, emit, clock, call, bookings, rules, desksOnline = null }) {
+// After our own restart, a saved call still in progress this recently is picked up again.
+const RESUME_SAVED_MS = 10 * 60 * 1000;
+
+/** call.js's promptId -> the kind of prompt it is ('v1.choose' -> 'choose'); null for our own lines. */
+function promptKindOf(promptId) {
+  const m = /^v1\.([a-z_]+)$/i.exec(String(promptId || ''));
+  if (!m || m[1] === 'thinking_ack') return null;
+  return m[1];
+}
+
+/** When a saved desk view last changed (deskView has no updatedAt; its duration runs to the last save). */
+const lastChangeOf = (view) => (view.endedAt ? view.endedAt : Number(view.startedAt || 0) + Number(view.durationSec || 0) * 1000);
+
+const shortReply = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length <= 3;
+
+function createCallConductor({ session = {}, emit, clock, call, bookings, rules, desksOnline = null, resumeSavedMs = RESUME_SAVED_MS }) {
   const send = typeof emit === 'function' ? emit : () => {};
   const timers = clock && typeof clock.setTimeout === 'function' ? clock : { setTimeout, clearTimeout };
   let waitingToSay = []; // queue-driven lines held until the caller has heard the current one
@@ -71,6 +105,10 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
   let agent = null; // the latest desk view of the call
   let chain = Promise.resolve();
   let ack = null; // { genId, stopped }: "Okay, one moment." said, its reply not yet
+  let paused = false; // the caller's line dropped; the session keeps the call a while
+  let resumePending = false; // "Shall we continue?" was asked: the next turn answers it
+  let holdsReleased = false;
+  const now = () => (clock && typeof clock.now === 'function' ? clock.now() : Date.now());
 
   /** call.js work happens one step at a time, in order. */
   const enqueue = (fn) => {
@@ -98,10 +136,14 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
       // After "Okay, one moment.": the same generation, the next clause ids, so the
       // reply plays after the acknowledgement instead of cutting it off.
       clauses = clauses.map((c, i) => ({ ...c, clauseId: i + 1 }));
-      speaking = { genId: held.genId, last: clauses.length };
+      speaking = { genId: held.genId, last: clauses.length, promptId };
     } else {
       genId += 1;
-      speaking = { genId, last: clauses.length - 1 };
+      speaking = { genId, last: clauses.length - 1, promptId };
+    }
+    if (paused) {
+      speaking = null; // nobody is on the line to hear it; resume() says where we were
+      return;
     }
     send({ type: 'state', value: 'speaking' });
     send({ type: 'say', genId: speaking.genId, promptId, lang: sayLang, lane, clauses, cache });
@@ -117,7 +159,7 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     if (!call.willAskClaude(v1, said)) return;
     genId += 1;
     ack = { genId, stopped: false };
-    speaking = { genId, last: null }; // the reply says when this generation is done
+    speaking = { genId, last: null, promptId: 'v1.thinking_ack' }; // the reply says when this generation is done
     send({ type: 'state', value: 'speaking' });
     send({ type: 'say', genId, promptId: 'v1.thinking_ack', lang, lane: 'template', clauses: [{ clauseId: 0, text: phrase(lang, 'thinkingAck') }], cache: true });
   }
@@ -164,10 +206,22 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     return undefined;
   }
 
+  /** Slot holds this call made go back to everyone (the bookings side may not have them yet). */
+  function releaseHolds() {
+    if (holdsReleased || !v1 || typeof bookings.releaseHoldsFor !== 'function') return;
+    holdsReleased = true;
+    try {
+      bookings.releaseHoldsFor(v1);
+    } catch {
+      /* the call is ending anyway */
+    }
+  }
+
   function finish(reason, caseRef = caseRefOf(agent)) {
     if (mode === 'ended') return;
     mode = 'ended';
     dropWaiting();
+    releaseHolds();
     event('call.ended', { callId: v1, reason, caseRef });
     send({ type: 'ended', reason, caseRef });
   }
@@ -280,6 +334,14 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
       }
       v1 = reply.callId;
       event('call.started', { callId: v1, kind: reply.agent.kind, direction: session.direction || 'inbound' });
+      // Our side dropped this customer's call a few minutes ago (a restart): pick it up.
+      const saved = session.direction === 'outbound' || !customer ? null : droppedCallOf(customer.id);
+      if (saved && restoreInto(saved)) {
+        if (reply.speech === 'browser' && reply.voiceNotice) {
+          send({ type: 'lane', value: 'browser-voice', reason: reply.voiceNotice, listen: 'client', speak: 'client' });
+        }
+        return sayResume('server_restart', saved.view.callId);
+      }
       // call.js's daily limits said this call may not use the paid voice: the browser's own, both ways.
       if (reply.speech === 'browser' && reply.voiceNotice) {
         send({ type: 'lane', value: 'browser-voice', reason: reply.voiceNotice, listen: 'client', speak: 'client' });
@@ -294,6 +356,10 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
       const said = String(text || '').trim();
       event('call.turn.final', { callId: v1, chars: said.length, source: source || 'stt' });
       if (mode === 'holding') return holdTurn(said);
+      if (resumePending) {
+        resumePending = false;
+        if (answerResume(said)) return null;
+      }
       send({ type: 'state', value: 'processing' });
       sayThinkingAck(said);
       // Only speech recognition detects a language; typed text keeps the call's own.
@@ -353,6 +419,7 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     // The caller talked over "Okay, one moment.": the reply comes as a new generation.
     if (ack && played === ack.genId && state === 'interrupted') ack.stopped = true;
     if (!speaking || played !== speaking.genId) return;
+    if (state === 'interrupted') noteInterrupted(speaking.promptId);
     if (state === 'interrupted' || (state === 'ended' && clauseId === speaking.last)) {
       speaking = null;
       if (mode === 'talk') send({ type: 'state', value: 'listening' });
@@ -360,14 +427,186 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     }
   }
 
-  async function end() {
+  async function end(reason) {
     const wasLive = mode !== 'ended';
     mode = 'ended';
     dropWaiting();
-    if (wasLive && v1) track(call.hangUp(v1));
+    if (wasLive && v1 && (reason === 'server_restart' || reason === 'server_shutdown')) {
+      // Our side is going down: save the call as it is (still in progress), so the same
+      // customer calling again within RESUME_SAVED_MS picks it up. Nothing is ended.
+      const status = typeof call.callStatus === 'function' ? call.callStatus(v1) : null;
+      const view = (status && status.agent) || agent;
+      if (view && view.status === 'in_progress') track({ ...view, droppedBy: 'server' });
+    } else if (wasLive && v1) {
+      track(call.hangUp(v1));
+    }
+    releaseHolds();
   }
 
-  return { start, onPartial() {}, onFinal, onPlayback, onSilence, onQueue, end, inspect: () => ({ callId: v1, mode, agent }) };
+  /* ---------- interruptions ---------- */
+
+  /** Tell call.js which of its prompts the caller cut off (the price offer is 'choose'). */
+  function noteInterrupted(promptId) {
+    const promptKind = promptKindOf(promptId);
+    if (!promptKind || !v1) return;
+    event('call.interrupted', { callId: v1, promptKind });
+    if (typeof call.noteInterrupted !== 'function') return;
+    try {
+      call.noteInterrupted(v1, { promptKind });
+    } catch {
+      /* a note, never a reason to fail the call */
+    }
+  }
+
+  /** A long description: one short backchannel; the caller's turn goes on. */
+  function onLongTurn() {
+    if (mode !== 'talk' || !v1 || paused) return;
+    sayPrompts([['listening_long']]);
+  }
+
+  /* ---------- a dropped line ---------- */
+
+  /** The caller's line dropped; the session keeps this call for a while. */
+  function pause() {
+    paused = true;
+    ack = null;
+    speaking = null;
+    dropWaiting();
+    event('call.paused', { callId: v1 });
+  }
+
+  /** The same customer is back on a new socket. from: connection_lost | other_device. */
+  function resume({ from = 'connection_lost' } = {}) {
+    return enqueue(() => {
+      paused = false;
+      if (mode === 'ended' || !v1) return null;
+      const status = typeof call.callStatus === 'function' ? call.callStatus(v1) : null;
+      if (status && status.agent) agent = status.agent;
+      return sayResume(from, null);
+    });
+  }
+
+  /** "We got cut off. You were telling me about … Shall we continue?" */
+  function sayResume(from, restoredFrom) {
+    const view = agent || {};
+    const codes = view.job ? view.job.codes || [view.job.code] : [];
+    const job = codes.length ? P.joinList(lang, codes.map((c) => P.jobName(c, lang))) : null;
+    const car = view.car && view.car.given !== false && view.car.name ? view.car.name : null;
+    resumePending = true;
+    if (mode !== 'ended') mode = 'talk';
+    event('call.resumed', { callId: v1, from, restoredFrom });
+    if (job && car) return sayPrompts([['resume_job_car', { job, car }]]);
+    if (job) return sayPrompts([['resume_job', { job }]]);
+    return sayPrompts([['resume_plain']]);
+  }
+
+  /** The answer to "Shall we continue?": yes asks the question again, no ends the call. */
+  function answerResume(said) {
+    if (!shortReply(said)) return false;
+    const r = rules.ruleUnderstand(said, 'choose');
+    if (r.emergency || r.wantsHuman || r.complaint || !r.yesNo) return false;
+    if (r.yesNo === 'no') {
+      track(call.hangUp(v1));
+      sayPrompts([['goodbye']]);
+      finish('abandoned');
+      return true;
+    }
+    const c = typeof call.getCall === 'function' ? call.getCall(v1) : null;
+    // Everything was known when it dropped: the price and time come next, from call.js.
+    if (!c || c.status !== 'in_progress' || (c.step === 'area' && c.area)) return false;
+    sayText(`v1.${c.step}`, c.lastQuestion || P.text('ask_problem', lang));
+    return true;
+  }
+
+  /** The customer's latest saved call, if our side dropped it recently and it was still going. */
+  function droppedCallOf(customerId) {
+    if (typeof bookings.callsForCustomer !== 'function' || typeof bookings.savedCall !== 'function') return null;
+    try {
+      const latest = bookings.callsForCustomer(customerId).find((c) => c.callId !== v1);
+      if (!latest || latest.status !== 'in_progress' || (latest.kind || 'booking') !== 'booking') return null;
+      const saved = bookings.savedCall(latest.callId);
+      if (!saved || !saved.view || saved.view.status !== 'in_progress') return null;
+      // Still in memory and not saved by our going down: a call on the older web routes, not ours to take.
+      if (saved.view.droppedBy !== 'server' && typeof call.getCall === 'function' && call.getCall(latest.callId)) return null;
+      if (now() - lastChangeOf(saved.view) > resumeSavedMs) return null;
+      if (!saved.view.job && !saved.view.problem) return null; // nothing to pick up
+      return saved;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Put the saved call's problem, car and area into the new call.js call and set the
+   * step to the first thing still missing. call.restoreCall(id, view) is used when
+   * call.js has it; otherwise the fields are set on call.getCall(id) directly.
+   */
+  function restoreInto(saved) {
+    const view = saved.view;
+    try {
+      if (typeof call.restoreCall === 'function') {
+        if (!call.restoreCall(v1, view)) return false;
+      } else {
+        const c = typeof call.getCall === 'function' ? call.getCall(v1) : null;
+        if (!c) return false;
+        if (view.languageId) c.lang = view.languageId;
+        c.problemText = String(view.problem || '').slice(0, 400);
+        c.problemSummary = view.summary || null;
+        const listed = view.job ? (view.job.codes && view.job.codes.length ? view.job.codes : [view.job.code]) : [];
+        const codes = listed.filter((code) => pricing.getJob(code));
+        if (codes.length) {
+          c.job = codes[0];
+          c.jobs = [...codes];
+          c.jobCodes = [...codes];
+        }
+        if (view.car && view.car.name) {
+          c.car =
+            view.car.given === false
+              ? { name: 'Not given', segment: view.car.segment, known: false, missing: true }
+              : { name: view.car.name, segment: view.car.segment, known: Boolean(view.car.known) };
+        }
+        if (view.area && view.area.name && view.area.given !== false) {
+          c.area = { name: view.area.name, zone: view.area.zone || null, city: null, known: Boolean(view.area.known) };
+        }
+        if (Array.isArray(view.transcript)) c.transcript = view.transcript.map((t) => ({ who: t.who, text: t.text, at: now() }));
+        c.misses = 0;
+        if (!c.job) {
+          c.step = 'problem';
+          c.lastQuestion = P.text('ask_problem', c.lang);
+        } else if (!c.car) {
+          c.step = 'car';
+          c.lastQuestion = P.text('ask_car', c.lang);
+        } else {
+          // With the area known, the next turn at 'area' goes straight to the price and time.
+          c.step = 'area';
+          c.lastQuestion = c.area ? '' : P.text('resume_ask_area', c.lang);
+        }
+      }
+      const status = typeof call.callStatus === 'function' ? call.callStatus(v1) : null;
+      track((status && status.agent) || agent);
+      lang = (agent && agent.languageId) || lang;
+      // The old saved call is closed: it carries on as this one.
+      if (typeof call.getCall === 'function' && call.getCall(view.callId)) call.hangUp(view.callId);
+      bookings.saveCall({ ...view, status: 'abandoned', resumedAs: v1 }, saved.customerId || null);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return {
+    start,
+    onPartial() {},
+    onFinal,
+    onPlayback,
+    onSilence,
+    onQueue,
+    onLongTurn,
+    pause,
+    resume,
+    end,
+    inspect: () => ({ callId: v1, mode, agent, paused, resumePending }),
+  };
 }
 
 module.exports = { createCallConductorFactory, createCallConductor, caseRefOf };
