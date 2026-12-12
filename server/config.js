@@ -43,6 +43,14 @@ const config = {
   // Off by default. On: a turn the rules understand fully and surely (one clear
   // repair job, a known car or area, a clear yes/no/time) does not wait for Claude.
   fastRules: /^(1|true|yes)$/i.test(str('CARFIX_FAST_RULES')),
+  // On unless set to 0/false/no/off. On the voice socket, a turn that will wait for
+  // Claude first says a short fixed line ("Okay, one moment.") so the caller hears something at once.
+  thinkingAck: !/^(0|false|no|off)$/i.test(str('CARFIX_THINKING_ACK', 'true')),
+
+  // The cities CarFix books visits in (catalogue ids, comma-separated). Every other
+  // city in the catalogue is still recognised by name, and the caller is told we are
+  // not there yet (and saved to the "not serviceable" list).
+  serviceCities: str('CARFIX_SERVICE_CITIES', 'bengaluru').toLowerCase().split(',').map((c) => c.trim()).filter(Boolean),
 
   // Sarvam: listens (speech to text) and speaks (text to speech).
   sarvamKey: str('SARVAM_API_KEY'),

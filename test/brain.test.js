@@ -3,7 +3,7 @@
 // Claude, with a stand-in client: no network, no cost.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { call } = require('./helpers');
+const { call, booked: isBooked } = require('./helpers');
 const config = require('../server/config');
 const brain = require('../server/brain');
 
@@ -117,7 +117,7 @@ test('Claude\'s yes after a change of time books the new time', async () => {
   const requests = fakeClaude([{ ...blank, yes_no: 'yes' }]);
   const booked = await call.handleTurn(start.callId, 'that works for me'); // the rules are unsure, so Claude answers
   assert.equal(requests.length, 1, 'Claude was asked');
-  assert.equal(booked.agent.status, 'booked');
+  assert.ok(isBooked(booked), 'booked, then anything else?');
   assert.equal(booked.agent.booking.slot, 'tomorrow, 5 to 7 pm');
 });
 
@@ -132,7 +132,7 @@ test('Claude is skipped when the rules are already sure (faster turns)', async (
   await call.handleTurn(start.callId, 'Koramangala');
   const booked = await call.handleTurn(start.callId, 'yes');
   assert.equal(requests.length, 1, 'a clear yes does not');
-  assert.equal(booked.agent.status, 'booked');
+  assert.ok(isBooked(booked), 'booked, then anything else?');
 });
 
 test('Text is trimmed at a word, never in the middle of one', () => {
@@ -151,7 +151,7 @@ test('The reply is checked: unknown codes dropped, prices never spoken', () => {
 });
 
 test('Claude copying back what we know does not change the quote or skip a "say that again"', async () => {
-  // Found by `npm run sweep`: Claude echoed "Anna Nagar, Chennai" with a time request, and
+  // Found by `npm run sweep`: Claude echoed the area ("Anna Nagar, Chennai" then) with a time request, and
   // the AC job with a repeat request, which re-quoted for "today" and skipped the question.
   fakeClaude([
     { ...blank, language: 'ta', job_codes: ['AC-SVC'], confidence: 'medium', follow_up_question: 'காற்று வருதா, ஆனா குளிர்ச்சி இல்லையா?', problem_summary: 'AC not working.' },
@@ -165,12 +165,12 @@ test('Claude copying back what we know does not change the quote or skip a "say 
 
   fakeClaude([
     { ...blank, language: 'ta', job_codes: ['AC-SVC'], confidence: 'high', problem_summary: 'AC not working.', intent: 'answer' },
-    { ...blank, language: 'ta', job_codes: ['AC-SVC'], confidence: 'high', car: 'Maruti Swift', area: 'Anna Nagar, Chennai', intent: 'other_time', time_day: 1, time_part: 'evening' },
+    { ...blank, language: 'ta', job_codes: ['AC-SVC'], confidence: 'high', car: 'Maruti Swift', area: 'Koramangala, Bangalore', intent: 'other_time', time_day: 1, time_part: 'evening' },
   ]);
   const c = call.startCall({ lang: 'ta' });
   await call.handleTurn(c.callId, 'என் கார் ஏசி வேலை செய்யல');
   await call.handleTurn(c.callId, 'ஸ்விஃப்ட்');
-  const quoted = await call.handleTurn(c.callId, 'அண்ணா நகர் சென்னை');
+  const quoted = await call.handleTurn(c.callId, 'கோரமங்கலா');
   assert.equal(quoted.agent.step, 'choose');
   const later = await call.handleTurn(c.callId, 'நாளைக்கு சாயங்காலம் வர முடியுமா?');
   assert.match(later.say, /நாளை/, 'offers tomorrow');

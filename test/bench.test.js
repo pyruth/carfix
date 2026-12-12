@@ -175,7 +175,7 @@ test('the script in bench/lines.json follows the booking flow in every language'
   assert.deepEqual(Object.keys(doc.languages).sort(), ['en', 'ta']);
   for (const [lang, block] of Object.entries(doc.languages)) {
     for (const c of block.calls) {
-      assert.deepEqual(c.lines.map((l) => l.step), ['problem', 'car', 'area', 'choose'], `${lang}/${c.name}`);
+      assert.deepEqual(c.lines.map((l) => l.step), ['problem', 'car', 'area', 'choose', 'anythingElse'], `${lang}/${c.name}`);
       assert.ok(c.lines.some((l) => l.kind === 'rules'));
     }
     assert.ok(block.calls.some((c) => c.lines.some((l) => l.kind === 'model')), `${lang} has a turn that needs Claude`);
@@ -270,7 +270,7 @@ test('a whole run against an in-process server completes and writes a result fil
     Object.assign(opts, { clips: path.join(dir, 'clips'), out: path.join(dir, 'results'), makeClip, playScale: 0.02, replyTimeoutMs: 8000, log: (l) => logs.push(l) });
     const { result, file } = await bench.run(opts);
 
-    assert.equal(made, 20, 'every missing clip is made once');
+    assert.equal(made, 22, 'every missing clip is made once');
     assert.ok(fs.existsSync(path.join(dir, 'clips', 'ta', 'creta.wav')));
     assert.ok(fs.existsSync(file));
     assert.match(path.basename(file), /^offline-\d{4}-\d\d-\d\dT[\d-]+Z\.json$/);
@@ -284,7 +284,7 @@ test('a whole run against an in-process server completes and writes a result fil
       assert.equal(c.error, null, `${c.lang}/${c.call}: ${c.error}`);
       assert.deepEqual(c.ended, { reason: 'booked', caseRef: c.ended.caseRef }, `${c.lang}/${c.call}`);
     }
-    assert.equal(result.turns.length, 16);
+    assert.equal(result.turns.length, 20);
     for (const t of result.turns) {
       assert.equal(t.error, undefined, `${t.lang}/${t.line}: ${t.error}`);
       for (const s of bench.STAGES) assert.ok(Number.isFinite(t.stages[s]) && t.stages[s] >= 0, `${t.lang}/${t.line} ${s} = ${t.stages[s]}`);
@@ -292,7 +292,7 @@ test('a whole run against an in-process server completes and writes a result fil
       assert.ok(t.stages.playable >= t.stages.total, `${t.lang}/${t.line}: the first whole clause comes after its first chunk`);
       assert.equal(t.match, 1);
     }
-    assert.deepEqual(result.turns.filter((t) => t.lang === 'en' && t.call === 'clear').map((t) => t.reply.promptId), ['v1.car', 'v1.area', 'v1.choose', 'v1.booked']);
+    assert.deepEqual(result.turns.filter((t) => t.lang === 'en' && t.call === 'clear').map((t) => t.reply.promptId), ['v1.car', 'v1.area', 'v1.choose', 'v1.anythingElse', 'v1.booked']);
     assert.deepEqual(result.summary.groups.map((g) => `${g.lang}/${g.kind}`), ['en/model', 'en/rules', 'ta/model', 'ta/rules']);
     assert.match(bench.formatReport(result), /Slowest stage: /);
 

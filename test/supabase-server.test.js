@@ -144,7 +144,9 @@ test('Two devices, one number: same history, live updates on both, and either ca
   // Device A books on a call.
   const s = await (await post('/api/call/start', { lang: 'en' }, A)).json();
   for (const text of ['my brakes are squeaking', 'Creta', 'Koramangala']) await post('/api/call/turn', { callId: s.callId, text });
-  const booked = await (await post('/api/call/turn', { callId: s.callId, text: 'yes' })).json();
+  const yes = await (await post('/api/call/turn', { callId: s.callId, text: 'yes' })).json();
+  assert.equal(yes.agent.step, 'anythingElse', 'booked, then "anything else?"');
+  const booked = await (await post('/api/call/turn', { callId: s.callId, text: 'no' })).json();
   assert.equal(booked.agent.status, 'booked');
   const id = booked.agent.booking.id;
 

@@ -3,12 +3,12 @@
 // Whole calls, played through the built-in rules (no AI key).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { call, bookings, play, customer } = require('./helpers');
+const { call, bookings, play, customer, booked, withCities, ALL_CITIES } = require('./helpers');
 const { PHRASES, MESSAGES, LANGUAGES } = require('../server/phrases');
 
 test('English: a vague symptom becomes an inspection visit, booked in one call', async () => {
   const r = await play('en', ['My car keeps switching off at signals', 'Creta', 'Whitefield', 'yes']);
-  assert.equal(r.agent.status, 'booked');
+  assert.ok(booked(r), 'booked, then anything else?');
   assert.equal(r.agent.job.code, 'ENG-DIAG');
   assert.equal(r.agent.offer.kind, 'inspect');
   assert.equal(r.agent.offer.visitFee, 299);
@@ -30,7 +30,7 @@ test('English: the car in the first sentence skips the car question', async () =
 
 test('Hindi in Devanagari: full call', async () => {
   const r = await play('hi', ['मेरी गाड़ी का एसी ठंडा नहीं कर रहा', 'क्रेटा', 'इंदिरानगर में हूँ', 'हाँ जी']);
-  assert.equal(r.agent.status, 'booked');
+  assert.ok(booked(r), 'booked, then anything else?');
   assert.equal(r.agent.job.code, 'AC-SVC');
   assert.equal(r.agent.area.name, 'Indiranagar');
   assert.equal(r.lang, 'hi');
@@ -38,7 +38,7 @@ test('Hindi in Devanagari: full call', async () => {
 
 test('Hinglish in English letters: full call', async () => {
   const r = await play('hi', ['gaadi baar baar band ho rahi hai', 'baleno', 'HSR layout', 'haan']);
-  assert.equal(r.agent.status, 'booked');
+  assert.ok(booked(r), 'booked, then anything else?');
   assert.equal(r.agent.job.code, 'ENG-DIAG');
 });
 
@@ -48,21 +48,21 @@ test('Kannada: brake noise is a repair with a price range, not an emergency', as
   assert.equal(quoted.agent.offer.kind, 'fixed');
   assert.equal(quoted.agent.offer.visitFee, 0);
   assert.match(quoted.say, new RegExp(`${quoted.agent.offer.low} ರಿಂದ ${quoted.agent.offer.high}`));
-  const booked = await call.handleTurn(quoted.callId, 'ಹೌದು');
-  assert.equal(booked.agent.status, 'booked');
-  assert.match(booked.say, /CF\d{4}/);
+  const yes = await call.handleTurn(quoted.callId, 'ಹೌದು');
+  assert.ok(booked(yes), 'booked, then anything else?');
+  assert.match(yes.say, /CF\d{4}/);
 });
 
 test('Tamil: full call', async () => {
   const r = await play('ta', ['என் கார் ஏசி கூலிங் ஆகல', 'இன்னோவா', 'கோரமங்கலா', 'ஆமா']);
-  assert.equal(r.agent.status, 'booked');
+  assert.ok(booked(r), 'booked, then anything else?');
   assert.equal(r.agent.job.code, 'AC-SVC');
   assert.equal(r.agent.car.name, 'Toyota Innova');
 });
 
 test('Telugu: a car that will not start becomes a starting check', async () => {
   const r = await play('te', ['నా కారు స్టార్ట్ అవ్వడం లేదు', 'స్విఫ్ట్', 'కోరమంగళ', 'అవును']);
-  assert.equal(r.agent.status, 'booked');
+  assert.ok(booked(r), 'booked, then anything else?');
   assert.equal(r.agent.job.code, 'START-DIAG');
   assert.equal(r.lang, 'te');
   assert.match(r.say, /బుకింగ్ నంబర్ CF\d{4}/);
@@ -79,7 +79,7 @@ test('The call follows the language the caller speaks', async () => {
 
 test('"Yes" in English letters books a Tamil call', async () => {
   const r = await play('ta', ['என் கார் பிரேக் போடும்போது சத்தம் வருது', 'இன்னோவா', 'கோரமங்கலா', 'Aama.']);
-  assert.equal(r.agent.status, 'booked');
+  assert.ok(booked(r), 'booked, then anything else?');
   assert.equal(r.lang, 'ta');
 });
 
@@ -132,8 +132,12 @@ test('Saying no twice ends the call without a booking', async () => {
   assert.equal(once.agent.status, 'in_progress');
   assert.match(once.say, /another day or time/);
   const twice = await call.handleTurn(once.callId, 'no');
-  assert.equal(twice.agent.status, 'quoted');
-  assert.equal(twice.agent.booking, null);
+  assert.equal(twice.agent.step, 'anythingElse');
+  assert.equal(twice.say, 'Okay, nothing is booked. Is there anything else I can help you with?');
+  const bye = await call.handleTurn(once.callId, 'no');
+  assert.equal(bye.agent.status, 'quoted');
+  assert.equal(bye.agent.booking, null);
+  assert.equal(bye.say, 'You can call us any time. Thank you for calling CarFix.');
 });
 
 test('"No, tomorrow evening" moves the offer instead of ending', async () => {
@@ -145,27 +149,39 @@ test('"No, tomorrow evening" moves the offer instead of ending', async () => {
 
 test('"No problem, book it" books, and a question is never heard as yes', async () => {
   const yes = await play('en', ['need a car wash', 'Polo', 'BTM', 'no problem, book it']);
-  assert.equal(yes.agent.status, 'booked');
+  assert.ok(booked(yes), 'booked, then anything else?');
   const question = await play('hi', ['सर्विस करानी है', 'ऑल्टो', 'जयनगर', 'मैकेनिक कहां से आएगा']);
   assert.equal(question.agent.status, 'in_progress');
   assert.equal(question.agent.booking, null);
 });
 
 test('Unknown car and area are kept as spoken; non-answers are asked again', async () => {
-  // An area we do not know: the city is asked once, then the garages are from that city.
-  const cityAsked = await play('en', ['need a general service', 'I have a Skoda Rapid', 'I am in Kengeri']);
-  assert.equal(cityAsked.agent.step, 'city');
-  assert.equal(cityAsked.say, 'Which city is that in?');
-  await call.handleTurn(cityAsked.callId, 'Bangalore');
-  const known = await call.handleTurn(cityAsked.callId, 'yes');
-  assert.equal(known.agent.status, 'booked');
-  assert.equal(known.agent.car.name, 'Skoda Rapid');
-  assert.equal(known.agent.area.name, 'Kengeri, Bengaluru');
-  assert.equal(known.agent.area.city, 'Bengaluru');
+  // An area we do not know is taken as Bengaluru, the one city we book in.
+  const kengeri = await play('en', ['need a general service', 'I have a Skoda Rapid', 'I am in Kengeri', 'yes']);
+  assert.ok(booked(kengeri), 'booked, then anything else?');
+  assert.equal(kengeri.agent.car.name, 'Skoda Rapid');
+  assert.equal(kengeri.agent.area.name, 'Kengeri');
+  assert.equal(kengeri.agent.area.city, 'Bengaluru');
 
+  // With several cities served, the city is asked once, then the garages are from that city.
+  await withCities(ALL_CITIES, async () => {
+    const cityAsked = await play('en', ['need a general service', 'I have a Skoda Rapid', 'I am in Kengeri']);
+    assert.equal(cityAsked.agent.step, 'city');
+    assert.equal(cityAsked.say, 'Which city is that in?');
+    await call.handleTurn(cityAsked.callId, 'Bangalore');
+    const known = await call.handleTurn(cityAsked.callId, 'yes');
+    assert.ok(booked(known), 'booked, then anything else?');
+    assert.equal(known.agent.area.name, 'Kengeri, Bengaluru');
+    assert.equal(known.agent.area.city, 'Bengaluru');
+  });
+
+  // A word that is no answer at all is asked again, once, with examples.
+  const odd = await play('en', ['need a general service', 'hmm wait']);
+  assert.equal(odd.agent.step, 'car');
+  assert.match(odd.say, /Which car is it\? For example/);
+  // Not knowing the car: the size is asked once; not knowing again moves on with a typical car.
   const unsure = await play('en', ['need a general service', "I don't know"]);
-  assert.equal(unsure.agent.step, 'car');
-  assert.match(unsure.say, /Which car is it\? For example/);
+  assert.equal(unsure.agent.step, 'carSize');
   const skipped = await call.handleTurn(unsure.callId, 'not sure');
   assert.equal(skipped.agent.step, 'area');
 });
@@ -185,19 +201,19 @@ test('"Repeat" replays the last question', async () => {
 });
 
 test('A returning caller is asked once if the car is in the same place', async () => {
-  const c = customer('chennai');
-  const first = await play('en', ['My AC is not cooling', 'Swift', 'Anna Nagar Chennai', 'yes'], { customer: c.customer });
-  assert.equal(first.agent.status, 'booked');
+  const c = customer('bengaluru');
+  const first = await play('en', ['My AC is not cooling', 'Swift', 'Koramangala', 'yes'], { customer: c.customer });
+  assert.ok(booked(first), 'booked, then anything else?');
   const again = await play('ta', ['என் கார் பிரேக்கில் சத்தம் வருது', 'ஸ்விஃப்ட்'], { customer: bookings.publicCustomer(bookings.getCustomer(c.customer.id)) });
   assert.equal(again.agent.step, 'lastArea');
-  assert.match(again.say, /அண்ணா நகர்/);
+  assert.match(again.say, /கோரமங்கலா/);
   const yes = await call.handleTurn(again.callId, 'ஆமா');
   assert.equal(yes.agent.step, 'choose');
-  assert.equal(yes.agent.area.name, 'Anna Nagar');
+  assert.equal(yes.agent.area.name, 'Koramangala');
   // Naming another place answers it too.
-  const moved = await play('en', ['My AC is not cooling', 'Swift', 'no, it is in T Nagar'], { customer: bookings.publicCustomer(bookings.getCustomer(c.customer.id)) });
+  const moved = await play('en', ['My AC is not cooling', 'Swift', 'no, it is in Indiranagar'], { customer: bookings.publicCustomer(bookings.getCustomer(c.customer.id)) });
   assert.equal(moved.agent.step, 'choose');
-  assert.equal(moved.agent.area.name, 'T Nagar');
+  assert.equal(moved.agent.area.name, 'Indiranagar');
 });
 
 test('The spoken offer is short: the price, one time, one question, no garage names', async () => {
@@ -233,7 +249,7 @@ test('Every language has every phrase and every message', () => {
   }
 });
 
-test("Across India: the mechanic comes from a garage in the caller's city", async () => {
+test("Across India (every city served): the mechanic comes from a garage in the caller's city", () => withCities(ALL_CITIES, async () => {
   const { catalogue } = require('../server/pricing');
   const cityOf = (garageId) => catalogue.garages.find((g) => g.id === garageId).city;
   for (const [lang, lines, area, city] of [
@@ -244,7 +260,7 @@ test("Across India: the mechanic comes from a garage in the caller's city", asyn
     ['en', ['My AC is not cooling', 'Swift', 'Indiranagar', 'yes'], 'Indiranagar', 'bengaluru'],
   ]) {
     const r = await play(lang, lines);
-    assert.equal(r.agent.status, 'booked', lines.join(' / '));
+    assert.ok(booked(r), lines.join(' / '));
     assert.equal(r.agent.area.name, area);
     const b = bookings.getBooking(r.agent.booking.id);
     assert.equal(cityOf(b.garageId), city, `${b.garageId} is not in ${city}`);
@@ -252,17 +268,19 @@ test("Across India: the mechanic comes from a garage in the caller's city", asyn
   // A place in a city we do not serve yet: told kindly, and saved for later.
   const before = bookings.notServiceableList().length;
   const lucknow = await play('en', ['My AC is not cooling', 'Swift', 'Indira Nagar Lucknow']);
-  assert.equal(lucknow.agent.status, 'not_served');
-  assert.match(lucknow.say, /not in your city yet, but we are expanding/);
+  assert.equal(lucknow.agent.step, 'anythingElse');
+  assert.match(lucknow.say, /^Sorry, CarFix is only in Bengaluru, Chennai, /);
   assert.equal(bookings.notServiceableList().length, before + 1);
+  const bye = await call.handleTurn(lucknow.callId, 'no');
+  assert.equal(bye.agent.status, 'not_served');
   // A city we cover, said on its own, is enough.
   const pune = await play('en', ['My AC is not cooling', 'Swift', 'Pune']);
   assert.equal(pune.agent.step, 'choose');
   assert.ok(pune.agent.offer.low > 0);
-});
+}));
 
 test('A short answer heard as another language does not switch the call', async () => {
-  const quoted = await play('ta', ['என் கார் ஏசி வேலை செய்யல', 'ஸ்விஃப்ட்', 'அண்ணா நகர் சென்னை']);
+  const quoted = await play('ta', ['என் கார் ஏசி வேலை செய்யல', 'ஸ்விஃப்ட்', 'கோரமங்கலா']);
   assert.equal(quoted.agent.step, 'choose');
   // Speech recognition guesses Telugu or Kannada for a one-word Tamil "yes".
   for (const [word, guess] of [['ஆமா', 'te'], ['అవును', 'te'], ['ಹೌದು', 'kn'], ['ok', 'en'], ['haan', 'hi']]) {
@@ -271,9 +289,9 @@ test('A short answer heard as another language does not switch the call', async 
     const r = await call.handleTurn(c.callId, word, guess);
     assert.equal(r.lang, 'ta', `${word} heard as ${guess}`);
   }
-  const booked = await call.handleTurn(quoted.callId, 'ஆமா', 'te');
-  assert.equal(booked.agent.status, 'booked');
-  assert.equal(booked.lang, 'ta');
+  const yes = await call.handleTurn(quoted.callId, 'ஆமா', 'te');
+  assert.ok(booked(yes), 'booked, then anything else?');
+  assert.equal(yes.lang, 'ta');
 });
 
 test('A real sentence in another language still switches the call', async () => {

@@ -4,7 +4,7 @@
 // remember a second problem, ask questions, want another time, or wander.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { call, bookings, play } = require('./helpers');
+const { call, bookings, play, booked: isBooked } = require('./helpers');
 const rules = require('../server/rules');
 
 test('Changing the problem after moving on', async () => {
@@ -31,7 +31,7 @@ test('A second problem remembered later is added to the same visit', async () =>
   assert.ok(both.agent.offer.high > one, 'two jobs cost more than one');
   assert.equal(both.agent.step, 'choose');
   const booked = await call.handleTurn(both.callId, 'yes');
-  assert.equal(booked.agent.status, 'booked');
+  assert.ok(isBooked(booked), 'booked, then anything else?');
   assert.match(booked.agent.job.name, / and /);
   assert.equal(bookings.getBooking(booked.agent.booking.id).jobs.length, 2);
 
@@ -53,7 +53,7 @@ test('"Oil change" and "something is wrong" add a problem; they are not a change
   assert.deepEqual(wrong.agent.job.codes, ['AC-SVC', 'BRK-SVC']);
 
   // "भी" (also) adds; "अभी" (now) is a different word.
-  const hi = await play('hi', ['मेरी गाड़ी का एसी ठंडा नहीं कर रहा', 'क्रेटा', 'करोल बाग दिल्ली', 'ब्रेक भी खराब है']);
+  const hi = await play('hi', ['मेरी गाड़ी का एसी ठंडा नहीं कर रहा', 'क्रेटा', 'इंदिरानगर', 'ब्रेक भी खराब है']);
   assert.deepEqual(hi.agent.job.codes, ['AC-SVC', 'BRK-SVC']);
   assert.equal(rules.ruleUnderstand('ब्रेक भी खराब है', 'choose').addProblem, true);
   assert.equal(rules.ruleUnderstand('अभी ब्रेक खराब है', 'choose').addProblem, false);
@@ -73,14 +73,21 @@ test('Changing the car or the place after the price gives a new price', async ()
   assert.match(creta.say, /^Okay, updated\./);
   assert.ok(creta.agent.offer.high > swiftHigh, 'an SUV costs more');
 
-  const moved = await call.handleTurn(q.callId, 'actually I am in Andheri Mumbai');
-  assert.equal(moved.agent.area.name, 'Andheri');
-  assert.match(moved.agent.area.city, /^mumbai$/i);
+  const moved = await call.handleTurn(q.callId, 'actually I am in Indiranagar');
+  assert.equal(moved.agent.area.name, 'Indiranagar');
+  assert.equal(moved.agent.area.city, 'Bengaluru');
   assert.equal(moved.agent.step, 'choose');
 
   const ask = await call.handleTurn(q.callId, 'change my location');
   assert.equal(ask.agent.step, 'area');
-  assert.match(ask.say, /Which area and city/);
+  assert.match(ask.say, /Which area in Bengaluru is the car in\?/);
+
+  // Moving the car to a city we do not book in: told so, never a price there.
+  const q2 = await play('en', ['My AC is not cooling', 'Swift', 'Koramangala']);
+  const mumbai = await call.handleTurn(q2.callId, 'actually I am in Andheri Mumbai');
+  assert.equal(mumbai.agent.step, 'anythingElse');
+  assert.equal(mumbai.agent.offer, null);
+  assert.match(mumbai.say, /^Sorry, CarFix is only in Bengaluru for now\./);
 });
 
 test('Going back one question', async () => {
@@ -97,7 +104,7 @@ test('Questions get a fixed answer, then the call carries on', async () => {
   assert.equal(fee.agent.step, 'choose');
   const time = await call.handleTurn(q.callId, 'how long will it take?');
   assert.match(time.say, /one to two hours/);
-  const hi = await play('hi', ['मेरी गाड़ी का एसी ठंडा नहीं कर रहा', 'क्रेटा', 'करोल बाग दिल्ली', 'पेमेंट कब करना है?']);
+  const hi = await play('hi', ['मेरी गाड़ी का एसी ठंडा नहीं कर रहा', 'क्रेटा', 'इंदिरानगर', 'पेमेंट कब करना है?']);
   assert.match(hi.say, /पेमेंट करते हैं/);
 
   // Asking if it is free is a fair question, never "off topic", however often it is asked.
@@ -140,7 +147,7 @@ test('Asking for a different visit time', async () => {
   assert.equal(bookings.getBooking(booked.agent.booking.id).slot.startHour, 17);
 
   const direct = await play('hi', ['मेरी गाड़ी का एसी ठंडा नहीं कर रहा', 'क्रेटा', 'इंदिरानगर', 'हाँ, परसों सुबह']);
-  assert.equal(direct.agent.status, 'booked');
+  assert.ok(isBooked(direct), 'booked, then anything else?');
   assert.match(direct.agent.booking.slot, /^day after tomorrow, (9 to 11|11 am to 1 pm)/);
 
   const later = await play('en', ['My AC is not cooling', 'Swift', 'Koramangala']);

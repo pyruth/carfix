@@ -10,6 +10,7 @@
  */
 
 const catalogue = require('./data/catalogue.json');
+const config = require('./config');
 const { slotText } = require('./phrases');
 
 const JOBS = new Map(catalogue.jobs.map((j) => [j.code, j]));
@@ -76,6 +77,16 @@ function cityName(city, lang = 'en') {
   return c ? c.name[lang] || c.name.en : '';
 }
 
+/**
+ * The catalogue cities we book visits in (CARFIX_SERVICE_CITIES, read on every
+ * call so tests can change it). Unknown ids are ignored; none left means the first city.
+ */
+function servedCities() {
+  const list = (config.serviceCities || []).filter((id) => CITIES.has(id));
+  return list.length ? [...new Set(list)] : [catalogue.cities[0].id];
+}
+const isServed = (city) => servedCities().includes(city);
+
 /** Price range for one or more jobs done in the same visit (ranges add up). */
 function jobsRange(codes) {
   const list = (Array.isArray(codes) ? codes : [codes]).map(getJob);
@@ -86,6 +97,19 @@ function estimateRange(codes, segment, city) {
   const range = jobsRange(codes);
   const f = segmentFactor(segment) * cityFactor(city);
   return { low: round50(range[0] * f), high: round50(range[1] * f) };
+}
+
+/**
+ * Why a fixed job costs what it does: its parts and labour ranges from the
+ * catalogue, scaled exactly as the quoted range is (car size x city).
+ * Null for a job that needs a check first (it has no parts and labour yet).
+ */
+function partsAndLabour(code, segment, city) {
+  const job = getJob(code);
+  if (!job || job.kind !== 'fixed' || !job.parts || !job.labour) return null;
+  const f = segmentFactor(segment) * cityFactor(city);
+  const scale = ([low, high]) => [round50(low * f), round50(high * f)];
+  return { parts: scale(job.parts), labour: scale(job.labour) };
 }
 
 /* ---------- appointment slots (Bangalore time) ---------- */
@@ -343,7 +367,10 @@ module.exports = {
   spokenCar,
   spokenArea,
   estimateRange,
+  partsAndLabour,
   cityName,
+  servedCities,
+  isServed,
   earliestSlot,
   slotFor,
   buildQuote,

@@ -1,5 +1,5 @@
 {
-  "_note": "Scripted callers for scripts/bench-voice.js. Each call follows call.js's booking flow: problem, car, area, then the price and time (choose), then yes. Each line says which step it answers and what kind of turn it is: 'rules' (the built-in rules understand it alone) or 'model' (it needs Claude). 'followUps' answer Claude's follow-up questions about the problem, in order, when it asks them. The clip for a line is clips/<lang>/<id>.wav. To add a language, add a block here; its clips are made on the first run.",
+  "_note": "Scripted callers for scripts/bench-voice.js. Each call follows call.js's booking flow: problem, car, area, then the price and time (choose), then yes, then \"no\" to \"Is there anything else?\" (anythingElse). Each line says which step it answers and what kind of turn it is: 'rules' (the built-in rules understand it alone) or 'model' (it needs Claude). 'followUps' answer Claude's follow-up questions about the problem, in order, when it asks them. The clip for a line is clips/<lang>/<id>.wav. To add a language, add a block here; its clips are made on the first run.",
   "languages": {
     "en": {
       "calls": [
@@ -9,7 +9,8 @@
             { "id": "brakes-squeak", "step": "problem", "kind": "rules", "text": "My brakes are squeaking." },
             { "id": "creta", "step": "car", "kind": "rules", "text": "Creta." },
             { "id": "koramangala", "step": "area", "kind": "rules", "text": "Koramangala." },
-            { "id": "yes", "step": "choose", "kind": "rules", "text": "Yes." }
+            { "id": "yes", "step": "choose", "kind": "rules", "text": "Yes." },
+            { "id": "no-thanks", "step": "anythingElse", "kind": "rules", "text": "No, thank you." }
           ]
         },
         {
@@ -18,7 +19,8 @@
             { "id": "pulls-to-side", "step": "problem", "kind": "model", "text": "The car pulls to one side when I let go of the steering wheel." },
             { "id": "swift", "step": "car", "kind": "rules", "text": "Maruti Swift." },
             { "id": "indiranagar", "step": "area", "kind": "rules", "text": "Indiranagar." },
-            { "id": "yes-book", "step": "choose", "kind": "rules", "text": "Yes, book it." }
+            { "id": "yes-book", "step": "choose", "kind": "rules", "text": "Yes, book it." },
+            { "id": "no-thanks", "step": "anythingElse", "kind": "rules", "text": "No, thank you." }
           ],
           "followUps": [
             { "id": "pulls-since", "step": "problem", "kind": "model", "text": "It started last week, and it is worse at high speed." },
@@ -35,7 +37,8 @@
             { "id": "brakes-squeak", "step": "problem", "kind": "rules", "text": "பிரேக் போடும்போது கிறீச் சத்தம் வருது." },
             { "id": "creta", "step": "car", "kind": "rules", "text": "கிரெட்டா." },
             { "id": "koramangala", "step": "area", "kind": "rules", "text": "கோரமங்கலா." },
-            { "id": "yes", "step": "choose", "kind": "rules", "text": "ஆமா, புக் பண்ணுங்க." }
+            { "id": "yes", "step": "choose", "kind": "rules", "text": "ஆமா, புக் பண்ணுங்க." },
+            { "id": "no-thanks", "step": "anythingElse", "kind": "rules", "text": "இல்ல, நன்றி." }
           ]
         },
         {
@@ -44,7 +47,8 @@
             { "id": "pulls-to-side", "step": "problem", "kind": "model", "text": "ஸ்டீயரிங் விட்டா கார் ஒரு பக்கமா இழுக்குது." },
             { "id": "swift", "step": "car", "kind": "rules", "text": "ஸ்விஃப்ட்." },
             { "id": "indiranagar", "step": "area", "kind": "rules", "text": "இந்திராநகர்." },
-            { "id": "yes-book", "step": "choose", "kind": "rules", "text": "சரி." }
+            { "id": "yes-book", "step": "choose", "kind": "rules", "text": "சரி." },
+            { "id": "no-thanks", "step": "anythingElse", "kind": "rules", "text": "இல்ல, நன்றி." }
           ],
           "followUps": [
             { "id": "pulls-since", "step": "problem", "kind": "model", "text": "போன வாரத்துல இருந்து இப்படி இருக்கு, ஸ்பீடா போனா அதிகமா இழுக்குது." },

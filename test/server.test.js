@@ -28,6 +28,8 @@ test('Keys never reach the browser', async () => {
   const cfg = JSON.parse(text);
   assert.equal(cfg.languages.length, 5);
   assert.ok(cfg.limits && typeof cfg.limits.callsLeft === 'number');
+  // The sign-up screen lists only the cities we book in (CARFIX_SERVICE_CITIES); it adds "Another city" itself.
+  assert.deepEqual(cfg.cities, [{ id: 'bengaluru', name: 'Bengaluru' }]);
 });
 
 test('Pages carry security headers', async () => {
@@ -93,8 +95,11 @@ test('Sign up, book on a call, then add the spot and change the time in the app'
   const s = await (await post('/api/call/start', { lang: 'en' }, H)).json();
   for (const text of ['my brakes are squeaking', 'Creta', 'Koramangala']) await post('/api/call/turn', { callId: s.callId, text });
   const booked = await (await post('/api/call/turn', { callId: s.callId, text: 'yes' })).json();
-  assert.equal(booked.agent.status, 'booked');
+  assert.equal(booked.agent.step, 'anythingElse', 'booked, then "Is there anything else?"');
   const id = booked.agent.booking.id;
+  const bye = await (await post('/api/call/turn', { callId: s.callId, text: 'no thanks' })).json();
+  assert.equal(bye.agent.status, 'booked');
+  assert.equal(bye.ended, true);
 
   const mine = await (await fetch(`${base}/api/me`, { headers: H })).json();
   assert.equal(mine.bookings.length, 1);

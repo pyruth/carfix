@@ -275,6 +275,15 @@ function mentions(norm, car, allowWeak) {
  * inside a longer one ("Swift" in "Swift Dzire") is not a second car.
  */
 function lastNamedCar(norm, cands, allowWeak) {
+  const own = ownMentions(norm, cands, allowWeak);
+  const real = cands.filter((x) => own.get(x).length);
+  if (real.length < 2) return { m: real[0] || cands[0], unsure: false };
+  const lastAt = (x) => Math.max(...own.get(x).map((s) => s.at));
+  return { m: real.reduce((a, b) => (lastAt(b) > lastAt(a) ? b : a)), unsure: true };
+}
+
+/** Each candidate car's own mentions: not inside a longer name, not another car's own name. */
+function ownMentions(norm, cands, allowWeak) {
   const spans = new Map(cands.map((x) => [x, mentions(norm, x.car, allowWeak)]));
   const all = [...spans.values()].flat();
   const inside = (s) => all.some((o) => o.at <= s.at && o.end >= s.end && o.end - o.at > s.end - s.at);
@@ -283,11 +292,143 @@ function lastNamedCar(norm, cands, allowWeak) {
   const ownName = (x, s) => compact(x.car.name).includes(compact(norm.slice(s.at, s.end)));
   const sameSpan = (x, s) => spans.get(x).some((o) => o.at === s.at && o.end === s.end);
   const someoneElses = (x, s) => !ownName(x, s) && cands.some((y) => y !== x && ownName(y, s) && sameSpan(y, s));
-  const own = new Map(cands.map((x) => [x, spans.get(x).filter((s) => !inside(s) && !someoneElses(x, s))]));
-  const real = cands.filter((x) => own.get(x).length);
-  if (real.length < 2) return { m: real[0] || cands[0], unsure: false };
-  const lastAt = (x) => Math.max(...own.get(x).map((s) => s.at));
-  return { m: real.reduce((a, b) => (lastAt(b) > lastAt(a) ? b : a)), unsure: true };
+  return new Map(cands.map((x) => [x, spans.get(x).filter((s) => !inside(s) && !someoneElses(x, s))]));
+}
+
+// "..., it is the Creta", "Swift, sorry, Creta", "booking is for the Creta": the
+// words that pick one car out of two named. Only the cars named after the last one count.
+const CAR_PICK_CUE = /(^|\s)(it is|it s|its|this is|i mean|sorry|actually|booking is for|booking for|book for|the one is|for now|first the|mainly|only|just|sirf|bas)(?=\s|$)/g;
+
+/**
+ * Every different car we know named in a sentence, in the order first said,
+ * leaving out cars said with "not" ("not the Creta") and names inside longer
+ * ones ("Swift" in "Swift Dzire"). `chosen` is the one picked out with a cue
+ * word ("I have a Swift and a Creta, it is the Creta"), else null.
+ *   -> { cars: [{ name, segment, known }], chosen }
+ */
+function namedCars(norm, allowWeak = false) {
+  const text = String(norm || '');
+  const live = carMatchers.filter((m) => (m.strong(text) || (allowWeak && m.weak(text))) && !negated(text, m.car));
+  if (live.length < 2) return { cars: live.map((m) => ({ name: m.car.name, segment: m.car.segment, known: true })), chosen: null };
+  const own = ownMentions(text, live, allowWeak);
+  const real = live.filter((x) => own.get(x).length);
+  const firstAt = (x) => Math.min(...own.get(x).map((s) => s.at));
+  const cars = real.sort((a, b) => firstAt(a) - firstAt(b)).map((m) => ({ name: m.car.name, segment: m.car.segment, known: true }));
+  let chosen = null;
+  const cues = [...text.matchAll(CAR_PICK_CUE)];
+  if (cars.length > 1 && cues.length) {
+    const cueEnd = cues[cues.length - 1].index + cues[cues.length - 1][0].length;
+    const after = real.filter((x) => own.get(x).some((s) => s.at >= cueEnd));
+    const before = real.filter((x) => own.get(x).some((s) => s.at < cueEnd));
+    if (after.length === 1 && before.length) chosen = cars.find((c) => c.name === after[0].car.name);
+  }
+  return { cars, chosen };
+}
+
+/* ---------- "I don't know", "small car", "only the AC" ---------- */
+
+// Not knowing the answer (the car's model, the area), in the five languages and in English letters.
+const findDontKnow = makeList([
+  "don't know", 'dont know', 'do not know', 'no idea', 'not sure', 'no clue', "can't remember", 'cant remember', "don't remember", 'dont remember',
+  'do not remember', 'forgot', 'forget the name', 'not known',
+  'pata nahi', 'pata nahin', 'pata nai', 'nahi pata', 'nahin pata', 'maloom nahi', 'malum nahi', 'nahi maloom', 'yaad nahi', 'yad nahi',
+  'पता नहीं', 'पता नही', 'मालूम नहीं', 'याद नहीं', 'नहीं पता',
+  'gottilla', 'gotilla', 'gothilla', 'gottila', 'goth illa', 'gotti illa', 'nenapilla', 'nenapu illa', 'ಗೊತ್ತಿಲ್ಲ', 'ಗೊತ್ತಿಲ', 'ಗೊತ್ತಾಗ್ತಿಲ್ಲ', 'ನೆನಪಿಲ್ಲ',
+  'theriyadhu', 'theriyathu', 'theriyadu', 'teriyadhu', 'teriyathu', 'theriyala', 'theriyale', 'teriyala', 'therila', 'theriyalai', 'gnabagam illa', 'nyabagam illa',
+  'தெரியாது', 'தெரியல', 'தெரியலை', 'தெரியவில்லை', 'ஞாபகம் இல்ல', 'ஞாபகம் இல்லை',
+  'teliyadu', 'teliyadhu', 'theliyadu', 'teliyatledu', 'teliyaledu', 'telidu', 'teledu', 'gurtu ledu', 'gurthu ledu',
+  'తెలియదు', 'తెలీదు', 'తెలియట్లేదు', 'తెలియలేదు', 'గుర్తు లేదు',
+]);
+
+// The size of a car, for a caller who does not know the model.
+const SIZE_LISTS = [
+  ['suv', makeList([
+    'suv', 's u v', 'big', 'big car', 'large', 'jeep', 'seven seater', '7 seater', 'muv', 'badi', 'bada', 'badi gaadi', 'dodda', 'periya', 'periyadhu', 'pedda',
+    'एसयूवी', 'बडी', 'बडा', 'ಎಸ್‌ಯುವಿ', 'ಎಸ್ಯುವಿ', 'ದೊಡ್ಡ', 'எஸ்யூவி', 'எஸ்யுவி', 'பெரிய', 'பெருசு', 'ఎస్‌యూవీ', 'ఎస్యూవీ', 'పెద్ద',
+  ])],
+  ['sedan', makeList([
+    'sedan', 'saloon', 'medium', 'medium car', 'dicky wali', 'boot wali', 'सेडान', 'मीडियम', 'ಸೆಡಾನ್', 'ಮೀಡಿಯಂ', 'செடான்', 'மீடியம்', 'సెడాన్', 'మీడియం',
+  ])],
+  ['hatchback', makeList([
+    'small', 'small car', 'hatchback', 'hatch back', 'hatch', 'mini', 'chhoti', 'choti', 'chota', 'chhota', 'chikka', 'chikkadu', 'sanna', 'chinna', 'sinna', 'chinnadhi', 'chinnadi', 'chinna car',
+    'छोटी', 'छोटा', 'हैचबैक', 'ಸಣ್ಣ', 'ಚಿಕ್ಕ', 'ಹ್ಯಾಚ್‌ಬ್ಯಾಕ್', 'சின்ன', 'சின்னது', 'ஹேட்ச்பேக்', 'చిన్న', 'హ్యాచ్‌బ్యాక్',
+  ])],
+];
+
+/** 'hatchback', 'sedan' or 'suv' when exactly one size is said, else null. */
+function detectCarSize(norm) {
+  const said = SIZE_LISTS.filter(([, find]) => find(norm)).map(([size]) => size);
+  return said.length === 1 ? said[0] : null;
+}
+
+// "The same problem", "wahi", "அதே": the problem said for the last booking.
+const findSame = makeList(['same', 'same problem', 'same thing', 'same issue', 'wahi', 'vahi', 'wohi', 'वही', 'adhe', 'ade', 'ಅದೇ', 'அதே', 'அதே பிரச்சனை', 'అదే']);
+
+// "No, that's all", "thanks", "bas": nothing more for us on this call.
+const findDone = makeList([
+  "that's all", 'thats all', 'that is all', 'nothing else', 'nothing more', 'nothing', 'no thanks', 'thank you', 'thanks', 'thank u', 'bye', 'goodbye', 'good bye', 'all good', "that's it", 'thats it',
+  'bas', 'bas itna', 'itna hi', 'kuch nahi', 'kuch nahin', 'dhanyavad', 'dhanyawad', 'shukriya', 'aur kuch nahi', 'enu illa', 'yenu illa', 'ashte', 'dhanyavadagalu', 'onnum illa', 'onnum venda', 'nandri', 'nanri', 'avlo dhan', 'avlothaan', 'emi ledu', 'emi vaddu', 'antha', 'dhanyavaadalu',
+  'बस', 'कुछ नहीं', 'धन्यवाद', 'शुक्रिया', 'और कुछ नहीं', 'ಏನೂ ಇಲ್ಲ', 'ಅಷ್ಟೇ', 'ಧನ್ಯವಾದ', 'ஒண்ணும் இல்ல', 'ஒன்றும் இல்லை', 'அவ்வளவுதான்', 'நன்றி', 'ఏమీ లేదు', 'అంతే', 'ధన్యవాదాలు',
+]);
+
+// Taking one problem out of the visit: "remove the brakes", "only AC", "no AC, just brakes",
+// "brake hata do", "ಬ್ರೇಕ್ ಬೇಡ", "பிரேக் வேண்டாம்", "బ్రేక్ వద్దు" (those last ones are turnedDown).
+const REMOVE_BEFORE = /(^|\s)(remove|delete|drop|cancel|skip|forget|forget about|leave out|take out|take off|without|no more|minus)\s+((the|my|that|this|a|an)\s+)?$/;
+const NO_BEFORE = /(^|\s)(no)\s+((the|my)\s+)?$/; // "no AC, just brakes": a removal only next to an "only"
+const NOT_THE_BEFORE = /(^|\s)(not|its not|it s not|it is not)\s+(the|my)\s+$/; // "not the brakes, it is the clutch"
+const findRemoveAfter = makeFinder([
+  'remove', 'removed', 'cancel', 'hata', 'hatao', 'hata do', 'hatado', 'hata dijiye', 'nikal do', 'nikalo', 'nikaal do', 'chhodo', 'chhod do', 'rehne do',
+  'tegedu', 'tegedubidi', 'tegi', 'tegeyiri', 'thegedu', 'tegdbidi', 'bidi', 'eduthudu', 'eduthudunga', 'eduthu vidunga', 'eduthuru', 'vittudu', 'vittudunga',
+  'teeseyi', 'teeseyandi', 'teesey', 'teesesey', 'teesestha', 'vadileyandi', 'vadileyi',
+  'हटा', 'हटाओ', 'हटा दो', 'निकाल', 'छोड़ दो', 'छोड दो', 'ತೆಗೆ', 'ತೆಗೆದು', 'ಬಿಡಿ', 'எடுத்துடு', 'எடுத்துவிடு', 'எடுத்துடுங்க', 'விட்டுடு', 'விட்டுடுங்க', 'తీసే', 'తీసివే', 'వదిలే',
+], 'start');
+const ONLY_BEFORE = /(^|\s)(only|just|sirf|bas|keval|kewal|सिर्फ|बस|केवल)\s+((the|my|a|an)\s+)?$/;
+const ONLY_AFTER = new Set(['only', 'mattum', 'mattumthan', 'mattum thaan', 'maatra', 'matra', 'maathra', 'matrame', 'maatrame', 'hi', 'ही', 'ಮಾತ್ರ', 'ಮಾತ್ರಾ', 'மட்டும்', 'மட்டும்தான்', 'మాత్రమే', 'మాత్రం']);
+const ONLY_SKIP = new Set(['service', 'servicing', 'repair', 'check', 'problem', 'issue', 'ka', 'ki', 'ke', 'ko', 'सर्विस', 'रिपेयर', 'ಸರ್ವಿಸ್', 'ರಿಪೇರಿ', 'சர்வீஸ்', 'ரிப்பேர்', 'సర్వీస్', 'రిపేర్']);
+
+/** The word after a hit and up to one filler ("AC service only", "brake ko hata do"). */
+function wordsAfter(norm, hit) {
+  const rest = norm.slice(hit.end).replace(/^\S*/, '').trim().split(' ').filter(Boolean);
+  return ONLY_SKIP.has(rest[0]) || NO_WANT_FILLERS.has(rest[0]) ? rest.slice(1) : rest;
+}
+
+/**
+ * Taking a problem out, or keeping only one: { removed: [codes], only: [codes],
+ * others: [codes] } (others: jobs said with neither, such as the clutch in "not
+ * the brakes, it is the clutch"). A job counts as removed only when every
+ * mention of it is. Null when nothing is removed and nothing is "only".
+ */
+function detectRemoval(norm) {
+  const text = String(norm || '');
+  const said = jobFinders.map(({ code, hits }) => ({ code, hits: hits(text) })).filter((s) => s.hits.length);
+  if (!said.length) return null;
+  const others = said.filter((s) => s.code !== 'GEN-SVC').flatMap((s) => s.hits);
+  const partOfAnother = (h) => others.some((o) => o.end <= h.at && /^\s+$/.test(text.slice(o.end, h.at)));
+  const marks = said.map(({ code, hits }) => {
+    const kinds = hits
+      .filter((h) => !(code === 'GEN-SVC' && partOfAnother(h)))
+      .map((h) => {
+        const before = text.slice(0, h.at);
+        const next = wordsAfter(text, h);
+        const rest = next.join(' ');
+        if (REMOVE_BEFORE.test(before) || turnedDown(text, h) || findRemoveAfter(rest).some((x) => x.at === 0)) return 'removed';
+        if (ONLY_BEFORE.test(before) || ONLY_AFTER.has(next[0])) return 'only';
+        if (NO_BEFORE.test(before)) return 'no';
+        if (NOT_THE_BEFORE.test(before)) return 'not';
+        return 'other';
+      });
+    return { code, kinds };
+  }).filter((m) => m.kinds.length);
+  const has = (m, k) => m.kinds.includes(k);
+  const only = marks.filter((m) => has(m, 'only')).map((m) => m.code);
+  const plain = marks.filter((m) => has(m, 'other')).map((m) => m.code);
+  // "no AC" only beside an "only"; "not the brakes" only beside another job.
+  const removed = marks
+    .filter((m) => !has(m, 'other') && !has(m, 'only'))
+    .filter((m) => m.kinds.every((k) => k === 'removed' || (k === 'no' && only.length) || (k === 'not' && (only.length || plain.length))))
+    .map((m) => m.code);
+  if (!removed.length && !only.length) return null;
+  return { removed, only, others: plain.filter((c) => !removed.includes(c) && !only.includes(c)) };
 }
 
 function detectCar(norm, allowWeak = false) {
@@ -721,6 +862,17 @@ const FAQ_LISTS = [
     // Not a bare "free" ("I am not free tomorrow") or "no charge" ("battery has no charge").
     'for free', 'free of cost', 'is it free', 'inspection free', 'visit free', 'checkup free', 'free inspection', 'free visit',
     'muft', 'मुफ्त', 'ಉಚಿತ', 'இலவச', 'ఉచిత',
+  ])],
+  // Why the price is what it is: answered from the catalogue's parts and labour (call.js).
+  ['why', makeList([
+    'why so much', 'why is it so much', 'why is this so much', 'why that much', 'why this much', 'why so expensive', 'why is it so expensive', 'why so costly', 'why is it costly',
+    'why so high', 'why is it so high', 'why the price', 'how did you get', 'how did you calculate', 'how is it calculated', 'how do you calculate', 'how did you arrive',
+    'price breakdown', 'cost breakdown', 'breakdown of the price', 'breakdown of the cost', 'break up of', 'what is included', 'whats included', 'what does it include',
+    'itna kyun', 'itna kyu', 'kyun itna', 'kyu itna', 'itna zyada kyun', 'itna jyada kyu', 'itna mehenga', 'itna mehnga', 'itna mahanga', 'kaise bana', 'kaise calculate',
+    'इतना क्यों', 'इतना क्यूं', 'क्यों इतना', 'इतना ज्यादा क्यों', 'इतना महंगा', 'कैसे बना',
+    'yaake ishtu', 'yake ishtu', 'yaake eshtu', 'yake eshtu', 'yaak ishtu', 'ishtu yaake', 'eshtu yaake', 'ಯಾಕೆ ಇಷ್ಟು', 'ಇಷ್ಟು ಯಾಕೆ', 'ಯಾಕಿಷ್ಟು',
+    'yen ivlo', 'en ivlo', 'yen ivvalavu', 'en ivvalavu', 'ivlo yen', 'ivlo en', 'ஏன் இவ்வளவு', 'ஏன் இவ்ளோ', 'இவ்வளவு ஏன்', 'இவ்ளோ ஏன்',
+    'enduku intha', 'endhuku intha', 'enduku inta', 'intha enduku', 'inta enduku', 'ఎందుకు ఇంత', 'ఇంత ఎందుకు',
   ])],
   ['pay', makeList(['payment', 'pay', 'cash', 'upi', 'advance', 'paisa kab', 'पेमेंट', 'भुगतान', 'ಪೇಮೆಂಟ್', 'ಹಣ ಯಾವಾಗ', 'பேமெண்ட்', 'பணம் எப்போ', 'పేమెంట్', 'చెల్లింపు'])],
   ['final', makeList(['final price', 'extra charge', 'hidden charge', 'more than this', 'price change', 'zyada paisa', 'फाइनल', 'ज़्यादा पैसे', 'ಅಂತಿಮ ಬೆಲೆ', 'ಹೆಚ್ಚು ಹಣ', 'இறுதி விலை', 'கூடுதல் பணம்', 'తుది ధర', 'ఎక్కువ డబ్బు'])],
@@ -1179,6 +1331,8 @@ function detectWheelPosition(norm) {
 
 /* ---------- one utterance ---------- */
 
+const PRICE_BREAKDOWN = /(^|\s)(price|cost|bill|rate|charge|charges|estimate)\s+break\s?down(?=\s|$)|(^|\s)break\s?down\s+of\s+(the\s+)?(price|cost|bill|charges?|amount|estimate)(?=\s|$)/g;
+
 /**
  * Danger heard in one utterance. `negated` is true when every danger word had
  * a "not" attached ("there is no fire", "accident aagala"): still an
@@ -1188,11 +1342,19 @@ function detectWheelPosition(norm) {
 function detectDanger(norm, step) {
   const brakesGone = BRAKES_GONE.some((re) => re.test(norm));
   const smoke = detectSmokeDanger(norm); // already false when every smoke word had a "not"
-  const stranded = step !== 'car' && step !== 'area' && step !== 'city' ? findStranded(norm) : [];
+  // "A price breakdown" asks how the price was worked out; the car did not break down.
+  const strandedText = norm.replace(PRICE_BREAKDOWN, ' ');
+  const stranded = step !== 'car' && step !== 'area' && step !== 'city' ? findStranded(strandedText) : [];
   const words = [...findEmergency(norm), ...findDanger(norm), ...findDangerWord(norm), ...findDangerInContext(norm), ...stranded];
   const emergency = words.length > 0 || brakesGone || smoke;
   const negated = emergency && !brakesGone && !smoke && words.every((h) => saidNot(norm, h));
   return { emergency, negated, smoke };
+}
+
+/** cars: two or more different cars named (else []); carChosen: the one picked out of them, if any. */
+function carsSaid(norm, allowWeak) {
+  const { cars, chosen } = namedCars(norm, allowWeak);
+  return { cars: cars.length > 1 ? cars : [], carChosen: cars.length > 1 ? chosen : null };
 }
 
 /**
@@ -1233,6 +1395,13 @@ function ruleUnderstand(text, step, now = new Date()) {
     serviceArea: detectServiceArea(norm),
     bookingIntent: detectBookingIntent(norm),
     wheel: detectWheelPosition(norm),
+    // Added for V1's conversation gaps (December 2026).
+    ...carsSaid(norm, step === 'car'),
+    dontKnow: !!findDontKnow(norm),
+    carSize: detectCarSize(norm),
+    removal: detectRemoval(norm),
+    same: !!findSame(norm),
+    done: !!findDone(norm),
     source: 'rules',
   };
 }
@@ -1245,6 +1414,9 @@ module.exports = {
   isQuestion,
   detectLanguageAsked,
   detectCar,
+  namedCars,
+  detectCarSize,
+  detectRemoval,
   detectArea,
   detectCity,
   detectChoice,

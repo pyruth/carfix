@@ -35,4 +35,24 @@ function customer(city = 'bengaluru', name = 'Test') {
   return bookings.signUp({ phone: `98${String(phones).padStart(8, '0')}`, name, city });
 }
 
-module.exports = { call, bookings, play, customer, MORNING };
+/**
+ * A booking was made and the call has moved on to "Is there anything else?"
+ * (or, after a goodbye, ended as booked).
+ */
+const booked = (r) =>
+  Boolean(r && r.agent && r.agent.booking) && (r.agent.status === 'booked' || (r.agent.status === 'in_progress' && ['anythingElse', 'secondCar'].includes(r.agent.step)));
+
+/** Run `fn` with these cities served (CARFIX_SERVICE_CITIES), then put the setting back. */
+async function withCities(cities, fn) {
+  const config = require('../server/config');
+  const saved = config.serviceCities;
+  config.serviceCities = cities;
+  try {
+    return await fn();
+  } finally {
+    config.serviceCities = saved;
+  }
+}
+const ALL_CITIES = require('../server/pricing').catalogue.cities.map((c) => c.id);
+
+module.exports = { call, bookings, play, customer, booked, withCities, ALL_CITIES, MORNING };

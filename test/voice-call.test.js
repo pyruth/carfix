@@ -68,10 +68,12 @@ test('A city we do not serve: told so, saved for the team, and the call ends not
     assert.equal(greet.promptId, 'v1.greet');
     assert.equal(greet.cache, undefined);
     await c.json('audio_end', (m) => m.genId === greet.genId && m.clauseId === greet.clauses.at(-1).clauseId);
-    for (const text of ['My AC is not cooling', 'Swift', 'Indira Nagar Lucknow']) c.send({ type: 'text', text });
+    // Told we are only in Bengaluru, asked if there is anything else; "no" ends it.
+    for (const text of ['My AC is not cooling', 'Swift', 'Indira Nagar Lucknow', 'no']) c.send({ type: 'text', text });
     const ended = await c.json('ended', undefined, 5000);
     assert.deepEqual(ended, { type: 'ended', reason: 'not_served', caseRef: null });
-    assert.match(textOf(c.all('say').at(-1)), /not in your city yet/);
+    assert.match(textOf(c.all('say').at(-2)), /^Sorry, CarFix is only in Bengaluru for now\..*Is there anything else I can help you with\?$/);
+    assert.match(textOf(c.all('say').at(-1)), /Goodbye/);
     assert.equal(bookings.notServiceableList().length, before + 1);
     const v1 = srv.v1Of(c.all('ready')[0].callId);
     assert.equal(bookings.savedCall(v1).view.status, 'not_served');

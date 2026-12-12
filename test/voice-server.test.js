@@ -50,10 +50,12 @@ test('A signed-in customer books a visit by typing over the socket, and every sc
 
   const c = await h.callIn(session.wsUrl);
   assert.equal((await c.json('lane')).value, 'browser-voice'); // no Sarvam key: the browser speaks
-  const ended = await typeCall(c, ['my brakes are squeaking', 'Creta', 'Koramangala', 'yes']);
+  // Booked, then "Is there anything else?", then the goodbye.
+  const ended = await typeCall(c, ['my brakes are squeaking', 'Creta', 'Koramangala', 'yes', 'no thanks']);
   assert.equal(ended.reason, 'booked');
   assert.match(ended.caseRef, /^CF\d+/);
-  assert.match(c.all('say').at(-1).clauses.map((cl) => cl.text).join(' '), new RegExp(ended.caseRef));
+  assert.match(c.all('say').at(-2).clauses.map((cl) => cl.text).join(' '), new RegExp(`${ended.caseRef}.*Is there anything else`));
+  assert.match(c.all('say').at(-1).clauses.map((cl) => cl.text).join(' '), /Goodbye/);
   assert.equal((await c.closed).code, 1000);
 
   const booking = bookings.getBooking(ended.caseRef);

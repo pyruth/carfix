@@ -64,9 +64,12 @@ names; add fields freely.
   status: 'in_progress' | 'booked' | 'quoted' | 'handoff' | 'not_served' | 'done' | 'abandoned',
   step,                     // the question we are on
   languageId, customer: { id, name, phone } | null,
-  job: { code, codes, name }, car: { name, segment }, area: { name, city, zone },
+  job: { code, codes, name }, car: { name, segment, given }, area: { name, city, zone, given },
   offer: { low, high, visitFee, kind, where, slot } | null,   // slot is an English label
-  booking: { id, mechanic, years, slot } | null,               // after "yes"
+  booking: { id, mechanic, years, slot } | null,               // after "yes" (the latest, if two)
+  bookings: [{ id, car, jobs, slot }],                         // every booking made on this call (one per car, at most two)
+  otherCar: string | null,     // a second car the caller named and has not booked (yet)
+  notes: [string],             // for the team to follow up: a problem or change asked for after booking
   handoffReason, agentJoinedAt,                                // emergencies and the like
   reminderFor, outcome,                                        // reminder calls only
   transcript: [{ who: 'caller' | 'assistant', text, at }],
@@ -77,6 +80,20 @@ names; add fields freely.
 The customer app reads `status`, `kind`, `booking.id`, `booking.mechanic`,
 `booking.slot`, `handoffReason`, `reminderFor` and `outcome`. The desk reads
 the rest.
+
+Since December 2026 every booking call ends with "Is there anything else I can
+help you with?" (`step: 'anythingElse'`), so `status` stays `in_progress` with
+`booking` already set until the caller says no (or stays silent twice); only
+then is it `booked`, `quoted` or `not_served`. `car.given` / `area.given` are
+`false` when the caller did not know them (`name` is then "Not given" / "Area
+not given"). New steps: `carPick` (which of two cars), `carSize` (small, sedan
+or SUV), `landmark`, `secondCar`, `anythingElse`.
+
+Cities: visits are booked only in `CARFIX_SERVICE_CITIES` (default
+`bengaluru`). `findSlot` returns `null` and `createBooking` returns
+`{ error: 'not_served' }` for any other city; `signUp` treats another catalogue
+city as "another city" (saved to the not-serviceable list); `/api/config`
+`cities` lists only the served ones.
 
 ## The reminder call
 

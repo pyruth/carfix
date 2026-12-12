@@ -220,7 +220,7 @@ function freeMechanic({ city, area, date, startHour, at, busy, preferMechanicId 
  *   -> { date, startHour, garageId, mechanicId } or null
  */
 function findSlot({ city, area = null, at = clock(), day = null, part = null, date = null, after = null, exceptBookingId = null } = {}) {
-  if (!CITIES.has(city)) return null;
+  if (!pricing.isServed(city)) return null; // only the cities we book in (CARFIX_SERVICE_CITIES)
   const today = istDate(at);
   const busy = busyWindows(today, addDays(today, policy.daysAhead), exceptBookingId);
   const afterMs = after ? startsAt(after.date, after.startHour) : 0;
@@ -317,8 +317,9 @@ function publicCustomer(c) {
 function signUp({ phone, name, city, otherCity } = {}) {
   const number = phone ? normalizePhone(phone) : null;
   if (phone && String(phone).trim() && !number) return { error: 'Enter a 10-digit mobile number.', status: 400 };
-  const served = CITIES.has(city);
-  const other = served ? null : clean(otherCity, 40) || null;
+  // A catalogue city we do not book in yet (CARFIX_SERVICE_CITIES) counts as "another city".
+  const served = pricing.isServed(city);
+  const other = served ? null : clean(otherCity, 40) || (CITIES.has(city) ? CITIES.get(city).name.en : null);
   if (!served && !other) return { error: 'Pick your city.', status: 400 };
 
   let c = number ? customerByPhone(number) : null;
@@ -355,7 +356,7 @@ function rememberArea(customerId, area) {
   const c = getCustomer(customerId);
   if (!c || !area || area.missing) return;
   c.lastArea = { name: area.name, zone: area.zone || null, city: area.city || null };
-  if (area.city && CITIES.has(area.city) && !c.city) c.city = area.city;
+  if (area.city && pricing.isServed(area.city) && !c.city) c.city = area.city;
   saveCustomer(c);
 }
 
@@ -404,7 +405,7 @@ function log(b, text, by) {
 function createBooking(input) {
   const at = clock();
   const { city, area, slot } = input;
-  if (!CITIES.has(city)) return { error: 'not_served' };
+  if (!pricing.isServed(city)) return { error: 'not_served' };
   if (!slot || !isDate(slot.date) || !policy.slotStarts.includes(slot.startHour)) return { error: 'bad_slot' };
   const est = estimate({ codes: input.codes, segment: input.car?.segment, city });
   if (!est) return { error: 'no_job' };

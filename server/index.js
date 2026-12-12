@@ -84,7 +84,7 @@ const brain = require('./brain');
 const bookings = require('./bookings');
 const live = require('./live');
 const { LANGUAGES } = require('./phrases');
-const { catalogue } = require('./pricing');
+const pricing = require('./pricing');
 const voice = require('./voice/session');
 const staff = require('./staff');
 const sync = require('./sync');
@@ -414,7 +414,8 @@ async function route(req, res) {
       brain: config.claudeEnabled ? 'claude' : 'rules',
       speech: config.sarvamEnabled ? 'sarvam' : 'browser',
       limits: budget.status(),
-      cities: catalogue.cities.map((c) => ({ id: c.id, name: c.name.en })),
+      // Only the cities we book in (CARFIX_SERVICE_CITIES); the sign-up screen adds "Another city".
+      cities: pricing.servedCities().map((id) => ({ id, name: pricing.cityName(id) })),
       visitFee: bookings.policy.visitFee,
       staffLocked: Boolean(config.supabaseEnabled || config.staffPasscode),
       // email: Supabase accounts; passcode: the built-in emails with STAFF_PASSCODE; open: your own machine.

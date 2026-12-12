@@ -28,10 +28,18 @@
  *     the ticket as missed. Nobody hears "connecting you" when no desk is online;
  *   - silence is call.js's own empty turn: it asks again, then ends or hands over;
  *   - a call that may not use the paid voice today (call.js's daily limits) asks
- *     the session to use the caller's own browser voice and recognition.
+ *     the session to use the caller's own browser voice and recognition;
+ *   - CARFIX_THINKING_ACK (on by default): a turn that will wait for Claude
+ *     (call.willAskClaude, the same decision handleTurn makes) first says a short
+ *     fixed line, "Okay, one moment.", cached, so the caller hears something at
+ *     once. The reply then continues the same generation (it never cuts the line
+ *     off), unless the caller talked over the line. Never before a safety handoff
+ *     the rules hear (willAskClaude is false then).
  */
 
 const P = require('./prompts');
+const config = require('../config');
+const { say: phrase } = require('../phrases');
 const { splitSentences } = require('../speech');
 
 const ENDINGS = new Set(['booked', 'quoted', 'not_served', 'done', 'abandoned']);
@@ -62,6 +70,7 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
   let followUps = 0;
   let agent = null; // the latest desk view of the call
   let chain = Promise.resolve();
+  let ack = null; // { genId, stopped }: "Okay, one moment." said, its reply not yet
 
   /** call.js work happens one step at a time, in order. */
   const enqueue = (fn) => {
@@ -83,10 +92,34 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
 
   function sayClauses(promptId, clauses, { cache = false, lane = 'template', sayLang = lang } = {}) {
     if (!clauses.length) return;
-    genId += 1;
-    speaking = { genId, last: clauses.length - 1 };
+    const held = ack && !ack.stopped ? ack : null;
+    ack = null;
+    if (held) {
+      // After "Okay, one moment.": the same generation, the next clause ids, so the
+      // reply plays after the acknowledgement instead of cutting it off.
+      clauses = clauses.map((c, i) => ({ ...c, clauseId: i + 1 }));
+      speaking = { genId: held.genId, last: clauses.length };
+    } else {
+      genId += 1;
+      speaking = { genId, last: clauses.length - 1 };
+    }
     send({ type: 'state', value: 'speaking' });
-    send({ type: 'say', genId, promptId, lang: sayLang, lane, clauses, cache });
+    send({ type: 'say', genId: speaking.genId, promptId, lang: sayLang, lane, clauses, cache });
+  }
+
+  /**
+   * "Okay, one moment.", before a turn that will wait for Claude. Only when
+   * call.js says this turn will ask Claude: never for a turn the rules answer,
+   * and never before a safety handoff the rules hear.
+   */
+  function sayThinkingAck(said) {
+    if (!config.thinkingAck || typeof call.willAskClaude !== 'function') return;
+    if (!call.willAskClaude(v1, said)) return;
+    genId += 1;
+    ack = { genId, stopped: false };
+    speaking = { genId, last: null }; // the reply says when this generation is done
+    send({ type: 'state', value: 'speaking' });
+    send({ type: 'say', genId, promptId: 'v1.thinking_ack', lang, lane: 'template', clauses: [{ clauseId: 0, text: phrase(lang, 'thinkingAck') }], cache: true });
   }
 
   /** One reply from call.js, sentence by sentence. */
@@ -262,9 +295,15 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
       event('call.turn.final', { callId: v1, chars: said.length, source: source || 'stt' });
       if (mode === 'holding') return holdTurn(said);
       send({ type: 'state', value: 'processing' });
+      sayThinkingAck(said);
       // Only speech recognition detects a language; typed text keeps the call's own.
       const reply = await call.handleTurn(v1, said, source === 'stt' ? heard || null : null);
       if (mode === 'ended') return null; // hung up while call.js was thinking
+      if (ack && !(reply && reply.say)) {
+        // Nothing follows the acknowledgement: its generation is done.
+        if (speaking && speaking.genId === ack.genId) speaking = null;
+        ack = null;
+      }
       return afterReply(reply);
     });
   }
@@ -311,6 +350,8 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
   }
 
   function onPlayback({ genId: played, clauseId, state } = {}) {
+    // The caller talked over "Okay, one moment.": the reply comes as a new generation.
+    if (ack && played === ack.genId && state === 'interrupted') ack.stopped = true;
     if (!speaking || played !== speaking.genId) return;
     if (state === 'interrupted' || (state === 'ended' && clauseId === speaking.last)) {
       speaking = null;
