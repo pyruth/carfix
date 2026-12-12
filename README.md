@@ -20,7 +20,7 @@ npm install
 npm start
 ```
 
-Open **http://localhost:3000** in Chrome or Edge, enter a number and city once, press **Call CarFix**, allow the microphone and speak. The team's screens are at **/desk** and **/mechanic**; set `STAFF_PASSCODE` in `.env` to lock them.
+Open **http://localhost:3000** in Chrome or Edge, press **Call CarFix**, allow the microphone and speak. There is no sign-up: the number is asked for after booking. The team's screens are at **/desk** and **/mechanic**; set `STAFF_PASSCODE` in `.env` to lock them.
 
 With no keys, the whole call still works on the built-in rules and the browser's own voice. To switch on Claude and Sarvam, copy `.env.example` to `.env`, add your keys, and restart.
 
@@ -73,7 +73,7 @@ During a transfer the call stays open and the phone shows what was shared. Someo
 
 ## Three screens
 
-- **The customer app** (`/`). Sign up once with a number and city, then call. After the call: the booking with the mechanic's first name, the exact spot, a calendar to move the time, the price, the final price to approve, and incoming reminder calls. On a phone it fills the screen; on a laptop it sits in a phone frame.
+- **The customer app** (`/`). No sign-up: press Call and talk. On the call: live captions and a "Book this visit?" card you can tap instead of saying yes, mute, type, and a hand-over to a person. After booking: your number, then the exact spot (one tap to share location). Then the booking as it moves along (on the way, the final price against the usual price to approve, the bill), a sheet to move the time, cancel or decline, "I've booked before" to sign in with the number, and incoming reminder calls. If the line drops, "Call again" carries on the same call. On a phone it fills the screen; on a laptop it sits in a phone frame.
 - **The service desk** (`/desk`, passcode). Live calls as they happen, calls handed to a person (with **Take this call**), every booking with its status, reminder calls ("Call now"), and the "not serviceable now" list of cities to open next.
 - **The mechanic app** (`/mechanic`, passcode). Pick a mechanic, see today's and upcoming jobs with the customer's spot and what they said, then **On my way**, **Arrived**, and the final price, which goes straight to the customer's app.
 
@@ -210,7 +210,7 @@ SWEEP_MAX_USD=1 npm run sweep    # a lower spend limit
 - **A real phone number.** The call runs in a web page. A production version would sit behind a telephone line (for example Exotel or Twilio) using the same server.
 - **Real garages and prices.** Garages, ratings and prices are sample data. Real ones would come from partner garages' rate cards, and every mechanic's final price would make the next estimate more accurate.
 - **Real messages.** The booking lives in the CarFix app; "Send it on WhatsApp" is marked coming soon. WhatsApp needs Meta business verification, and Indian SMS needs DLT registration.
-- **Verifying the number.** Sign-up takes the number on trust (no OTP yet).
+- **Verifying the number.** The number is taken on trust (no OTP yet): typing a number after booking, or in "I've booked before", opens that number's bookings on this phone.
 - **Paying in the app.** The ₹299 visit fee and the repair are paid at the visit.
 - **Interrupting the assistant by voice.** Tap the circle to skip a reply, or type.
 - **Keeping the free host awake.** The free Render plan sleeps when nobody has visited for a while, so the first visit after that can take about 50 seconds to load. On finale day (13 Dec 2026), `.github/workflows/keep-awake.yml` pings the link every 10 minutes; set the `CARFIX_URL` repository variable to the live link. A ping fails, and GitHub emails the repo owner, if `/api/health` says Claude or Sarvam is not `on` (rejected key, used-up credit or the daily limit).

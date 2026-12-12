@@ -2,28 +2,29 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CarFix</title>
   <meta name="description" content="Call in your own language, hear the price and book a doorstep mechanic, all in one call.">
-  <meta name="theme-color" content="#e9ecef">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f2c230'/%3E%3Crect x='2.5' y='2.5' width='27' height='27' rx='5' fill='none' stroke='%2314171a' stroke-width='2.5'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='Arial,sans-serif' font-weight='800' font-size='14' fill='%2314171a'%3ECF%3C/text%3E%3C/svg%3E">
+  <meta name="theme-color" content="#F6F3EC">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%230F7A5A'/%3E%3Cpath d='M23 21h1.6c.5 0 .8-.3.8-.8v-2.4c0-.7-.6-1.4-1.2-1.5-1.4-.4-3.6-.9-3.6-.9s-1-1.1-1.8-1.8c-.4-.3-.9-.6-1.4-.6H11c-.5 0-.9.3-1.1.7l-1.1 2.3a3 3 0 0 0-.2 1.1v3.1c0 .5.3.8.8.8H11' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3Ccircle cx='12.6' cy='21' r='1.6' fill='none' stroke='%23fff' stroke-width='1.6'/%3E%3Ccircle cx='21.4' cy='21' r='1.6' fill='none' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@300;400;500;600;700&family=Anek+Devanagari:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="plate" id="brand">CarFix</span>
-      <span class="brand-line">Voice desk for doorstep car repair · across India</span>
+      <span class="brand-mark" data-icon="car" data-size="20"></span>
+      <b class="brand-name" id="brand">CarFix</b>
+      <span class="brand-line">Doorstep car repair, booked in one call</span>
     </div>
-    <ul class="engines" id="engines" aria-label="What is switched on"></ul>
+    <ul class="engines" id="engines" aria-label="What is switched on" hidden></ul>
   </header>
 
   <main class="stage">
-    <!-- ============ the caller's phone ============ -->
-    <section class="device" aria-label="Caller's phone">
+    <!-- ============ the customer's phone ============ -->
+    <section class="device" aria-label="Customer app">
       <div class="phone" id="phone" data-screen="loading" data-phase="idle">
         <div class="island" aria-hidden="true"></div>
         <div class="statusbar" aria-hidden="true">
@@ -34,183 +35,275 @@
           </span>
         </div>
 
-        <!-- notification banner -->
+        <!-- a notification from CarFix while the app is open -->
         <button type="button" class="banner" id="banner" hidden>
-          <span class="banner-icon" aria-hidden="true">CF</span>
-          <span class="banner-text"><b id="bannerTitle"></b><span id="bannerBody"></span></span>
-          <span class="banner-time">now</span>
+          <span class="mark small" data-icon="car" data-size="14"></span>
+          <span class="banner-text">
+            <span class="banner-app"><span class="brand-name">CarFix</span><i>now</i></span>
+            <b id="bannerTitle"></b>
+            <span id="bannerBody"></span>
+          </span>
         </button>
 
-        <!-- sign up: once, like a phone line that knows the number -->
-        <div class="screen screen-signup" id="screenSignup">
-          <p class="eyebrow"><span class="dot"></span>Doorstep car repair</p>
-          <h1 class="hero">Car trouble?<br>Just say it.</h1>
-          <p class="hero-sub">Tell us your number and city once. When you call, we know it is you, the way a phone line would.</p>
-          <form class="signup" id="signupForm" novalidate>
-            <label class="field">
-              <span>Mobile number</span>
-              <span class="tel-input"><b>+91</b><input id="suPhone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" placeholder="98450 12345"></span>
-            </label>
-            <label class="field">
-              <span>Your name <i>optional</i></span>
-              <input id="suName" type="text" autocomplete="given-name" maxlength="40" placeholder="So we can greet you">
-            </label>
-            <label class="field">
-              <span>City</span>
-              <select id="suCity" required></select>
-            </label>
-            <label class="field" id="suOtherWrap" hidden>
-              <span>Which city?</span>
-              <input id="suOther" type="text" maxlength="40" placeholder="Your city">
-            </label>
-            <p class="form-error" id="suError" role="alert" hidden></p>
-            <button type="submit" class="call-btn quiet" id="suGo">Continue</button>
-            <button type="button" class="link-btn" id="suSkip">Continue without a number</button>
-          </form>
-        </div>
-
-        <!-- home -->
-        <div class="screen screen-home" id="screenHome">
-          <div class="home-top">
-            <p class="eyebrow"><span class="dot"></span><span id="hello">Doorstep car repair</span></p>
-            <button type="button" class="link-btn small" id="signOut">Not you?</button>
-          </div>
-          <h1 class="hero">Car trouble?<br>Just say it.</h1>
-          <p class="hero-sub" id="heroSub"><b>We'll fix it.</b> Speak Kannada, Hindi, Tamil, Telugu or English, hear the price, and book a mechanic in one call.</p>
-          <p class="not-served" id="notServed" hidden></p>
-          <button type="button" class="next-visit" id="nextVisit" hidden></button>
-
-          <fieldset class="langs" id="langPick">
-            <legend id="langLegend">Start in</legend>
-            <div class="lang-row" id="langs"></div>
-          </fieldset>
-
-          <div class="dial">
-            <button type="button" class="call-btn" id="callBtn">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
-              <span>Call <span class="brand-name">CarFix</span></span>
-            </button>
-            <p class="fine" id="homeFine">Uses your microphone. Prices and mechanics are sample data.</p>
-            <button type="button" class="link-btn" id="homeBookings" hidden>Your bookings</button>
-          </div>
-        </div>
-
-        <!-- in call -->
-        <div class="screen screen-call" id="screenCall">
-          <div class="call-head">
-            <span class="avatar" aria-hidden="true">CF</span>
-            <div class="call-who">
-              <b class="brand-name">CarFix</b>
-              <span id="timer">00:00</span>
+        <!-- ============ home ============ -->
+        <section class="screen screen-home" data-name="home" id="screenHome">
+          <header class="home-head">
+            <span class="logo"><i class="logo-dot"></i><b class="brand-name">CarFix</b></span>
+            <span class="head-actions">
+              <button type="button" class="pill-chip" id="homeBookings" hidden>
+                <span data-icon="cal" data-size="16"></span>Bookings<span class="count" id="bookingsBadge" hidden></span>
+              </button>
+              <button type="button" class="me-btn" id="homeAccount" aria-label="Your details" hidden></button>
+              <button type="button" class="link" id="homeSignIn">I've booked before</button>
+            </span>
+          </header>
+          <div class="home-main">
+            <p class="hello" id="hello" hidden></p>
+            <h1 class="hero">Car trouble?<br>Call us.</h1>
+            <p class="lede" id="heroSub">Say what's wrong in your own language. No forms, no sign-up.</p>
+            <p class="note amber" id="notServed" hidden></p>
+            <div class="dial">
+              <button type="button" class="call-btn" id="callBtn" aria-label="Call CarFix">
+                <span data-icon="phone" data-size="44"></span>
+              </button>
+              <b class="call-label">Call <span class="brand-name">CarFix</span></b>
+              <p class="fine">Free · our assistant answers right away</p>
+              <p class="langs-line" id="langsLine">Talk in Kannada, Hindi, Tamil, Telugu or English</p>
             </div>
-            <span class="lang-chip" id="langChip" title="Language of the conversation"></span>
+          </div>
+          <div class="next-wrap" id="nextVisit" hidden></div>
+          <section class="how" id="howItWorks" aria-labelledby="howTitle">
+            <h2 class="label" id="howTitle">How it works</h2>
+            <ol class="how-steps">
+              <li><b>Call and say what's wrong</b><span>Kannada, Hindi, Tamil, Telugu or English</span></li>
+              <li><b>Hear the price, pick a time</b><span>The usual price, before you book</span></li>
+              <li><b>A mechanic comes to you</b><span>You approve the final price before any work</span></li>
+            </ol>
+          </section>
+        </section>
+
+        <!-- ============ on the call ============ -->
+        <section class="screen screen-call" data-name="call" id="screenCall">
+          <header class="call-head">
+            <span class="mark" data-icon="car" data-size="22"></span>
+            <span class="call-who"><b>CarFix assistant</b><span id="callStatus">Calling…</span></span>
+            <button type="button" class="lang-chip" id="langChip" aria-haspopup="true"></button>
+          </header>
+          <div class="lang-menu" id="langMenu" role="menu" hidden></div>
+
+          <div class="calling" id="calling">
+            <span class="calling-mark"><span class="mark big" data-icon="car" data-size="44"></span></span>
+            <b class="calling-name brand-name">CarFix</b>
+            <span class="calling-state">Calling…</span>
+            <p class="calling-sub">An AI assistant answers.<br>Your mechanic is a real person.</p>
+            <div class="card row-card" id="micCard">
+              <span class="tile green" data-icon="mic" data-size="20"></span>
+              <span><b>Tap “Allow” when your phone asks</b><span>So the assistant can hear you. It listens only during the call.</span></span>
+            </div>
           </div>
 
-          <button type="button" class="orb" id="orb" aria-label="Voice activity. Tap to skip while the assistant is speaking.">
-            <canvas id="orbCanvas" width="220" height="220"></canvas>
-          </button>
-          <p class="call-state" id="callState" role="status">Connecting</p>
+          <p class="label live-label" id="liveLabel">Live captions</p>
+          <ol class="captions" id="captions" aria-label="Live captions" aria-live="polite"></ol>
 
-          <ol class="captions" id="captions" aria-label="Conversation" aria-live="polite"></ol>
+          <button type="button" class="turn" id="turn" aria-live="polite">
+            <span class="wave" id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="turn-text" id="turnText"></span>
+          </button>
 
           <form class="type-row" id="typeForm" autocomplete="off" hidden>
             <label class="sr-only" for="typeInput">Type what you want to say</label>
-            <input id="typeInput" type="text" maxlength="300" placeholder="Type instead of speaking">
-            <button type="submit" aria-label="Send">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.6 21 12 3.4 3.4l.1 6.7L15 12 3.5 13.9z"/></svg>
-            </button>
+            <input id="typeInput" type="text" maxlength="300" placeholder="Type your reply">
+            <button type="submit" aria-label="Send"><span data-icon="chev" data-size="22"></span></button>
           </form>
 
-          <div class="call-controls">
+          <div class="controls">
+            <button type="button" class="ctl" id="muteBtn" aria-pressed="false">
+              <span class="ctl-btn" data-icon="micOff" data-size="24"></span><span id="muteLabel">Mute</span>
+            </button>
             <button type="button" class="ctl" id="keyboardBtn" aria-pressed="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm1 3v2h2V9zm4 0v2h2V9zm4 0v2h2V9zm4 0v2h2V9zM7 14v1.5h10V14z"/></svg>
-              <span>Type</span>
+              <span class="ctl-btn" data-icon="keys" data-size="24"></span><span>Type</span>
             </button>
             <button type="button" class="ctl end" id="endBtn">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.39.39.39 1.02 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
-              <span>End</span>
-            </button>
-            <button type="button" class="ctl" id="toBookingsBtn">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2zm12 8H5v10h14zM8 12h3v3H8z"/></svg>
-              <span>Bookings</span>
-              <span class="badge" id="ctlBadge" hidden></span>
+              <span class="ctl-btn" data-icon="hangup" data-size="26"></span><span>End</span>
             </button>
           </div>
+        </section>
 
-          <div class="transfer" id="transferCard" role="status" hidden>
-            <span class="transfer-badge" id="transferBadge">Transferring</span>
-            <p class="transfer-title" id="transferTitle">Connecting you to the team…</p>
-            <p class="transfer-sub" id="transferSub"></p>
-            <ul class="shared" id="transferShared" aria-label="Shared with the team"></ul>
-            <button type="button" class="pill-btn danger" id="transferEnd">End call</button>
+        <!-- ============ after a call: booked ============ -->
+        <section class="screen screen-booked" data-name="booked" id="screenBooked">
+          <header class="top-row"><span id="bookedWhen">Call ended</span><button type="button" class="link" id="bookedDone">Done</button></header>
+          <div class="scroll">
+            <span class="check-badge" data-icon="check" data-size="30"></span>
+            <h1 class="title">You're booked</h1>
+            <p class="lede" id="bookedSub"></p>
+            <div id="bookedStep"></div>
+            <h2 class="h2">What happens next</h2>
+            <ol class="timeline" id="bookedTimeline"></ol>
           </div>
+        </section>
 
-          <div class="ended" id="endedCard" hidden>
-            <p class="ended-title" id="endedTitle">Call ended</p>
-            <p class="ended-sub" id="endedSub"></p>
-            <div class="ended-actions">
-              <button type="button" class="pill-btn" id="endedNew">New call</button>
-              <button type="button" class="pill-btn primary" id="endedBooking" hidden>Add the exact spot</button>
+        <!-- ============ after a call: anything else ============ -->
+        <section class="screen screen-ended" data-name="ended" id="screenEnded">
+          <header class="top-row"><span id="endedWhen">Call ended</span><button type="button" class="link" id="endedClose">Close</button></header>
+          <div class="scroll">
+            <span class="icon-tile" id="endedIcon"></span>
+            <h1 class="title" id="endedTitle">Call ended</h1>
+            <p class="lede" id="endedSub"></p>
+            <div class="card so-far" id="soFar" hidden>
+              <p class="label">So far</p>
+              <ul id="soFarList"></ul>
+              <p class="fine" id="soFarNote"></p>
             </div>
           </div>
-        </div>
+          <div class="bottom">
+            <button type="button" class="btn primary" id="endedPrimary"></button>
+            <button type="button" class="btn outline" id="endedSecondary" hidden></button>
+          </div>
+        </section>
 
-        <!-- a reminder call ringing -->
-        <div class="screen screen-ring" id="screenRing">
+        <!-- ============ not in this city yet ============ -->
+        <section class="screen screen-notserved" data-name="notserved" id="screenNotServed">
+          <header class="top-row"><span id="nsWhen">Call ended</span><button type="button" class="link" id="nsClose">Close</button></header>
+          <div class="scroll">
+            <span class="icon-tile amber" data-icon="pin" data-size="28"></span>
+            <h1 class="title" id="nsTitle">We're not in your city yet</h1>
+            <p class="lede" id="nsSub">We're growing city by city. Leave your number and we'll message you the day we start there.</p>
+            <form class="stack" id="nsForm" novalidate>
+              <span id="nsPhone"></span>
+              <p class="form-error" id="nsError" role="alert" hidden></p>
+              <button type="submit" class="btn primary" id="nsGo">Tell me when you start</button>
+            </form>
+            <p class="note green" id="nsDone" hidden></p>
+          </div>
+          <div class="bottom">
+            <div class="card pad">
+              <b class="card-title">Stuck on the road right now?</b>
+              <p class="muted">Call anyway. We'll connect you to a person on our team.</p>
+              <button type="button" class="btn outline" id="nsPerson"><span data-icon="phone" data-size="18"></span>Talk to a person</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ the microphone is blocked ============ -->
+        <section class="screen screen-mic" data-name="micblocked" id="screenMic">
+          <header class="top-row end"><button type="button" class="link" id="micCancel">Cancel</button></header>
+          <div class="scroll">
+            <span class="icon-tile red" data-icon="micOff" data-size="28"></span>
+            <h1 class="title">We can't hear you</h1>
+            <p class="lede">The microphone is off for CarFix, so the call can't start.</p>
+            <div class="card pad">
+              <b class="card-title">Turn it on in 3 taps</b>
+              <ol class="num-steps">
+                <li>Tap the icon to the left of the web address</li>
+                <li>Tap Permissions, then Microphone</li>
+                <li>Choose Allow, then come back here</li>
+              </ol>
+            </div>
+          </div>
+          <div class="bottom">
+            <button type="button" class="btn primary" id="micRetry">Try again</button>
+            <button type="button" class="btn outline" id="micType"><span data-icon="keys" data-size="18"></span>Type instead</button>
+            <p class="fine center">Typing works the same: same price, same booking.</p>
+          </div>
+        </section>
+
+        <!-- ============ the exact spot ============ -->
+        <section class="screen screen-spot" data-name="spot" id="screenSpot">
+          <header class="nav-row"><button type="button" class="icon-btn" id="spotBack" aria-label="Back"><span data-icon="back" data-size="22"></span></button><span class="nav-title" id="spotHead">Booking</span><span></span></header>
+          <form class="scroll" id="spotForm" novalidate>
+            <h1 class="title">Where is your car?</h1>
+            <p class="lede" id="spotSub"></p>
+            <button type="button" class="card row-card action" id="spotLocate">
+              <span class="tile green" data-icon="locate" data-size="20"></span>
+              <span><b>Use my current location</b><span id="spotLocateSub">One tap. The mechanic gets a map pin.</span></span>
+              <span class="chev" data-icon="chev" data-size="18"></span>
+            </button>
+            <p class="or"><span>or type it</span></p>
+            <label class="field"><span>House, flat or street</span><input id="spotAddress" type="text" maxlength="200" autocomplete="street-address" placeholder="Flat 4B, Lakeview Apartments, 5th Cross"></label>
+            <label class="field"><span>Landmark <i>optional</i></span><input id="spotLandmark" type="text" maxlength="100" placeholder="Opposite the temple"></label>
+            <p class="form-error" id="spotError" role="alert" hidden></p>
+            <div class="bottom flush">
+              <button type="submit" class="btn primary" id="spotSave">Save the spot</button>
+              <p class="fine center" id="spotNote">Only your mechanic and our team see it, for this visit.</p>
+            </div>
+          </form>
+        </section>
+
+        <!-- ============ bookings ============ -->
+        <section class="screen screen-bookings" data-name="bookings" id="screenBookings">
+          <header class="nav-row"><button type="button" class="icon-btn" id="bookingsBack" aria-label="Back"><span data-icon="back" data-size="22"></span></button><span></span><span></span></header>
+          <div class="scroll">
+            <h1 class="title">Bookings</h1>
+            <p class="lede small" id="bookingsWho"></p>
+            <div id="bookingList" aria-live="polite"></div>
+            <p class="empty" id="bookingsEmpty" hidden>No bookings yet. Call us and book a mechanic in one call.</p>
+          </div>
+          <div class="bottom">
+            <button type="button" class="btn outline" id="bookingsCall"><span data-icon="phone" data-size="18"></span>Something else? Call CarFix</button>
+          </div>
+        </section>
+
+        <!-- ============ one booking ============ -->
+        <section class="screen screen-booking" data-name="booking" id="screenBooking">
+          <header class="nav-row"><button type="button" class="icon-btn" id="bookingBack" aria-label="Back to bookings"><span data-icon="back" data-size="22"></span></button><span class="nav-title" id="bookingHead">Booking</span><button type="button" class="link" id="bookingHelp">Help</button></header>
+          <div class="scroll" id="bookingBody" aria-live="polite"></div>
+          <div class="bottom" id="bookingBottom"></div>
+        </section>
+
+        <!-- ============ your details ============ -->
+        <section class="screen screen-account" data-name="account" id="screenAccount">
+          <header class="nav-row"><button type="button" class="icon-btn" id="accountBack" aria-label="Back"><span data-icon="back" data-size="22"></span></button><span></span><span></span></header>
+          <div class="scroll">
+            <span class="avatar" id="accountInitial"></span>
+            <h1 class="title">Your details</h1>
+            <p class="lede small">So we know it's you when you call.</p>
+            <div class="card rows" id="accountRows"></div>
+            <button type="button" class="card row-card action" id="accountPerson">
+              <span class="tile amber" data-icon="users" data-size="20"></span>
+              <span><b>Talk to a person</b><span>Our team, any time you need them</span></span>
+              <span class="chev" data-icon="chev" data-size="18"></span>
+            </button>
+            <p class="fine">Garages, mechanics and prices in this demo are sample data.</p>
+          </div>
+          <div class="bottom">
+            <button type="button" class="link center" id="signOut">Not you? Sign out</button>
+          </div>
+        </section>
+
+        <!-- ============ sign in ============ -->
+        <section class="screen screen-signin" data-name="signin" id="screenSignIn">
+          <header class="nav-row"><button type="button" class="icon-btn" id="signInBack" aria-label="Back"><span data-icon="back" data-size="22"></span></button><span></span><span></span></header>
+          <form class="scroll" id="signInForm" novalidate>
+            <h1 class="title">Welcome back</h1>
+            <p class="lede small">Enter the mobile number you booked with.</p>
+            <span id="signInPhone"></span>
+            <p class="form-error" id="signInError" role="alert" hidden></p>
+            <button type="submit" class="btn primary" id="signInGo">Show my bookings</button>
+          </form>
+          <div class="bottom">
+            <p class="fine center">New here? You don't need an account.</p>
+            <button type="button" class="btn outline" id="signInCall"><span data-icon="phone" data-size="18"></span>Call CarFix</button>
+          </div>
+        </section>
+
+        <!-- ============ CarFix calling about a visit ============ -->
+        <section class="screen screen-ring" data-name="ring" id="screenRing">
           <div class="ring-who">
-            <span class="avatar big" aria-hidden="true">CF</span>
+            <span class="calling-mark ringing"><span class="mark big" data-icon="car" data-size="44"></span></span>
             <b class="brand-name">CarFix</b>
             <span>is calling about your visit</span>
             <span class="ring-when" id="ringWhen"></span>
           </div>
+          <p class="fine center">Keep it, change the time, or cancel: just say it.</p>
           <div class="ring-actions">
-            <button type="button" class="ring-btn decline" id="ringDecline" aria-label="Decline">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.39.39.39 1.02 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
-              <span>Decline</span>
-            </button>
-            <button type="button" class="ring-btn answer" id="ringAnswer" aria-label="Answer">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
-              <span>Answer</span>
-            </button>
+            <button type="button" class="ctl" id="ringDecline"><span class="ctl-btn red" data-icon="hangup" data-size="28"></span><span>Decline</span></button>
+            <button type="button" class="ctl" id="ringAnswer"><span class="ctl-btn green" data-icon="phone" data-size="28"></span><span>Answer</span></button>
           </div>
-          <p class="fine">Keep it, change the time, or cancel: just say it.</p>
-        </div>
+        </section>
 
-        <!-- bookings -->
-        <div class="screen screen-bookings" id="screenBookings">
-          <div class="inbox-head">
-            <button type="button" class="back" id="bookingsBack" aria-label="Back">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>
-            </button>
-            <div><b>Your bookings</b><span class="verified" id="bookingsWho"></span></div>
-          </div>
-          <ol class="booking-list" id="bookingList" aria-live="polite"></ol>
-          <p class="thread-empty" id="bookingsEmpty">No bookings yet. Call us and book a mechanic in one call.</p>
-        </div>
-
-        <!-- one booking -->
-        <div class="screen screen-booking" id="screenBooking">
-          <div class="inbox-head">
-            <button type="button" class="back" id="bookingBack" aria-label="Back to bookings">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>
-            </button>
-            <div><b id="bookingTitle">Booking</b><span class="verified" id="bookingSub"></span></div>
-          </div>
-          <div class="booking-body" id="bookingBody" aria-live="polite"></div>
-          <div class="sheet" id="timeSheet" role="dialog" aria-modal="true" aria-labelledby="timeSheetTitle" hidden></div>
-        </div>
-
-        <nav class="tabbar" id="tabbar" aria-label="Phone">
-          <button type="button" data-tab="call" id="tabCall">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
-            <span>Call</span>
-          </button>
-          <button type="button" data-tab="bookings" id="tabBookings">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2zm12 8H5v10h14zM8 12h3v3H8z"/></svg>
-            <span>Bookings</span>
-            <span class="badge" id="tabBadge" hidden></span>
-          </button>
-        </nav>
+        <!-- bottom sheets: change the time, cancel, decline -->
+        <div class="sheet-wrap" id="sheet" hidden></div>
         <div class="home-indicator" aria-hidden="true"></div>
       </div>
       <p class="notice" id="notice" role="alert" hidden></p>
@@ -221,7 +314,7 @@
       </dialog>
     </section>
 
-    <!-- ============ the other two screens (desktop only) ============ -->
+    <!-- ============ the other two screens (laptop only) ============ -->
     <aside class="guide" aria-labelledby="guideTitle">
       <h2 id="guideTitle">One booking, three screens</h2>
       <p>Call on the phone. The booking appears on the team's desk and on the mechanic's phone as you speak.</p>

@@ -248,36 +248,90 @@ function publicCustomer(c) {
 
 /**
  * Sign up, or sign back in with the same number. No code is sent to the
- * phone yet ("no verification for now"). Without a number the customer
- * still gets an account on this device.
+ * phone yet ("no verification for now"). Nothing is required: a phone that
+ * just wants to call gets an account on this device, the call finds out
+ * where the car is, and the number is added after booking.
  *
- *   { phone?, name?, city, otherCity? } -> { customer, token, notServed }
+ *   { phone?, name?, city?, otherCity? } -> { customer, token, notServed }
  */
 function signUp({ phone, name, city, otherCity } = {}) {
   const number = phone ? normalizePhone(phone) : null;
   if (phone && String(phone).trim() && !number) return { error: 'Enter a 10-digit mobile number.', status: 400 };
   const served = CITIES.has(city);
   const other = served ? null : clean(otherCity, 40) || null;
-  if (!served && !other) return { error: 'Pick your city.', status: 400 };
 
   let c = number ? customerByPhone(number) : null;
   const at = Date.now();
   if (!c) c = { id: `c_${crypto.randomUUID()}`, phone: number, name: null, city: null, otherCity: null, lastArea: null, createdAt: at };
   if (clean(name, 40)) c.name = clean(name, 40);
-  c.city = served ? city : null;
-  c.otherCity = other;
+  // Signing back in with just the number keeps the city we already know.
+  if (served) Object.assign(c, { city, otherCity: null });
+  else if (other) Object.assign(c, { city: null, otherCity: other });
   saveCustomer(c);
 
   const token = crypto.randomBytes(24).toString('base64url');
   store().prepare('INSERT INTO sessions (token_hash, customer_id, created_at) VALUES (?, ?, ?)').run(tokenHash(token), c.id, at);
 
   let notServed = false;
-  if (!served) {
+  if (other) {
     notServed = true;
     addNotServiceable({ source: 'signup', customerId: c.id, phone: c.phone, name: c.name, city: other });
   }
   emit({ type: 'customer', id: c.id, customerId: c.id });
   return { customer: publicCustomer(c), token, notServed };
+}
+
+/**
+ * Add the number (or a name) after the call, on an account made without one.
+ * If the number already has an account, this phone joins it: the bookings,
+ * calls and sign-ins made here move across, so nothing is lost.
+ *
+ *   (customerId, { phone?, name? }) -> { customer }
+ */
+function updateCustomer(customerId, { phone, name } = {}) {
+  let c = getCustomer(customerId);
+  if (!c) return fail('Please sign in again.', 401);
+  if (phone != null && String(phone).trim()) {
+    const number = normalizePhone(phone);
+    if (!number) return fail('Enter a 10-digit mobile number.', 400);
+    const owner = customerByPhone(number);
+    if (owner && owner.id !== c.id) c = mergeCustomer(c, owner);
+    else c.phone = number;
+  }
+  if (clean(name, 40)) c.name = clean(name, 40);
+  saveCustomer(c);
+
+  // The mechanic and the desk read the name and number off each booking.
+  for (const b of rows('SELECT data FROM bookings WHERE customer_id = ?', c.id)) {
+    b.customer = { ...b.customer, id: c.id, name: c.name, phone: c.phone };
+    saveBooking(b);
+  }
+  // "Message me when you start in my city" needs the number too.
+  const waiting = store().prepare('SELECT id, data FROM not_serviceable').all();
+  for (const row of waiting) {
+    const item = JSON.parse(row.data);
+    if (item.customerId !== c.id || item.phone === c.phone) continue;
+    item.phone = c.phone;
+    item.name = item.name || c.name;
+    store().prepare('UPDATE not_serviceable SET data = ? WHERE id = ?').run(JSON.stringify(item), row.id);
+  }
+  emit({ type: 'customer', id: c.id, customerId: c.id });
+  return { customer: publicCustomer(c) };
+}
+
+/** Move everything from one account into another, then remove the first. */
+function mergeCustomer(from, into) {
+  for (const b of rows('SELECT data FROM bookings WHERE customer_id = ?', from.id)) {
+    b.customer = { ...b.customer, id: into.id };
+    saveBooking(b);
+  }
+  store().prepare('UPDATE sessions SET customer_id = ? WHERE customer_id = ?').run(into.id, from.id);
+  store().prepare('UPDATE calls SET customer_id = ? WHERE customer_id = ?').run(into.id, from.id);
+  store().prepare('DELETE FROM customers WHERE id = ?').run(from.id);
+  into.name = into.name || from.name;
+  into.lastArea = into.lastArea || from.lastArea;
+  if (!into.city && !into.otherCity) Object.assign(into, { city: from.city, otherCity: from.otherCity });
+  return into;
 }
 
 function customerByToken(token) {
@@ -439,6 +493,14 @@ function customerView(b) {
     canChangeTime: canChangeTime(b),
     canCancel: canCancel(b),
     createdAt: b.createdAt,
+    lang: b.lang || null,
+    // When each step happened, for the timeline on the customer's screen.
+    times: {
+      booked: b.createdAt,
+      ...(b.times || {}),
+      quoted: b.finalQuote ? b.finalQuote.sentAt : null,
+      decided: b.finalQuote ? b.finalQuote.decidedAt : null,
+    },
   };
 }
 
@@ -597,6 +659,7 @@ function mechanicStatus(id, mechanicId, status) {
   if (b.status === status) return { booking: b };
   if (!MECHANIC_MOVES[status].includes(b.status)) return fail(`Not possible now: the job is "${STATUS_TEXT[b.status]}".`);
   b.status = status;
+  b.times = { ...(b.times || {}), [status]: Date.now() };
   log(b, `${getMechanic(mechanicId).firstName} ${MOVE_TEXT[status]}`, 'mechanic');
   return { booking: saveBooking(b) };
 }
@@ -801,6 +864,7 @@ module.exports = {
   reminderOutcome,
   // the screens
   signUp,
+  updateCustomer,
   publicCustomer,
   normalizePhone,
   freeWindows,

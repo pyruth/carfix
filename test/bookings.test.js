@@ -3,7 +3,7 @@
 // Bookings: times, mechanics, the visit fee, changes, and reminders.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { bookings, customer, MORNING } = require('./helpers');
+const { bookings, customer, play, MORNING } = require('./helpers');
 
 const area = { name: 'Koramangala', zone: 'south' };
 const book = (who, slot = bookings.findSlot({ city: 'bengaluru', area, at: MORNING })) =>
@@ -44,7 +44,11 @@ test('The first free time is after the notice the garage needs, in a two-hour wi
 
 test('Sign-up: a 10-digit Indian mobile, a city we serve, or a city saved for later', () => {
   assert.equal(bookings.signUp({ phone: '12345', city: 'bengaluru' }).status, 400);
-  assert.equal(bookings.signUp({ phone: '9845012345' }).status, 400);
+  // Nothing is required: the call finds out where the car is.
+  const quiet = bookings.signUp({});
+  assert.ok(quiet.token);
+  assert.equal(quiet.customer.phone, null);
+  assert.equal(quiet.customer.city, null);
   const before = bookings.notServiceableList().length;
   const later = bookings.signUp({ phone: '9845012346', otherCity: 'Lucknow' });
   assert.equal(later.notServed, true);
@@ -53,8 +57,31 @@ test('Sign-up: a 10-digit Indian mobile, a city we serve, or a city saved for la
   assert.equal(ok.customer.phone, '9845012347');
   assert.equal(bookings.customerByToken(ok.token).id, ok.customer.id);
   assert.equal(bookings.customerByToken('not-a-token'), null);
-  // The same number signs in to the same customer.
-  assert.equal(bookings.signUp({ phone: '9845012347', city: 'bengaluru' }).customer.id, ok.customer.id);
+  // The same number signs in to the same customer, and keeps the city.
+  const again = bookings.signUp({ phone: '9845012347' });
+  assert.equal(again.customer.id, ok.customer.id);
+  assert.equal(again.customer.city, 'bengaluru');
+});
+
+test('The number after booking: added to the account, or joining the one that has it', async () => {
+  // A phone that called without signing up, then adds a new number.
+  const fresh = bookings.signUp({});
+  const s = await play('en', ['my brakes are squeaking', 'Creta', 'Koramangala', 'yes'], { customer: bookings.publicCustomer(bookings.customerByToken(fresh.token)) });
+  assert.equal(s.agent.status, 'booked');
+  assert.equal(bookings.updateCustomer(fresh.customer.id, { phone: '123' }).status, 400);
+  const added = bookings.updateCustomer(fresh.customer.id, { phone: '9845012350', name: 'Ravi' });
+  assert.equal(added.customer.phone, '9845012350');
+  assert.equal(bookings.getBooking(s.agent.booking.id).customer.phone, '9845012350', 'the mechanic sees the number');
+
+  // Another phone with no account books, then gives a number that already has one: it joins it.
+  const owner = bookings.signUp({ phone: '9845012351', city: 'bengaluru' });
+  const guest = bookings.signUp({});
+  const g = await play('en', ['need a general service', 'Swift', 'Indiranagar', 'yes'], { customer: bookings.publicCustomer(bookings.customerByToken(guest.token)) });
+  const joined = bookings.updateCustomer(guest.customer.id, { phone: '9845012351' });
+  assert.equal(joined.customer.id, owner.customer.id);
+  assert.equal(bookings.customerByToken(guest.token).id, owner.customer.id, 'this phone is now signed in to that account');
+  assert.ok(bookings.bookingsForCustomer(owner.customer.id).some((b) => b.id === g.agent.booking.id), 'the booking moved across');
+  assert.equal(bookings.getCustomer(guest.customer.id), null);
 });
 
 test('A full window goes to the next free one, never double-booking a mechanic', () => {

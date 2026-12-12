@@ -10,8 +10,9 @@
  *   GET  /api/config                 brand, languages, cities, which brain and voice are on
  *
  * The customer (header x-customer-token, from sign-up)
- *   POST /api/me                     {phone?, name?, city, otherCity?} -> {customer, token}
+ *   POST /api/me                     {phone?, name?, city?, otherCity?} -> {customer, token}; all optional
  *   GET  /api/me                     the customer and their bookings
+ *   POST /api/me/details             {phone?, name?}: the number after booking (joins an account with that number)
  *   GET  /api/me/events?token=       live updates (server-sent events), and reminder rings
  *   GET  /api/me/bookings/:id/times  free visit windows: ?from=YYYY-MM-DD&days=7
  *   POST /api/me/bookings/:id/spot   {address?, landmark?, lat?, lng?}
@@ -313,6 +314,13 @@ async function route(req, res) {
     limit(req, 'desk');
     const c = needCustomer(req, url);
     return sendJson(res, 200, { customer: bookings.publicCustomer(c), bookings: bookings.bookingsForCustomer(c.id), ring: bookings.activeRing(c.id) });
+  }
+
+  if (is('POST', '/api/me/details')) {
+    limit(req, 'account');
+    const c = needCustomer(req, url);
+    const body = await readJson(req);
+    return sendJson(res, 200, ok(bookings.updateCustomer(c.id, { phone: body.phone, name: body.name })));
   }
 
   if (is('GET', '/api/me/events')) {
