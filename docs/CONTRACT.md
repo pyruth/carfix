@@ -1,0 +1,93 @@
+# The contract: voice engine ↔ bookings
+
+CarFix has two halves that meet in one place.
+
+| Half | Owner | Files |
+|---|---|---|
+| **Voice engine**: what the caller says, what we say back, rules, Claude, Sarvam | Ruthran | `server/call.js`, `server/rules.js`, `server/brain.js`, `server/phrases.js`, `server/speech.js`, `public/voice.js` |
+| **Bookings and screens**: customers, times, mechanics, prices, the database, live updates, the three screens | Annamalai | `server/bookings.js`, `server/db.js`, `server/live.js`, `server/data/policy.json`, `public/*` except `voice.js` |
+
+`server/index.js` (the routes) is shared: each owner edits only their own routes.
+
+The voice engine never touches the database. It calls the functions below and
+nothing else in `server/bookings.js`. Change one of them only by agreement.
+
+## What the voice engine calls
+
+```js
+const bookings = require('./bookings');
+```
+
+| Call | Returns | Used when |
+|---|---|---|
+| `estimate({ codes, segment, city })` | `{ low, high, kind: 'fixed'│'inspect', where: 'doorstep'│'workshop', visitFee }` or `null` | Saying the price. `visitFee` is 299 for `inspect` jobs (paid at the visit), 0 for fixed repairs. |
+| `findSlot({ city, area, day, part, date, after, exceptBookingId })` | `{ date: 'YYYY-MM-DD', startHour, garageId, mechanicId }` or `null` | Offering a time. `day`: days from today (0, 1, 2…). `part`: `'morning'│'afternoon'│'evening'`. `after`: a slot, for "later than that". |
+| `slotLabel(lang, slot)` | `"tomorrow, 9 to 11 am"` in that language | Saying a time. |
+| `createBooking({ source: 'call', callId, lang, customer: { id }│null, problem, summary, transcript, codes, car: { name, segment }, city, area: { name, zone }, slot })` | `{ booking }`, or `{ error: 'slot_taken', next }`, `{ error: 'not_served' }`, `{ error: 'bad_slot' }`, `{ error: 'no_job' }` | The caller said yes. It picks any free mechanic near the area if the offered one was just taken. |
+| `getBooking(id)` | the booking, or `null` | Reminder calls. |
+| `getMechanic(id)` | `{ id, firstName, years, garageId }` | Saying who is coming (first name only; garage names are never said). |
+| `addNotServiceable({ source: 'call', callId, customerId, phone, name, city, problem, lang })` | the saved entry | A city we do not serve yet. The desk sees the list. |
+| `dayOffset(date)` | days from today | "Make it evening" on a reminder call keeps the booking's own day. |
+| `confirm(id, 'customer')` | `{ booking }` | Reminder call: the customer keeps the visit. |
+| `reschedule(id, { date, startHour }, 'customer', customerId)` | `{ booking }` or `{ error, status }` | Reminder call: move it. The customer is the one acting, so their id is checked. |
+| `cancel(id, 'customer', customerId)` | `{ booking }` or `{ error, status }` | Reminder call: cancel it. |
+| `reminderOutcome(id, 'kept'│'moved'│'cancelled'│'none')` | nothing | Reminder call ended. |
+
+Times are two-hour windows starting at 9, 11, 13, 15 and 17, India time, up to
+14 days ahead (`server/data/policy.json`). One mechanic, one job per window.
+
+## What the voice engine gives back
+
+`server/index.js` sends these to the customer app and the desk. Keep the field
+names; add fields freely.
+
+**A reply** (`/api/call/start`, `/api/call/turn`): `{ callId, say, lang, locale, agent, … }`
+(the speech fields are the voice engine's own business).
+
+**`agent`** (the call as the desk sees it):
+
+```js
+{
+  callId, kind: 'booking' | 'reminder',
+  status: 'in_progress' | 'booked' | 'quoted' | 'handoff' | 'not_served' | 'done' | 'abandoned',
+  step,                     // the question we are on
+  languageId, customer: { id, name, phone } | null,
+  job: { code, codes, name }, car: { name, segment }, area: { name, city, zone },
+  offer: { low, high, visitFee, kind, where, slot } | null,   // slot is an English label
+  booking: { id, mechanic, years, slot } | null,               // after "yes"
+  handoffReason, agentJoinedAt,                                // emergencies and the like
+  reminderFor, outcome,                                        // reminder calls only
+  transcript: [{ who: 'caller' | 'assistant', text, at }],
+  // …and more for the desk: summary, durationSec, understoodBy, turns
+}
+```
+
+The customer app reads `status`, `kind`, `booking.id`, `booking.mechanic`,
+`booking.slot`, `handoffReason`, `reminderFor` and `outcome`. The desk reads
+the rest.
+
+## The reminder call
+
+1. About 4 hours before a visit still marked `booked`, the server rings the
+   customer's app once (`bookings.ring`), only while the app is open. The desk's
+   "Call now" button rings it at any time.
+2. The app shows an incoming call. **Answer** calls `/api/call/start { ringId }`,
+   which calls `call.startReminderCall({ booking, customer })`.
+3. The voice engine asks: keep it, change the time, or cancel? Then it calls
+   `confirm`, `reschedule` or `cancel`, and always `reminderOutcome` at the end.
+4. Declined or unanswered after 45 seconds: nothing changes.
+
+## Events
+
+`bookings.events` emits `change` with `{ type, id, customerId, mechanicIds }`
+for `booking`, `customer`, `ring`, `ring_end`, `call` and `not_serviceable`.
+`server/live.js` sends each one to the screens that may see it. The voice
+engine does not need to emit anything: calls are saved after every turn by the
+route.
+
+## Tests
+
+`npm test` runs everything with no keys and an in-memory database
+(`test/helpers.js`). `test/call.test.js` and `test/conversation.test.js` are
+the voice engine's; `test/bookings.test.js` and `test/server.test.js` cover
+this contract from the other side.

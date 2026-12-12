@@ -3,24 +3,48 @@
 /**
  * Web server. Plain Node, one small dependency (the Claude SDK).
  *
+ * Three screens: the customer app (/), the service desk (/desk) and the
+ * mechanic app (/mechanic). docs/CONTRACT.md lists what the voice engine uses.
+ *
  *   GET  /api/health                 {ok, claude, voice}: 'on' when that engine works
- *   GET  /api/config                 brand, languages, which brain and voice are on
- *   POST /api/call/start             {lang, deskId}         -> greeting
+ *   GET  /api/config                 brand, languages, cities, which brain and voice are on
+ *
+ * The customer (header x-customer-token, from sign-up)
+ *   POST /api/me                     {phone?, name?, city, otherCity?} -> {customer, token}
+ *   GET  /api/me                     the customer and their bookings
+ *   GET  /api/me/events?token=       live updates (server-sent events), and reminder rings
+ *   GET  /api/me/bookings/:id/times  free visit windows: ?from=YYYY-MM-DD&days=7
+ *   POST /api/me/bookings/:id/spot   {address?, landmark?, lat?, lng?}
+ *   POST /api/me/bookings/:id/time   {date, startHour}
+ *   POST /api/me/bookings/:id/cancel
+ *   POST /api/me/bookings/:id/decision {decision: approve | decline}  the mechanic's final price
+ *   POST /api/me/rings/:id/decline   a reminder call they did not take
+ *
+ * The call
+ *   POST /api/call/start             {lang, ringId?}        -> greeting (a reminder call when ringId is given)
  *   POST /api/call/stt?callId=       16 kHz WAV audio       -> {text, lang}
  *   POST /api/call/turn              {callId, text}         -> next reply
  *   GET  /api/call/speech?callId=&n= the reply as MP3 audio
  *   POST /api/call/hangup            {callId}
- *   GET  /api/call/inbox?callId=     messages on the caller's phone
- *   POST /api/call/decision          {callId, decision}     approve or decline the final quote
- *   GET  /api/desk                   calls for this desk (header x-desk-id)
- *   GET  /api/desk/draft?callId=     a starting final quote for the mechanic
+ *   GET  /api/call/status?callId=    whether a person has joined a handed-over call
+ *
+ * Staff (header x-staff-pass when STAFF_PASSCODE is set)
+ *   GET  /api/desk                   calls, bookings, "not serviceable now", numbers
+ *   GET  /api/desk/events?pass=      live updates
  *   POST /api/desk/take              {callId}               a person takes a handed-over call
- *   POST /api/desk/final-quote       {callId, items}
+ *   POST /api/desk/remind            {bookingId}            ring the customer's app: the reminder call
+ *   POST /api/desk/cancel            {bookingId}
+ *   GET  /api/mechanics?city=        mechanics to sign in as
+ *   GET  /api/mechanic/:id/jobs      one mechanic's jobs
+ *   GET  /api/mechanic/:id/events?pass=
+ *   POST /api/mechanic/:id/jobs/:bookingId/status       {status: on_the_way | arrived | done}
+ *   POST /api/mechanic/:id/jobs/:bookingId/final-quote  {items: [{label, amount}]}
  *
  * API keys are only read on the server and are never sent to the browser.
  */
 
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -30,7 +54,10 @@ const speech = require('./speech');
 const limits = require('./limits');
 const budget = require('./budget');
 const brain = require('./brain');
+const bookings = require('./bookings');
+const live = require('./live');
 const { LANGUAGES } = require('./phrases');
+const { catalogue } = require('./pricing');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MAX_JSON_BYTES = 16 * 1024;
@@ -62,7 +89,7 @@ const SECURITY_HEADERS = {
   ].join('; '),
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
-  'permissions-policy': 'microphone=(self), camera=(), geolocation=()',
+  'permissions-policy': 'microphone=(self), camera=(), geolocation=(self)',
   'cross-origin-opener-policy': 'same-origin',
 };
 
@@ -152,10 +179,44 @@ function limit(req, group) {
 
 const deskIdOf = (req) => String(req.headers['x-desk-id'] || '').slice(0, 64);
 
+/** The signed-in customer (from the app's token), or null. */
+function customerOf(req, url) {
+  const token = String(req.headers['x-customer-token'] || url.searchParams.get('token') || '').slice(0, 100);
+  return token ? bookings.customerByToken(token) : null;
+}
+
+function needCustomer(req, url) {
+  const c = customerOf(req, url);
+  if (!c) throw new HttpError(401, 'Please sign in again.', 'signed_out');
+  return c;
+}
+
+/** The desk and the mechanic app share one passcode (STAFF_PASSCODE). */
+function needStaff(req, url) {
+  if (!config.staffPasscode) return;
+  const given = Buffer.from(String(req.headers['x-staff-pass'] || url.searchParams.get('pass') || ''));
+  const want = Buffer.from(config.staffPasscode);
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) throw new HttpError(401, 'Enter the team passcode.', 'passcode');
+}
+
+/** A result from bookings.js: { error, status } becomes an error reply. */
+function ok(result) {
+  if (result && result.error) throw new HttpError(result.status || 409, result.error);
+  return result;
+}
+
+/** Save the call for the desk's history and tell the screens it changed. */
+function track(view) {
+  if (view) bookings.saveCall(view, view.customer ? view.customer.id : null);
+  return view;
+}
+
+const PAGES = { '/desk': 'desk.html', '/mechanic': 'mechanic.html' };
+
 function serveStatic(req, res, pathname) {
   let relative;
   try {
-    relative = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+    relative = pathname === '/' ? 'index.html' : PAGES[pathname] || decodeURIComponent(pathname).replace(/^\/+/, '');
   } catch {
     return sendJson(res, 400, { error: 'Bad path' });
   }
@@ -175,6 +236,41 @@ function serveStatic(req, res, pathname) {
 }
 
 let lastKeyCheck = 0;
+
+/** Everything the service desk shows, with the numbers at the top. */
+function deskOverview() {
+  // Saved calls, with the in-memory version of any live call (it is fresher).
+  const byId = new Map(bookings.recentCalls().map((c) => [c.callId, c]));
+  const inMemory = call.liveCalls();
+  // A saved call still "in progress" that is no longer in memory was left mid-way
+  // (the page closed, or the server restarted): it is not live any more.
+  for (const [id, c] of byId) if (c.status === 'in_progress') byId.set(id, { ...c, status: 'abandoned' });
+  for (const c of inMemory) byId.set(c.callId, c);
+  const calls = [...byId.values()].sort((a, b) => b.startedAt - a.startedAt);
+  const all = bookings.allBookings();
+  const inbound = calls.filter((c) => c.kind !== 'reminder');
+  const count = (status) => inbound.filter((c) => c.status === status).length;
+  const finished = inbound.filter((c) => c.status !== 'in_progress' && c.status !== 'abandoned');
+  const resolved = count('booked') + count('quoted') + count('not_served');
+  const durations = finished.map((c) => c.durationSec).filter((n) => Number.isFinite(n));
+  return {
+    stats: {
+      calls: inbound.length,
+      live: calls.filter((c) => c.status === 'in_progress').length,
+      booked: count('booked'),
+      handoff: count('handoff'),
+      notServed: count('not_served'),
+      aiResolvedPct: finished.length ? Math.round((100 * resolved) / finished.length) : null,
+      avgCallSec: durations.length ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : null,
+      openBookings: all.filter((b) => !['done', 'cancelled'].includes(b.status)).length,
+      remindersDue: all.filter((b) => b.reminderDue).length,
+    },
+    calls,
+    bookings: all,
+    notServiceable: bookings.notServiceableList(),
+    visitFee: bookings.policy.visitFee,
+  };
+}
 
 async function route(req, res) {
   const url = new URL(req.url, 'http://localhost');
@@ -199,7 +295,59 @@ async function route(req, res) {
       brain: config.claudeEnabled ? 'claude' : 'rules',
       speech: config.sarvamEnabled ? 'sarvam' : 'browser',
       limits: budget.status(),
+      cities: catalogue.cities.map((c) => ({ id: c.id, name: c.name.en })),
+      visitFee: bookings.policy.visitFee,
+      staffLocked: Boolean(config.staffPasscode),
     });
+  }
+
+  /* ---------- the customer ---------- */
+
+  if (is('POST', '/api/me')) {
+    limit(req, 'account');
+    const body = await readJson(req);
+    return sendJson(res, 200, ok(bookings.signUp({ phone: body.phone, name: body.name, city: body.city, otherCity: body.otherCity })));
+  }
+
+  if (is('GET', '/api/me')) {
+    limit(req, 'desk');
+    const c = needCustomer(req, url);
+    return sendJson(res, 200, { customer: bookings.publicCustomer(c), bookings: bookings.bookingsForCustomer(c.id), ring: bookings.activeRing(c.id) });
+  }
+
+  if (is('GET', '/api/me/events')) {
+    limit(req, 'desk');
+    const c = needCustomer(req, url);
+    return live.subscribe(req, res, { role: 'customer', id: c.id, headers: SECURITY_HEADERS });
+  }
+
+  let m = /^\/api\/me\/bookings\/(CF\d{4,8})\/(times|spot|time|cancel|decision)$/.exec(pathname);
+  if (m) {
+    const [, id, what] = m;
+    const c = needCustomer(req, url);
+    const own = bookings.getBooking(id);
+    if (!own || own.customer.id !== c.id) throw new HttpError(404, 'Booking not found');
+    if (what === 'times' && req.method === 'GET') {
+      limit(req, 'desk');
+      const days = bookings.freeWindows({ city: own.city, area: own.area, from: q('from'), days: Number(q('days')) || 7, exceptBookingId: own.id, preferMechanicId: own.mechanicId });
+      return sendJson(res, 200, { days, current: bookings.customerView(own).slot, daysAhead: bookings.policy.daysAhead });
+    }
+    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed');
+    limit(req, 'turn');
+    const body = await readJson(req);
+    let result;
+    if (what === 'spot') result = bookings.setSpot(id, c.id, body);
+    if (what === 'time') result = bookings.reschedule(id, { date: body.date, startHour: Number(body.startHour) }, 'customer', c.id);
+    if (what === 'cancel') result = bookings.cancel(id, 'customer', c.id);
+    if (what === 'decision') result = bookings.decide(id, c.id, body.decision === 'approve' ? 'approve' : 'decline');
+    return sendJson(res, 200, { booking: bookings.customerView(ok(result).booking) });
+  }
+
+  m = /^\/api\/me\/rings\/([\w-]{1,64})\/decline$/.exec(pathname);
+  if (m && req.method === 'POST') {
+    needCustomer(req, url);
+    bookings.ringEnded(m[1], 'declined');
+    return sendJson(res, 200, { ok: true });
   }
 
   /* ---------- the call ---------- */
@@ -207,7 +355,18 @@ async function route(req, res) {
   if (is('POST', '/api/call/start')) {
     limit(req, 'start');
     const body = await readJson(req);
-    return sendJson(res, 200, call.startCall({ lang: String(body.lang || 'en'), deskId: body.deskId, visitor: clientIp(req) }));
+    const customer = customerOf(req, url);
+    if (body.ringId) {
+      // The customer picked up a reminder call.
+      if (!customer) throw new HttpError(401, 'Please sign in again.', 'signed_out');
+      const answered = ok(bookings.answerRing(body.ringId, customer.id));
+      const reply = call.startReminderCall({ booking: answered.booking, visitor: clientIp(req), customer: bookings.publicCustomer(customer) });
+      track(reply.agent);
+      return sendJson(res, 200, reply);
+    }
+    const reply = call.startCall({ lang: String(body.lang || 'en'), visitor: clientIp(req), customer: bookings.publicCustomer(customer) });
+    track(reply.agent);
+    return sendJson(res, 200, reply);
   }
 
   if (is('POST', '/api/call/stt')) {
@@ -249,7 +408,7 @@ async function route(req, res) {
     const started = Date.now();
     const result = await call.handleTurn(body.callId, text, heardLang);
     if (!result) throw new HttpError(404, 'This call has ended. Start a new call.');
-    const a = result.agent;
+    const a = track(result.agent);
     // Callers' words are only logged on your own machine, never by default on a public host.
     if (config.logTurns) console.log(
       `[turn] ${a.callId.slice(0, 6)} heard "${text.trim().slice(0, 70) || '(nothing)'}" -> ${a.status === 'in_progress' ? a.step : a.status}` +
@@ -285,51 +444,91 @@ async function route(req, res) {
 
   if (is('POST', '/api/call/hangup')) {
     const body = await readJson(req);
-    const agent = call.hangUp(body.callId);
+    const agent = track(call.hangUp(body.callId));
     return agent ? sendJson(res, 200, { agent }) : sendJson(res, 404, { error: 'Call not found' });
   }
 
-  if (is('GET', '/api/call/inbox')) {
+  if (is('GET', '/api/call/status')) {
     limit(req, 'desk');
-    const result = call.inboxFor(q('callId'));
+    const result = call.callStatus(q('callId'));
     return result ? sendJson(res, 200, result) : sendJson(res, 404, { error: 'Call not found' });
-  }
-
-  if (is('POST', '/api/call/decision')) {
-    limit(req, 'turn');
-    const body = await readJson(req);
-    const result = call.decide(body.callId, body.decision === 'approve' ? 'approve' : 'decline');
-    if (result.error) throw new HttpError(result.status, result.error);
-    return sendJson(res, 200, result);
   }
 
   /* ---------- the service desk ---------- */
 
   if (is('GET', '/api/desk')) {
     limit(req, 'desk');
-    return sendJson(res, 200, call.deskList(deskIdOf(req)));
+    needStaff(req, url);
+    return sendJson(res, 200, deskOverview());
   }
 
-  if (is('GET', '/api/desk/draft')) {
+  if (is('GET', '/api/desk/events')) {
     limit(req, 'desk');
-    const items = call.draftFinalQuote(q('callId'), deskIdOf(req));
-    return items ? sendJson(res, 200, { items }) : sendJson(res, 404, { error: 'No booking to quote' });
+    needStaff(req, url);
+    return live.subscribe(req, res, { role: 'desk', headers: SECURITY_HEADERS });
   }
 
   if (is('POST', '/api/desk/take')) {
-    limit(req, 'turn');
+    limit(req, 'desk');
+    needStaff(req, url);
     const body = await readJson(req);
-    const result = call.takeCall(body.callId, deskIdOf(req));
-    if (result.error) throw new HttpError(result.status, result.error);
+    const taken = call.takeCall(body.callId);
+    if (taken.status === 404) {
+      // No longer in memory (a restart): take the saved call, so it leaves "Needs a person".
+      const saved = bookings.savedCall(body.callId);
+      if (!saved) throw new HttpError(404, 'Call not found');
+      if (saved.view.status !== 'handoff') throw new HttpError(409, 'This call was not handed over');
+      const agent = { ...saved.view, agentJoinedAt: saved.view.agentJoinedAt || Date.now() };
+      bookings.saveCall(agent, saved.customerId);
+      return sendJson(res, 200, { agent });
+    }
+    const result = ok(taken);
+    track(result.agent);
     return sendJson(res, 200, result);
   }
 
-  if (is('POST', '/api/desk/final-quote')) {
-    limit(req, 'turn');
+  if (is('POST', '/api/desk/remind')) {
+    limit(req, 'desk');
+    needStaff(req, url);
     const body = await readJson(req);
-    const result = call.sendFinalQuote(body.callId, deskIdOf(req), body.items);
-    if (result.error) throw new HttpError(result.status, result.error);
-    return sendJson(res, 200, result);
+    const result = ok(bookings.ring(String(body.bookingId || ''), 'desk'));
+    return sendJson(res, 200, { ring: result.ring, online: live.isOnline(result.ring.customerId) });
+  }
+
+  if (is('POST', '/api/desk/cancel')) {
+    limit(req, 'desk');
+    needStaff(req, url);
+    const body = await readJson(req);
+    return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.cancel(String(body.bookingId || ''), 'desk')).booking) });
+  }
+
+  /* ---------- the mechanic ---------- */
+
+  if (is('GET', '/api/mechanics')) {
+    limit(req, 'desk');
+    needStaff(req, url);
+    return sendJson(res, 200, { mechanics: bookings.mechanicList(q('city') || null) });
+  }
+
+  m = /^\/api\/mechanic\/([\w-]{1,80})\/(jobs|events)$/.exec(pathname);
+  if (m && req.method === 'GET') {
+    limit(req, 'desk');
+    needStaff(req, url);
+    const mech = bookings.getMechanic(m[1]);
+    if (!mech) throw new HttpError(404, 'Mechanic not found');
+    if (m[2] === 'events') return live.subscribe(req, res, { role: 'mechanic', id: mech.id, headers: SECURITY_HEADERS });
+    const card = bookings.mechanicList(mech.city).find((x) => x.id === mech.id);
+    return sendJson(res, 200, { mechanic: card, jobs: bookings.bookingsForMechanic(mech.id) });
+  }
+
+  m = /^\/api\/mechanic\/([\w-]{1,80})\/jobs\/(CF\d{4,8})\/(status|final-quote)$/.exec(pathname);
+  if (m && req.method === 'POST') {
+    limit(req, 'desk'); // staff actions have their own allowance, apart from callers' turns
+    needStaff(req, url);
+    const body = await readJson(req);
+    const [, mechanicId, id, what] = m;
+    const result = what === 'status' ? bookings.mechanicStatus(id, mechanicId, String(body.status || '')) : bookings.sendFinalQuote(id, mechanicId, body.items);
+    return sendJson(res, 200, { job: bookings.mechanicView(ok(result).booking) });
   }
 
   if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
@@ -352,7 +551,18 @@ const server = http.createServer((req, res) => {
   });
 });
 
+// Every change reaches the screens that may see it.
+bookings.events.on('change', live.publish);
+
+// A reminder rings the customer's app a few hours before the visit, if the
+// app is open. Otherwise the desk sees "reminder due" and can ring it.
+function ringDueReminders() {
+  for (const b of bookings.dueReminders()) if (live.isOnline(b.customer.id)) bookings.ring(b.id, 'auto');
+}
+
 function start(port = config.port) {
+  setInterval(ringDueReminders, 60 * 1000).unref();
+  if (!config.staffPasscode) console.warn('[server] STAFF_PASSCODE is not set: the service desk and mechanic screens are open to anyone with the link.');
   return new Promise((resolve) => {
     server.listen(port, () => {
       const actual = server.address().port;

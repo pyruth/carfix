@@ -10,6 +10,10 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY server ./server
 COPY public ./public
 
+# Bookings and customers live in one SQLite file here. Mount a volume or disk
+# on /app/db to keep them across restarts.
+RUN mkdir -p /app/db && chown node:node /app/db
+
 USER node
 EXPOSE 3000
 

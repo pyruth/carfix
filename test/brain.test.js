@@ -45,7 +45,7 @@ test('Claude asks a follow-up question, then picks the job', async () => {
     { ...blank, job_codes: ['ENG-DIAG', 'START-DIAG'], confidence: 'medium', follow_up_question: 'Does it switch off while driving, or only when you stop?', problem_summary: 'Car switches off repeatedly.' },
     { ...blank, job_codes: ['START-DIAG'], confidence: 'high', likely_causes: 'the alternator or battery', problem_summary: 'Switches off at signals; battery light on.' },
   ]);
-  const start = call.startCall({ lang: 'en', deskId: 'b' });
+  const start = call.startCall({ lang: 'en' });
   const first = await call.handleTurn(start.callId, 'my car is getting turned off repeatedly');
   assert.equal(first.say, 'Does it switch off while driving, or only when you stop?');
   assert.equal(first.agent.step, 'problem');
@@ -70,7 +70,7 @@ test('Claude asks a follow-up question, then picks the job', async () => {
 test('No more than two follow-up questions', async () => {
   const ask = { ...blank, job_codes: ['ENG-DIAG'], confidence: 'medium', follow_up_question: 'Any warning light?' };
   fakeClaude([ask, ask, ask]);
-  const start = call.startCall({ lang: 'en', deskId: 'b' });
+  const start = call.startCall({ lang: 'en' });
   await call.handleTurn(start.callId, 'strange problem');
   await call.handleTurn(start.callId, 'not sure');
   const third = await call.handleTurn(start.callId, 'still not sure');
@@ -81,7 +81,7 @@ test('No more than two follow-up questions', async () => {
 test('If Claude fails, refuses or is cut off, the rules carry the call', async () => {
   for (const failure of [new Error('network down'), { stop_reason: 'refusal' }, { stop_reason: 'max_tokens' }]) {
     fakeClaude([failure]);
-    const start = call.startCall({ lang: 'en', deskId: 'b' });
+    const start = call.startCall({ lang: 'en' });
     const r = await call.handleTurn(start.callId, 'AC is not cooling');
     assert.equal(r.agent.understoodBy, 'rules');
     assert.equal(r.agent.job.code, 'AC-SVC');
@@ -93,7 +93,7 @@ test('A "no" heard by the rules can never become a booking', async () => {
     { ...blank, job_codes: ['WASH'], confidence: 'high', car: 'Volkswagen Polo', area: 'BTM Layout' },
     { ...blank, yes_no: 'yes' },
   ]);
-  const start = call.startCall({ lang: 'en', deskId: 'b' });
+  const start = call.startCall({ lang: 'en' });
   const quoted = await call.handleTurn(start.callId, 'wash my Polo in BTM');
   assert.equal(quoted.agent.step, 'choose');
   const r = await call.handleTurn(start.callId, 'no, do not book');
@@ -102,30 +102,28 @@ test('A "no" heard by the rules can never become a booking', async () => {
 
 test('An emergency heard by either side transfers', async () => {
   fakeClaude([{ ...blank, emergency: true, handoff_note: 'Smoke and burning smell from the bonnet on Hosur Road.' }]);
-  const start = call.startCall({ lang: 'en', deskId: 'b' });
+  const start = call.startCall({ lang: 'en' });
   const r = await call.handleTurn(start.callId, 'there is smoke coming from the bonnet');
   assert.equal(r.agent.handoffReason, 'emergency');
   assert.equal(r.agent.handoffNote, 'Smoke and burning smell from the bonnet on Hosur Road.');
 });
 
-test('Claude saying "suggested" with a yes does not undo the caller\'s switch', async () => {
-  fakeClaude([
-    { ...blank, job_codes: ['BRK-SVC'], confidence: 'high', car: 'Toyota Innova', area: 'Koramangala' },
-    { ...blank, yes_no: 'yes', choice: 'suggested' },
-  ]);
-  const start = call.startCall({ lang: 'en', deskId: 'b' });
-  const quoted = await call.handleTurn(start.callId, 'brake noise on my Innova in Koramangala');
-  const cheapest = quoted.agent.quote.options.find((o) => o.tags.includes('cheapest'));
-  await call.handleTurn(start.callId, 'the cheapest one');
-  const requests = fakeClaude([{ ...blank, yes_no: 'yes', choice: 'suggested' }]);
+test('Claude\'s yes after a change of time books the new time', async () => {
+  fakeClaude([{ ...blank, job_codes: ['BRK-SVC'], confidence: 'high', car: 'Toyota Innova', area: 'Koramangala' }]);
+  const start = call.startCall({ lang: 'en' });
+  await call.handleTurn(start.callId, 'brake noise on my Innova in Koramangala');
+  const moved = await call.handleTurn(start.callId, 'tomorrow evening');
+  assert.equal(moved.agent.offer.slot, 'tomorrow, 5 to 7 pm');
+  const requests = fakeClaude([{ ...blank, yes_no: 'yes' }]);
   const booked = await call.handleTurn(start.callId, 'that works for me'); // the rules are unsure, so Claude answers
   assert.equal(requests.length, 1, 'Claude was asked');
-  assert.equal(booked.agent.booking.garage, cheapest.garage);
+  assert.equal(booked.agent.status, 'booked');
+  assert.equal(booked.agent.booking.slot, 'tomorrow, 5 to 7 pm');
 });
 
 test('Claude is skipped when the rules are already sure (faster turns)', async () => {
   const requests = fakeClaude([{ ...blank, job_codes: ['AC-SVC'], confidence: 'high' }]);
-  const start = call.startCall({ lang: 'en', deskId: 'b' });
+  const start = call.startCall({ lang: 'en' });
   await call.handleTurn(start.callId, 'my AC is not cooling');
   assert.equal(requests.length, 1, 'the problem goes to Claude');
   const car = await call.handleTurn(start.callId, 'Swift');

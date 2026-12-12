@@ -10,7 +10,7 @@
     "sweep": "node scripts/sweep.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.5"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0"

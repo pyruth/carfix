@@ -1,0 +1,13 @@
+{
+  "_note": "The rules the call and the screens follow. Change a number here and every screen and spoken line follows it. Prices still come from catalogue.json.",
+  "visitFee": 299,
+  "visitFeeWhen": "at_visit",
+  "visitFeeFor": "inspect_jobs",
+  "slotStarts": [9, 11, 13, 15, 17],
+  "slotHours": 2,
+  "daysAhead": 14,
+  "mechanicsPerGarage": 2,
+  "reminderHoursBefore": 4,
+  "ringSeconds": 45,
+  "customerCanCancelUntil": "arrived"
+}

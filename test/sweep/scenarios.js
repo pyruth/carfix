@@ -13,7 +13,7 @@
  * own; it is still run in both modes, and only checked when Claude is on.
  */
 
-// The lines that get each language to the three quotes.
+// The lines that get each language to the price and the offered time.
 const QUOTE = {
   en: ['My AC is not cooling', 'Swift', 'Koramangala'],
   hi: ['मेरी गाड़ी का एसी ठंडा नहीं कर रहा', 'स्विफ्ट', 'कोरमंगला'],
@@ -40,7 +40,7 @@ const scenarios = [
   { id: 'en-pincode', lang: 'en', lines: ['brakes are bad', 'Swift', '560034'], expect: { notBooked: true } },
   { id: 'en-only-city', lang: 'en', lines: ['AC not cooling', 'Swift', 'Bangalore'], expect: { notHandoff: true } },
   { id: 'en-city-covered', lang: 'en', lines: ['AC not cooling', 'Creta', 'Andheri Mumbai'], expect: { step: 'choose', city: 'Mumbai' } },
-  { id: 'en-city-not-covered', lang: 'en', lines: ['AC not cooling', 'Swift', 'Gomti Nagar, Lucknow'], expect: { handoff: 'no_coverage' } },
+  { id: 'en-city-not-covered', lang: 'en', lines: ['AC not cooling', 'Swift', 'Gomti Nagar, Lucknow'], expect: { status: 'not_served' } },
   { id: 'en-bike', lang: 'en', lines: ['my bike tyre is punctured'], expect: { notBooked: true }, claudeOnly: true },
   { id: 'en-multi-problem', lang: 'en', lines: ['AC is not cooling and the brakes are squeaking'], expect: { jobs: ['AC-SVC', 'BRK-SVC'] } },
   { id: 'en-stt-stutter', lang: 'en', lines: ['the the uh car car AC AC not not cooling'], expect: { jobs: ['AC-SVC'] } },
@@ -111,7 +111,7 @@ const scenarios = [
   { id: 'hi-cheapest', lang: 'hi', lines: quoted('hi', 'सबसे सस्ता वाला', 'हाँ'), expect: { status: 'booked' } },
   { id: 'hi-change-car', lang: 'hi', lines: quoted('hi', 'गाड़ी स्विफ्ट नहीं, क्रेटा है'), expect: { car: 'Creta' } },
   { id: 'hi-delhi', lang: 'hi', lines: ['ब्रेक से आवाज़ आ रही है', 'होंडा सिटी', 'करोल बाग, दिल्ली'], expect: { step: 'choose', city: 'Delhi NCR' } },
-  { id: 'hi-lucknow', lang: 'hi', lines: ['ब्रेक से आवाज़ आ रही है', 'होंडा सिटी', 'गोमती नगर लखनऊ'], expect: { handoff: 'no_coverage' } },
+  { id: 'hi-lucknow', lang: 'hi', lines: ['ब्रेक से आवाज़ आ रही है', 'होंडा सिटी', 'गोमती नगर लखनऊ'], expect: { status: 'not_served' } },
   { id: 'hi-khat-khat', lang: 'hi', lines: ['गाड़ी में से खट खट की आवाज़ आ रही है'], expect: { notHandoff: true, step: 'car', orAsks: true } },
 
   /* ---------- Kannada ---------- */
@@ -124,7 +124,7 @@ const scenarios = [
   { id: 'kn-no-twice', lang: 'kn', lines: quoted('kn', 'ಬೇಡ', 'ಬೇಡ'), expect: { status: 'quoted' } },
   { id: 'kn-tomorrow-morning', lang: 'kn', lines: quoted('kn', 'ನಾಳೆ ಬೆಳಿಗ್ಗೆ ಬರ್ತೀರಾ?'), expect: { say: /ನಾಳೆ/, step: 'choose' } },
   { id: 'kn-cheapest', lang: 'kn', lines: quoted('kn', 'ಕಡಿಮೆ ಬೆಲೆಯದು', 'ಹೌದು'), expect: { status: 'booked' } },
-  { id: 'kn-mysore', lang: 'kn', lines: ['ಎಸಿ ಕೆಲಸ ಮಾಡ್ತಿಲ್ಲ', 'ಸ್ವಿಫ್ಟ್', 'ಮೈಸೂರು'], expect: { handoff: 'no_coverage' } },
+  { id: 'kn-mysore', lang: 'kn', lines: ['ಎಸಿ ಕೆಲಸ ಮಾಡ್ತಿಲ್ಲ', 'ಸ್ವಿಫ್ಟ್', 'ಮೈಸೂರು'], expect: { status: 'not_served' } },
 
   /* ---------- Tamil ---------- */
   { id: 'ta-happy', lang: 'ta', lines: quoted('ta', 'ஆமா'), expect: { status: 'booked', lang: 'ta', city: 'Chennai' } },
@@ -135,7 +135,7 @@ const scenarios = [
   { id: 'ta-no-twice', lang: 'ta', lines: quoted('ta', 'வேண்டாம்', 'வேண்டாம்'), expect: { status: 'quoted' } },
   { id: 'ta-tomorrow-evening', lang: 'ta', lines: quoted('ta', 'நாளைக்கு சாயங்காலம் வர முடியுமா?'), expect: { step: 'choose', say: /நாளை/ } },
   { id: 'ta-bangalore-variant', lang: 'ta', lines: ['ஏசி வேலை செய்யல', 'க்ரெட்டா', 'கோரமங்களா'], expect: { step: 'choose', city: 'Bengaluru' }, claudeOnly: true },
-  { id: 'ta-madurai', lang: 'ta', lines: ['ஏசி வேலை செய்யல', 'ஸ்விஃப்ட்', 'மதுரை'], expect: { handoff: 'no_coverage' } },
+  { id: 'ta-madurai', lang: 'ta', lines: ['ஏசி வேலை செய்யல', 'ஸ்விஃப்ட்', 'மதுரை'], expect: { status: 'not_served' } },
   { id: 'ta-short-ok-stays', lang: 'ta', lines: quoted('ta', 'ok'), expect: { lang: 'ta' } },
 
   /* ---------- Telugu ---------- */

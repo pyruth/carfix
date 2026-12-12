@@ -117,7 +117,7 @@ const STEP_NOTES = {
   car: 'We just asked which car it is.',
   area: 'We just asked which area and city they are in.',
   city: 'We just asked which city their area is in.',
-  choose: 'We just read an estimate and suggested a garage, and asked whether to book it or pick the cheapest, best rated or earliest.',
+  choose: 'We just read a price range and offered a visit time, and asked whether to book it. They may say yes, no, or ask for another day or time.',
 };
 
 function buildTurnMessage({ text, step, transcript, known, followUpsLeft }) {

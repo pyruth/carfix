@@ -62,6 +62,11 @@ const config = {
   maxTurns: num('MAX_TURNS_PER_CALL', EVENT ? 30 : 20), // a call cannot run on and on
   maxListenSec: num('MAX_LISTEN_SEC_PER_CALL', EVENT ? 300 : 120), // Sarvam listening per call; then the browser's voice
   logTurns: process.env.LOG_TURNS ? /^(1|true|yes)$/i.test(process.env.LOG_TURNS) : process.env.NODE_ENV !== 'production',
+
+  // Bookings, customers and call history. A file on disk; ':memory:' keeps nothing.
+  databaseFile: str('DATABASE_FILE', path.join(__dirname, '..', 'db', 'carfix.sqlite')),
+  // The service desk and mechanic screens ask for this. Empty: open (only for your own machine).
+  staffPasscode: str('STAFF_PASSCODE'),
 };
 
 config.claudeEnabled = Boolean(config.anthropicKey);

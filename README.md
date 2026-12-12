@@ -2,7 +2,7 @@
 
 **Car trouble? Just say it. We'll fix it.**
 
-A voice desk for doorstep car repair, for car owners across India. A car owner calls and describes the problem in Kannada, Hindi, Tamil, Telugu, English or a mix. The assistant asks a follow-up question if it needs to, gives an estimate, sends three garage quotes to the caller's phone, and books a mechanic. All of that happens in one call.
+A voice desk for doorstep car repair, for car owners across India. A car owner calls and describes the problem in Kannada, Hindi, Tamil, Telugu, English or a mix. The assistant asks a follow-up question if it needs to, says the price range and a visit time, and books a mechanic. All of that happens in one call. The booking then appears in the CarFix app, where the customer adds the exact spot, can move the time, and approves the mechanic's final price.
 
 Emergencies, complaints, and anything it cannot understand go to a person, with a written summary, so the caller never repeats themselves.
 
@@ -13,14 +13,14 @@ Built for Build for Bharat (Scaler x Wispr Flow), Round 2. Theme: Livelihoods an
 
 ## Run it
 
-You need Node 20 or newer.
+You need Node 22.5 or newer (bookings use Node's built-in SQLite).
 
 ```bash
 npm install
 npm start
 ```
 
-Open **http://localhost:3000** in Chrome or Edge, press **Call CarFix**, allow the microphone and speak.
+Open **http://localhost:3000** in Chrome or Edge, enter a number and city once, press **Call CarFix**, allow the microphone and speak. The team's screens are at **/desk** and **/mechanic**; set `STAFF_PASSCODE` in `.env` to lock them.
 
 With no keys, the whole call still works on the built-in rules and the browser's own voice. To switch on Claude and Sarvam, copy `.env.example` to `.env`, add your keys, and restart.
 
@@ -33,21 +33,23 @@ docker compose up --build
 ## What a call looks like
 
 1. **The problem, in the caller's words.** "My car keeps switching off at signals." If it is unclear, Claude asks up to two short questions a service advisor would ask, such as "Does it switch off while driving, or only when you stop?".
-2. **Car, area and city.** Asked only if the caller has not already said them. Quotes come from garages in the caller's city (10 sample cities). If the area is not recognised, the assistant asks "Which city is that in?" once; a city with no partner garages yet is transferred to a person.
-3. **An estimate, then three quotes by message.** The caller hears a short answer: the price (or the ₹299 visit fee when a mechanic must look first), and one suggested garage with a time. All three quotes (lowest price, best rated, earliest visit) arrive on their phone with the details.
-   - **Clear jobs** (AC service, battery, tyres, general service) get a price.
-   - **Unclear problems** get an inspection visit (₹299) with a repair range.
+2. **Car, area and city.** Asked only if the caller has not already said them. A returning caller is asked once, "Is the car in Anna Nagar again?". The mechanic comes from a partner garage near that area (10 sample cities). A city we do not serve yet is told so kindly and saved on the desk's "not serviceable now" list.
+3. **A price range and a time.** The caller hears the usual price ("Brake repair usually costs 2,700 to 6,400 rupees") and the first free two-hour window, then "Shall I book it?". Garage names are never said; the customer sees the mechanic's first name and experience.
+   - **Clear jobs** (AC service, battery, brakes, general service) get a price range and no visit fee.
+   - **Unclear problems** get an inspection visit: ₹299, paid at the visit.
    - **Clutch and body work** need a workshop, so the garage picks the car up and drops it back.
-4. **Booking by voice.** "Yes" books the suggested garage. "Cheapest", "earliest", "the second one" or the garage's name switches first. "Tomorrow evening", "day after tomorrow morning" or "that time doesn't work" moves the visit to another free slot.
-5. **The real price, approved by the caller.** At the visit, the mechanic enters the final quote on the service desk. It reaches the caller's phone, and nothing starts until they approve.
+4. **Booked on the call.** "Yes" books it. "Tomorrow evening", "day after tomorrow morning" or "that time doesn't work" offers another free window first.
+5. **After the call, in the app.** The booking is already there. The customer adds the exact spot (typed, or the phone's location) and can move the time on a calendar; otherwise the time from the call stands.
+6. **A reminder call.** About four hours before the visit, the app rings: keep it, change the time, or cancel, by voice. The desk can ring it any time.
+7. **The real price, approved in the app.** At the visit, the mechanic enters the final price on their phone. It reaches the customer's app, and nothing starts until they approve.
 
 ### Real callers do not go in a straight line
 
 | The caller says | What happens |
 |---|---|
 | "Actually it's the brakes, not the AC" | The problem is replaced; the rest is kept |
-| "And the AC is also not cooling" (even after the quotes) | The problem is added; one visit, one combined quote |
-| "Change the car to Creta" / "I'm in Andheri, Mumbai" | Updated, and new quotes if they were already given |
+| "And the AC is also not cooling" (even after the price) | The problem is added; one visit, one combined price |
+| "Change the car to Creta" / "I'm in Andheri, Mumbai" | Updated, and a new price if one was already given |
 | "Go back" | The previous question again |
 | "Why ₹299?", "How long will it take?", "When do I pay?" | A fixed, approved answer, then back to where the call was |
 | "Repeat that" | The last question again |
@@ -69,12 +71,13 @@ The AI never writes these answers itself: it only picks which approved answer fi
 
 During a transfer the call stays open and the phone shows what was shared. Someone on the service desk presses **Take this call**, and the phone shows they are on the line. If nobody takes it within 45 seconds, the caller is told the team will call back.
 
-## The screen
+## Three screens
 
-- **Left, the caller's phone.** A home screen with a call button. During a call it shows a voice circle that moves with whoever is speaking, live captions, and a Messages app where the quotes, the booking and the final price arrive.
-- **Right, the service desk.** What the team sees.
-  - **Live call:** the job card fills in while the caller speaks: their words, Claude's summary, the likely job, car, area, the three quotes and the booking. After a booking it shows the mechanic's final-quote form.
-  - **All calls:** every call from this browser, with how many were booked by the AI and how many went to the team.
+- **The customer app** (`/`). Sign up once with a number and city, then call. After the call: the booking with the mechanic's first name, the exact spot, a calendar to move the time, the price, the final price to approve, and incoming reminder calls. On a phone it fills the screen; on a laptop it sits in a phone frame.
+- **The service desk** (`/desk`, passcode). Live calls as they happen, calls handed to a person (with **Take this call**), every booking with its status, reminder calls ("Call now"), and the "not serviceable now" list of cities to open next.
+- **The mechanic app** (`/mechanic`, passcode). Pick a mechanic, see today's and upcoming jobs with the customer's spot and what they said, then **On my way**, **Arrived**, and the final price, which goes straight to the customer's app.
+
+All three update live (server-sent events), with a slower refresh as a fallback.
 
 ## How it works
 
@@ -92,8 +95,9 @@ microphone -> detects when you pause -> Sarvam speech-to-text (language detected
                                         prices from the price database, never from the AI
                                           |
 speaker  <- Sarvam text-to-speech     <-  fixed reply templates in 5 languages
-phone    <- messages (quotes, booking, final price)
-desk     <- live job card
+                                        bookings: customers, mechanics, times (SQLite)
+                                          |
+app, desk, mechanic  <- live updates (server-sent events)
 ```
 
 | Part | File | What it does |
@@ -104,7 +108,11 @@ desk     <- live job card
 | Prices | `server/pricing.js`, `server/data/catalogue.json` | 15 job codes, 119 sample garages in 10 cities (made by `scripts/build-cities.js`), car sizes, city price levels, time slots |
 | Listening and speaking | `server/speech.js` | Sarvam `saaras:v4`, and a recommended `bulbul` voice per language, spoken sentence by sentence |
 | What the assistant says | `server/phrases.js` | Every reply and message, in 5 languages |
-| The page | `public/` | Phone, voice capture, messages and service desk |
+| Bookings | `server/bookings.js`, `server/db.js`, `server/data/policy.json` | Customers, mechanics, two-hour windows, the visit fee, changes, reminders; one SQLite file |
+| Live updates | `server/live.js` | Sends each change to the screens allowed to see it |
+| The screens | `public/` | The customer app, voice capture, the service desk and the mechanic app |
+
+The voice engine and the bookings meet in a short list of functions: see [docs/CONTRACT.md](docs/CONTRACT.md).
 
 ### Safety design
 
@@ -112,7 +120,7 @@ desk     <- live job card
 - **Two ears for danger.** An emergency heard by either Claude or the rules transfers the call.
 - **"No" always wins.** A "no" heard by the rules can never become a booking, whatever Claude thinks.
 - **Nothing breaks when an API is down.** If Claude is slow, fails or refuses, that turn uses the rules. If Sarvam fails, the browser's voice takes over.
-- **Every price label is true.** "Lowest price", "best rated" and "earliest" are worked out after the three garages are picked, so they are always accurate.
+- **Never two jobs at once.** One mechanic, one booking per window, checked again at the moment of booking; if someone took it a second earlier, the caller is offered the next free time.
 
 ## API keys and security
 
@@ -127,7 +135,7 @@ desk     <- live job card
   - if Sarvam or Claude reports its credit is used up, the app stops using it until the next day
 
   When any limit is reached, the call carries on with the free built-in rules and the browser's voice, and a pop-up tells the caller why. On a local build (localhost, or any address with `?status`), the top of the page shows which engines are on and how many AI calls are left today. Also set a spend limit in the Anthropic console (this project uses $10).
-- Each browser's service desk only sees its own calls, so visitors cannot read each other's demo calls.
+- The service desk and mechanic screens need `STAFF_PASSCODE`. A customer sees only their own bookings, through a sign-in token kept on their phone (the server stores only its hash).
 - What callers say is not written to the server log in production, so a public host keeps no record of it.
 - The page sends strict security headers (Content Security Policy, no framing, microphone only for this site).
 - After the hackathon, rotate (replace) the keys.
@@ -138,8 +146,9 @@ The microphone only works on `https://` (or `localhost`), so use a host that giv
 
 1. Push the repo to GitHub. `.env` stays on your machine.
 2. Create a web service from the repo, built from the `Dockerfile` or with `npm install` / `npm start`.
-3. In the host's settings, add `ANTHROPIC_API_KEY`, `SARVAM_API_KEY` and `TRUST_PROXY=true`.
-4. Open the HTTPS link in Chrome and make a test call.
+3. In the host's settings, add `ANTHROPIC_API_KEY`, `SARVAM_API_KEY`, `STAFF_PASSCODE` and `TRUST_PROXY=true`.
+4. Bookings live in a SQLite file in `/app/db`. To keep them across restarts, mount a disk there (on Render this needs a paid plan; on the free plan bookings reset when the app restarts or sleeps).
+5. Open the HTTPS link in Chrome and make a test call.
 
 ## Settings
 
@@ -164,6 +173,8 @@ All optional. See `.env.example`.
 | `EVENT_MODE` | `false` | For a demo day: changes the defaults of the five rows above to 250, 250, 30, 300 and 10 |
 | `LOG_TURNS` | on locally, off in production | Print what each caller said to the server log |
 | `TRUST_PROXY` | `false` | Set `true` behind a host's proxy |
+| `STAFF_PASSCODE` | empty | Passcode for `/desk` and `/mechanic`. Empty leaves them open: only on your own machine |
+| `DATABASE_FILE` | `db/carfix.sqlite` | Where bookings are kept. `:memory:` keeps nothing |
 | `BRAND_NAME` | `CarFix` | Name spoken and shown |
 | `PORT` | `3000` | Port |
 | `NODE_ENV` | `production` in Docker | `production` turns off logging what callers say (unless `LOG_TURNS` is set) |
@@ -174,13 +185,15 @@ All optional. See `.env.example`.
 npm test
 ```
 
-187 tests cover:
+196 tests cover:
 - whole calls in all five languages, in 10 cities
 - 112 off-script calls a mentor might make (`test/sweep/scenarios.js`): mixed languages, "are you a robot?", two problems at once, haggling, silence, rudeness, prompt injection, wrong numbers. Every reply must be in the caller's script with no gaps or template text
 - callers who change their mind, add a second problem, ask questions, want another time, or go off topic
 - the safety rules (brakes not working in every language, no false alarms on "stuck" or "urgent")
 - pricing and time slots
-- the mechanic's final quote and approval
+- bookings: free windows, one job per mechanic, moving and cancelling, the visit fee, reminders
+- the customer app's routes: sign-up, exact spot, time changes, privacy between customers
+- the mechanic's steps, the final price and the customer's approval, and the reminder call
 - Claude and Sarvam, using stand-ins, so the tests are free and need no keys
 - the server's security (keys never sent, no path tricks, rate limits)
 
@@ -196,7 +209,8 @@ SWEEP_MAX_USD=1 npm run sweep    # a lower spend limit
 
 - **A real phone number.** The call runs in a web page. A production version would sit behind a telephone line (for example Exotel or Twilio) using the same server.
 - **Real garages and prices.** Garages, ratings and prices are sample data. Real ones would come from partner garages' rate cards, and every mechanic's final price would make the next estimate more accurate.
-- **Real messages.** Quotes and bookings appear in a simulated Messages app. WhatsApp needs Meta business verification, and Indian SMS needs DLT registration.
+- **Real messages.** The booking lives in the CarFix app; "Send it on WhatsApp" is marked coming soon. WhatsApp needs Meta business verification, and Indian SMS needs DLT registration.
+- **Verifying the number.** Sign-up takes the number on trust (no OTP yet).
+- **Paying in the app.** The ₹299 visit fee and the repair are paid at the visit.
 - **Interrupting the assistant by voice.** Tap the circle to skip a reply, or type.
-- **Lasting storage.** Calls are kept in memory for 12 hours.
 - **Keeping the free host awake.** The free Render plan sleeps when nobody has visited for a while, so the first visit after that can take about 50 seconds to load. On finale day (13 Dec 2026), `.github/workflows/keep-awake.yml` pings the link every 10 minutes; set the `CARFIX_URL` repository variable to the live link. A ping fails, and GitHub emails the repo owner, if `/api/health` says Claude or Sarvam is not `on` (rejected key, used-up credit or the daily limit).

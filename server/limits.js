@@ -14,7 +14,8 @@ const BASE = {
   start: { capacity: 12, perMinute: 2 }, // new calls
   turn: { capacity: 120, perMinute: 30 }, // things said on a call
   audio: { capacity: 120, perMinute: 30 }, // speech to text and text to speech
-  desk: { capacity: 240, perMinute: 120 }, // service desk refreshes
+  desk: { capacity: 240, perMinute: 120 }, // screen refreshes
+  account: { capacity: 10, perMinute: 2 }, // sign-ups
 };
 const GROUPS = Object.fromEntries(
   Object.entries(BASE).map(([name, r]) => [name, { capacity: r.capacity * config.rateLimitScale, perMinute: r.perMinute * config.rateLimitScale }]),

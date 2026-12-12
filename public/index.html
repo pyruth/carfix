@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CarFix</title>
-  <meta name="description" content="Call in your own language, hear an estimate and book a doorstep mechanic, all in one call.">
+  <meta name="description" content="Call in your own language, hear the price and book a doorstep mechanic, all in one call.">
   <meta name="theme-color" content="#e9ecef">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f2c230'/%3E%3Crect x='2.5' y='2.5' width='27' height='27' rx='5' fill='none' stroke='%2314171a' stroke-width='2.5'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='Arial,sans-serif' font-weight='800' font-size='14' fill='%2314171a'%3ECF%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -24,7 +24,7 @@
   <main class="stage">
     <!-- ============ the caller's phone ============ -->
     <section class="device" aria-label="Caller's phone">
-      <div class="phone" id="phone" data-screen="home" data-phase="idle">
+      <div class="phone" id="phone" data-screen="loading" data-phase="idle">
         <div class="island" aria-hidden="true"></div>
         <div class="statusbar" aria-hidden="true">
           <span id="clock">9:41</span>
@@ -41,29 +41,57 @@
           <span class="banner-time">now</span>
         </button>
 
-        <!-- home -->
-        <div class="screen screen-home" id="screenHome">
+        <!-- sign up: once, like a phone line that knows the number -->
+        <div class="screen screen-signup" id="screenSignup">
           <p class="eyebrow"><span class="dot"></span>Doorstep car repair</p>
           <h1 class="hero">Car trouble?<br>Just say it.</h1>
-          <p class="hero-sub" id="heroSub"><b>We'll fix it.</b> Speak Kannada, Hindi, Tamil, Telugu or English, hear an estimate, and book a mechanic in one call.</p>
+          <p class="hero-sub">Tell us your number and city once. When you call, we know it is you, the way a phone line would.</p>
+          <form class="signup" id="signupForm" novalidate>
+            <label class="field">
+              <span>Mobile number</span>
+              <span class="tel-input"><b>+91</b><input id="suPhone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14" placeholder="98450 12345"></span>
+            </label>
+            <label class="field">
+              <span>Your name <i>optional</i></span>
+              <input id="suName" type="text" autocomplete="given-name" maxlength="40" placeholder="So we can greet you">
+            </label>
+            <label class="field">
+              <span>City</span>
+              <select id="suCity" required></select>
+            </label>
+            <label class="field" id="suOtherWrap" hidden>
+              <span>Which city?</span>
+              <input id="suOther" type="text" maxlength="40" placeholder="Your city">
+            </label>
+            <p class="form-error" id="suError" role="alert" hidden></p>
+            <button type="submit" class="call-btn quiet" id="suGo">Continue</button>
+            <button type="button" class="link-btn" id="suSkip">Continue without a number</button>
+          </form>
+        </div>
 
-          <fieldset class="langs">
+        <!-- home -->
+        <div class="screen screen-home" id="screenHome">
+          <div class="home-top">
+            <p class="eyebrow"><span class="dot"></span><span id="hello">Doorstep car repair</span></p>
+            <button type="button" class="link-btn small" id="signOut">Not you?</button>
+          </div>
+          <h1 class="hero">Car trouble?<br>Just say it.</h1>
+          <p class="hero-sub" id="heroSub"><b>We'll fix it.</b> Speak Kannada, Hindi, Tamil, Telugu or English, hear the price, and book a mechanic in one call.</p>
+          <p class="not-served" id="notServed" hidden></p>
+          <button type="button" class="next-visit" id="nextVisit" hidden></button>
+
+          <fieldset class="langs" id="langPick">
             <legend id="langLegend">Start in</legend>
             <div class="lang-row" id="langs"></div>
           </fieldset>
-
-          <figure class="try">
-            <figcaption>Try saying</figcaption>
-            <blockquote id="sample"></blockquote>
-          </figure>
 
           <div class="dial">
             <button type="button" class="call-btn" id="callBtn">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
               <span>Call <span class="brand-name">CarFix</span></span>
             </button>
-            <p class="fine" id="homeFine">Uses your microphone. Prices are sample data.</p>
-            <button type="button" class="link-btn" id="homeInbox" hidden>View messages</button>
+            <p class="fine" id="homeFine">Uses your microphone. Prices and mechanics are sample data.</p>
+            <button type="button" class="link-btn" id="homeBookings" hidden>Your bookings</button>
           </div>
         </div>
 
@@ -102,9 +130,9 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.39.39.39 1.02 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
               <span>End</span>
             </button>
-            <button type="button" class="ctl" id="toInboxBtn">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7l-4 4V6a2 2 0 0 1 1-2z"/></svg>
-              <span>Messages</span>
+            <button type="button" class="ctl" id="toBookingsBtn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2zm12 8H5v10h14zM8 12h3v3H8z"/></svg>
+              <span>Bookings</span>
               <span class="badge" id="ctlBadge" hidden></span>
             </button>
           </div>
@@ -121,23 +149,55 @@
             <p class="ended-title" id="endedTitle">Call ended</p>
             <p class="ended-sub" id="endedSub"></p>
             <div class="ended-actions">
-              <button type="button" class="pill-btn" id="endedInbox">Open messages</button>
-              <button type="button" class="pill-btn primary" id="endedNew">New call</button>
+              <button type="button" class="pill-btn" id="endedNew">New call</button>
+              <button type="button" class="pill-btn primary" id="endedBooking" hidden>Add the exact spot</button>
             </div>
           </div>
         </div>
 
-        <!-- messages -->
-        <div class="screen screen-inbox" id="screenInbox">
+        <!-- a reminder call ringing -->
+        <div class="screen screen-ring" id="screenRing">
+          <div class="ring-who">
+            <span class="avatar big" aria-hidden="true">CF</span>
+            <b class="brand-name">CarFix</b>
+            <span>is calling about your visit</span>
+            <span class="ring-when" id="ringWhen"></span>
+          </div>
+          <div class="ring-actions">
+            <button type="button" class="ring-btn decline" id="ringDecline" aria-label="Decline">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.39.39.39 1.02 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+              <span>Decline</span>
+            </button>
+            <button type="button" class="ring-btn answer" id="ringAnswer" aria-label="Answer">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
+              <span>Answer</span>
+            </button>
+          </div>
+          <p class="fine">Keep it, change the time, or cancel: just say it.</p>
+        </div>
+
+        <!-- bookings -->
+        <div class="screen screen-bookings" id="screenBookings">
           <div class="inbox-head">
-            <button type="button" class="back" id="inboxBack" aria-label="Back">
+            <button type="button" class="back" id="bookingsBack" aria-label="Back">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>
             </button>
-            <span class="avatar small" aria-hidden="true">CF</span>
-            <div><b class="brand-name">CarFix</b><span class="verified">Verified business</span></div>
+            <div><b>Your bookings</b><span class="verified" id="bookingsWho"></span></div>
           </div>
-          <ol class="thread" id="thread" aria-label="Messages from CarFix" aria-live="polite"></ol>
-          <p class="thread-empty" id="threadEmpty">No messages yet. Your quotes arrive here during the call.</p>
+          <ol class="booking-list" id="bookingList" aria-live="polite"></ol>
+          <p class="thread-empty" id="bookingsEmpty">No bookings yet. Call us and book a mechanic in one call.</p>
+        </div>
+
+        <!-- one booking -->
+        <div class="screen screen-booking" id="screenBooking">
+          <div class="inbox-head">
+            <button type="button" class="back" id="bookingBack" aria-label="Back to bookings">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>
+            </button>
+            <div><b id="bookingTitle">Booking</b><span class="verified" id="bookingSub"></span></div>
+          </div>
+          <div class="booking-body" id="bookingBody" aria-live="polite"></div>
+          <div class="sheet" id="timeSheet" role="dialog" aria-modal="true" aria-labelledby="timeSheetTitle" hidden></div>
         </div>
 
         <nav class="tabbar" id="tabbar" aria-label="Phone">
@@ -145,9 +205,9 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
             <span>Call</span>
           </button>
-          <button type="button" data-tab="inbox" id="tabInbox">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7l-4 4V6a2 2 0 0 1 1-2z"/></svg>
-            <span>Messages</span>
+          <button type="button" data-tab="bookings" id="tabBookings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2zm12 8H5v10h14zM8 12h3v3H8z"/></svg>
+            <span>Bookings</span>
             <span class="badge" id="tabBadge" hidden></span>
           </button>
         </nav>
@@ -161,40 +221,21 @@
       </dialog>
     </section>
 
-    <!-- ============ the service desk ============ -->
-    <section class="desk" aria-labelledby="deskTitle">
-      <div class="desk-head">
-        <div>
-          <h2 id="deskTitle">Service desk</h2>
-          <p>What your team sees, live, while the caller talks.</p>
-        </div>
-        <div class="tabs" role="tablist" aria-label="Service desk views">
-          <button type="button" role="tab" id="tabLive" aria-selected="true" aria-controls="panelLive">Live call</button>
-          <button type="button" role="tab" id="tabAll" aria-selected="false" aria-controls="panelAll">All calls <span class="count" id="allCount">0</span></button>
-        </div>
-      </div>
-
-      <div class="panel" id="panelLive" role="tabpanel" aria-labelledby="tabLive">
-        <div class="empty" id="liveEmpty">
-          <div class="empty-art" aria-hidden="true">
-            <span class="plate small">CF</span>
-            <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
-          </div>
-          <h3>No call yet</h3>
-          <p>Start a call on the phone. The job card fills in while the caller speaks: the problem, the car, the area, three garage quotes and the booking.</p>
-        </div>
-        <article class="jobcard" id="jobcard" hidden></article>
-      </div>
-
-      <div class="panel" id="panelAll" role="tabpanel" aria-labelledby="tabAll" hidden>
-        <div class="kpis" id="kpis"></div>
-        <div class="calls" id="callsList"></div>
-      </div>
-    </section>
+    <!-- ============ the other two screens (desktop only) ============ -->
+    <aside class="guide" aria-labelledby="guideTitle">
+      <h2 id="guideTitle">One booking, three screens</h2>
+      <p>Call on the phone. The booking appears on the team's desk and on the mechanic's phone as you speak.</p>
+      <ol class="screens">
+        <li class="here"><b>Customer app</b><span>This phone. Call, book, add the exact spot, approve the final price.</span></li>
+        <li><a href="/desk" target="_blank" rel="noopener"><b>Service desk</b><span>Live calls, handovers to a person, bookings, reminder calls, and the "not serviceable now" list.</span></a></li>
+        <li><a href="/mechanic" target="_blank" rel="noopener"><b>Mechanic app</b><span>Today's jobs, where to go, on my way, arrived, and the final price for the customer to approve.</span></a></li>
+      </ol>
+      <p class="guide-fine">Open this page on your own phone to try it for real. Garages, mechanics and prices are sample data.</p>
+    </aside>
   </main>
 
   <footer class="foot">
-    <p>Prototype for Build for Bharat. Garages, ratings and prices are sample data. Best in Chrome or Edge.</p>
+    <p>Built for Build for Bharat. Garages, mechanics and prices are sample data. Best in Chrome, Edge or Safari.</p>
   </footer>
 
   <script type="module" src="app.js"></script>

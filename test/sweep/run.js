@@ -59,7 +59,7 @@ function checkExpect(expect, last, prev) {
 async function runScenario(call, sc, { checkExpectations = true } = {}) {
   const problems = [];
   const turns = [];
-  const start = call.startCall({ lang: sc.lang, deskId: 'sweep' });
+  const start = call.startCall({ lang: sc.lang });
   problems.push(...checkReply(start, false).map((p) => `greeting: ${p}`));
   let prev = start;
   let last = start;

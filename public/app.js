@@ -1,47 +1,42 @@
 /*
-  The caller's phone and the call itself.
+  The customer app: sign up once, call, and look after the booking.
 
     speak  ->  listen  ->  (transcribe)  ->  think  ->  speak ...
 
   The server decides what to say. This file plays it, listens for the reply,
-  keeps the phone screens and the messages in step, and feeds the service desk.
+  and keeps the phone's screens in step: the booking after the call (exact
+  spot, time, the mechanic's final price) and reminder calls that ring the app.
 */
 
 import { CloudVoice, BrowserVoice, browserCanListen } from './voice.js';
-import { renderThread, preview } from './inbox.js';
-import { createDesk } from './desk.js';
+import { renderBookingList, renderBooking, openTimeSheet } from './bookings-view.js';
 
 const $ = (id) => document.getElementById(id);
 const phone = $('phone');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ---------- this browser's desk: only its own calls show up ---------- */
-
-function makeId() {
-  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-  return `d${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
-}
-
-const DESK_ID = (() => {
+const TOKEN_KEY = 'carfix-customer';
+function readSaved(key) {
   try {
-    let id = localStorage.getItem('carfix-desk');
-    if (!id) {
-      id = makeId();
-      localStorage.setItem('carfix-desk', id);
-    }
-    return id;
+    return localStorage.getItem(key);
   } catch {
-    return makeId();
+    return null;
   }
-})();
+}
+const readToken = () => readSaved(TOKEN_KEY);
 
 async function api(path, { method = 'GET', body, raw = false, headers = {} } = {}) {
   const res = await fetch(path, {
     method,
-    headers: { ...(body && !raw ? { 'content-type': 'application/json' } : {}), 'x-desk-id': DESK_ID, ...headers },
+    headers: {
+      ...(body && !raw ? { 'content-type': 'application/json' } : {}),
+      ...(state.token ? { 'x-customer-token': state.token } : {}),
+      ...headers,
+    },
     body: raw ? body : body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.code === 'signed_out') signOut();
   if (!res.ok) {
     throw Object.assign(new Error(data.error || `The server answered ${res.status}.`), {
       status: res.status,
@@ -56,7 +51,7 @@ async function api(path, { method = 'GET', body, raw = false, headers = {} } = {
 
 const state = {
   cfg: null,
-  lang: 'en',
+  lang: readSaved('carfix-lang') || 'en', // the language of the last call
   startLang: 'en',
   locale: 'en-IN',
   callId: null,
@@ -67,9 +62,18 @@ const state = {
   synth: null, // a BrowserVoice used only to speak, if cloud audio fails
   listenMode: 'typing', // cloud | browser | typing
   speakMode: 'none', // cloud | browser | none
-  inbox: [],
-  seen: new Set(),
+  token: readToken(),
+  customer: null,
+  bookings: [],
+  openBookingId: null,
+  bookingSignature: '',
+  seenStatus: new Map(), // booking id -> status, to tell the customer what changed
   unread: 0,
+  ring: null, // a reminder call ringing: { id, bookingId, label }
+  handledRings: new Set(), // rings answered or declined here, so a refresh never brings them back
+  ringId: null, // the reminder call being answered
+  events: null,
+  callKind: 'booking',
   startedAt: 0,
   timer: null,
   sttErrors: 0,
@@ -81,24 +85,6 @@ const state = {
   poll: null,
   bannerTimer: null,
 };
-
-const desk = createDesk({
-  api: {
-    list: () => api('/api/desk'),
-    draft: (callId) => api(`/api/desk/draft?callId=${encodeURIComponent(callId)}`),
-    sendFinal: (callId, items) => api('/api/desk/final-quote', { method: 'POST', body: { callId, items } }),
-    onInbox: (callId, inbox) => {
-      if (callId === state.callId) updateInbox(inbox);
-    },
-    take: (callId) => api('/api/desk/take', { method: 'POST', body: { callId } }),
-    onTaken: (callId) => {
-      if (callId === state.callId) {
-        stopPolling();
-        transferJoined();
-      }
-    },
-  },
-});
 
 /* ---------- small UI helpers ---------- */
 
@@ -122,16 +108,18 @@ $('popupOk').addEventListener('click', () => $('popup').close());
 
 function setScreen(screen) {
   phone.dataset.screen = screen;
-  $('tabCall').classList.toggle('active', screen === 'call');
-  $('tabInbox').classList.toggle('active', screen === 'inbox');
-  if (screen === 'inbox') {
+  $('tabCall').classList.toggle('active', screen === 'call' || screen === 'home');
+  $('tabBookings').classList.toggle('active', screen === 'bookings' || screen === 'booking');
+  if (screen === 'bookings' || screen === 'booking') {
     state.unread = 0;
     updateBadges();
     $('banner').hidden = true;
-    const thread = $('thread');
-    thread.scrollTop = thread.scrollHeight;
   }
+  if (screen !== 'booking') state.openBookingId = null;
 }
+
+/** Where "back" or the Call tab goes: the live call if there is one, else home. */
+const homeOrCall = () => setScreen(state.callId && !['ended', 'idle'].includes(state.phase) ? 'call' : 'home');
 
 const PHASE_TEXT = {
   idle: ['', ''],
@@ -220,21 +208,24 @@ function setLangChip(lang) {
   chip.classList.toggle('switched', switched);
 }
 
-/* ---------- messages on the phone ---------- */
+/* ---------- the booking, after the call ---------- */
 
 function updateBadges() {
   for (const id of ['tabBadge', 'ctlBadge']) {
     $(id).hidden = state.unread === 0;
     $(id).textContent = String(state.unread);
   }
-  $('homeInbox').hidden = state.inbox.length === 0;
+  $('homeBookings').hidden = state.bookings.length === 0;
 }
 
-function showBanner(message) {
-  const p = preview(message);
-  $('bannerTitle').textContent = p.title;
-  $('bannerBody').textContent = p.body;
+function showBanner(title, body, onOpen) {
+  $('bannerTitle').textContent = title;
+  $('bannerBody').textContent = body;
   const banner = $('banner');
+  banner.onclick = () => {
+    banner.hidden = true;
+    onOpen?.();
+  };
   banner.hidden = true;
   void banner.offsetWidth; // replay the drop-in animation
   banner.hidden = false;
@@ -242,68 +233,251 @@ function showBanner(message) {
   state.bannerTimer = setTimeout(() => (banner.hidden = true), 5000);
 }
 
-function updateInbox(messages) {
-  if (!messages) return;
-  const fresh = messages.filter((m) => !state.seen.has(m.id));
-  state.inbox = messages;
-  // The phone checks for new messages every few seconds. Redraw only when
-  // something changed, so the thread does not flicker or jump while being read.
-  const signature = JSON.stringify(messages);
-  if (signature === state.inboxSignature) return;
-  state.inboxSignature = signature;
-  renderThread($('thread'), messages, { onDecide });
-  $('threadEmpty').hidden = messages.length > 0;
-  for (const m of fresh) {
-    state.seen.add(m.id);
-    if (phone.dataset.screen !== 'inbox') {
-      state.unread += 1;
-      showBanner(m);
-      if (phone.dataset.screen === 'call' && (m.type === 'quotes' || m.type === 'booking')) {
-        const chip = addLine('msg-chip', `✉  ${preview(m).title}`);
-        chip.setAttribute('role', 'button');
-        chip.tabIndex = 0;
-        chip.addEventListener('click', () => setScreen('inbox'));
-        chip.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && setScreen('inbox'));
-      }
-    }
+// What the customer is told when a booking moves on without them.
+const CHANGE_NEWS = {
+  on_the_way: (b) => [`${b.mechanic?.firstName || 'Your mechanic'} is on the way`, `${b.car} · ${b.area || b.city}`],
+  arrived: (b) => [`${b.mechanic?.firstName || 'Your mechanic'} has arrived`, 'The final price comes here before any work.'],
+  quoted: (b) => ['Final price ready', `₹${new Intl.NumberFormat('en-IN').format(b.finalQuote?.total || 0)}: approve it to start the work.`],
+  done: () => ['Job done', 'Thank you for using CarFix.'],
+  cancelled: () => ['Visit cancelled', 'Call us any time you need us.'],
+};
+
+const BEFORE_ARRIVAL = ['booked', 'confirmed', 'on_the_way'];
+
+function upcoming(b) {
+  return !['done', 'cancelled', 'declined'].includes(b.status);
+}
+
+/** Fetch the customer's bookings and redraw whatever is showing them. */
+async function loadBookings({ quiet = false } = {}) {
+  if (!state.token) return;
+  let data;
+  try {
+    data = await api('/api/me');
+  } catch {
+    return;
+  }
+  state.customer = data.customer;
+  state.bookings = data.bookings;
+  showCustomer();
+  // A reminder already ringing when the app opened, or one that ended unseen.
+  if (data.ring && !state.ring && !state.handledRings.has(data.ring.id)) ringing(data.ring);
+  else if (!data.ring && state.ring) stopRinging();
+  const signature = JSON.stringify(data.bookings);
+  if (signature === state.bookingSignature) return;
+  state.bookingSignature = signature;
+
+  for (const b of data.bookings) {
+    const before = state.seenStatus.get(b.id);
+    state.seenStatus.set(b.id, b.status);
+    if (quiet || !before || before === b.status || !CHANGE_NEWS[b.status]) continue;
+    if (phone.dataset.screen === 'booking' && state.openBookingId === b.id) continue;
+    const [title, body] = CHANGE_NEWS[b.status](b);
+    state.unread += 1;
+    showBanner(title, body, () => openBooking(b.id));
   }
   updateBadges();
+  renderBookingList($('bookingList'), data.bookings, openBooking);
+  $('bookingsEmpty').hidden = data.bookings.length > 0;
+  showNextVisit();
+  if (state.openBookingId) drawBooking();
 }
 
-async function onDecide(decision, buttons) {
-  buttons.forEach((b) => (b.disabled = true));
-  try {
-    const result = await api('/api/call/decision', { method: 'POST', body: { callId: state.callId, decision } });
-    updateInbox(result.inbox);
-    desk.update(result.agent);
-    stopPolling();
-  } catch (err) {
-    buttons.forEach((b) => (b.disabled = false));
-    notice(err.message);
+function showNextVisit() {
+  const next = state.bookings.filter(upcoming).sort((a, b) => a.slot.startsAt - b.slot.startsAt)[0];
+  const card = $('nextVisit');
+  card.hidden = !next;
+  if (!next) return;
+  card.textContent = '';
+  const label = document.createElement('span');
+  label.className = 'nv-label';
+  label.textContent = next.status === 'quoted' ? 'Final price waiting for you' : 'Your next visit';
+  const when = document.createElement('b');
+  when.textContent = cap(next.slot.label);
+  const what = document.createElement('span');
+  what.className = 'nv-what';
+  const needsSpot = !next.spot && BEFORE_ARRIVAL.includes(next.status);
+  what.textContent = `${cap(next.jobs.join(' + '))}${next.mechanic ? ` · ${next.mechanic.firstName}` : ''}${needsSpot ? ' · add the exact spot' : ''}`;
+  card.append(label, when, what);
+  card.classList.toggle('alert', next.status === 'quoted' || needsSpot);
+  card.onclick = () => openBooking(next.id);
+}
+
+const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+function openBooking(id) {
+  state.openBookingId = id;
+  setScreen('booking');
+  state.openBookingId = id;
+  const b = state.bookings.find((x) => x.id === id);
+  drawBooking({ focusSpot: Boolean(b && !b.spot && BEFORE_ARRIVAL.includes(b.status)) });
+}
+
+function drawBooking({ focusSpot = false } = {}) {
+  const b = state.bookings.find((x) => x.id === state.openBookingId);
+  if (!b) return;
+  $('bookingTitle').textContent = `Booking ${b.id}`;
+  $('bookingSub').textContent = b.statusText;
+  renderBooking($('bookingBody'), b, {
+    focusSpot,
+    visitFee: state.cfg.visitFee,
+    changeTime: () =>
+      openTimeSheet($('timeSheet'), b, {
+        load: (from, days) => api(`/api/me/bookings/${b.id}/times?from=${from || ''}&days=${days}`),
+        save: (date, startHour) => bookingAction(b.id, 'time', { date, startHour }),
+      }),
+    saveSpot: (spot) => bookingAction(b.id, 'spot', spot),
+    cancel: () => bookingAction(b.id, 'cancel'),
+    decide: (decision) => bookingAction(b.id, 'decision', { decision }),
+  });
+}
+
+/** One change to a booking; the redraw follows from the fresh list. */
+async function bookingAction(id, what, body = {}) {
+  const result = await api(`/api/me/bookings/${id}/${what}`, { method: 'POST', body });
+  const i = state.bookings.findIndex((b) => b.id === id);
+  if (i >= 0) state.bookings[i] = result.booking;
+  state.seenStatus.set(id, result.booking.status);
+  drawBooking();
+  loadBookings({ quiet: true });
+  return result.booking;
+}
+
+/* ---------- the account: number and city, once ---------- */
+
+function showCustomer() {
+  const c = state.customer;
+  if (!c) return;
+  const where = c.cityName || c.otherCity;
+  $('hello').textContent = c.name ? `Hi ${c.name}${where ? ` · ${where}` : ''}` : where ? `Doorstep car repair · ${where}` : 'Doorstep car repair';
+  $('bookingsWho').textContent = c.phone ? `+91 ${c.phone.slice(0, 5)} ${c.phone.slice(5)}` : 'On this phone';
+  const notServed = $('notServed');
+  notServed.hidden = !(c.otherCity && !c.city);
+  if (c.otherCity && !c.city) {
+    notServed.textContent = `We are not in ${c.otherCity} yet, but we are expanding. We have saved your details and will message you when we start there. In an emergency, call anyway: we connect you to a person.`;
   }
 }
 
-/** After a booking, look for the mechanic's quote (the desk may be in another tab). */
-function startPolling(callId) {
-  stopPolling();
-  const until = Date.now() + 20 * 60 * 1000;
-  state.poll = setInterval(async () => {
-    if (state.callId !== callId || Date.now() > until) return stopPolling();
-    if (document.hidden) return;
-    try {
-      const result = await api(`/api/call/inbox?callId=${encodeURIComponent(callId)}`);
-      updateInbox(result.inbox);
-      desk.update(result.agent);
-      if (result.agent.finalQuote && result.agent.finalQuote.status !== 'pending') stopPolling();
-    } catch {
-      stopPolling();
-    }
-  }, 4000);
+function buildCities() {
+  const select = $('suCity');
+  select.textContent = '';
+  const first = new Option('Pick your city', '');
+  first.disabled = true;
+  first.selected = true;
+  select.append(first, ...state.cfg.cities.map((c) => new Option(c.name, c.id)), new Option('Another city', 'other'));
+  select.addEventListener('change', () => {
+    $('suOtherWrap').hidden = select.value !== 'other';
+    if (select.value === 'other') $('suOther').focus();
+  });
 }
 
-function stopPolling() {
-  clearInterval(state.poll);
-  state.poll = null;
+async function signUp(withNumber) {
+  const error = $('suError');
+  error.hidden = true;
+  const city = $('suCity').value;
+  const body = {
+    phone: withNumber ? $('suPhone').value.trim() : '',
+    name: $('suName').value.trim(),
+    city: city === 'other' ? '' : city,
+    otherCity: city === 'other' ? $('suOther').value.trim() : '',
+  };
+  const problem = withNumber && !body.phone ? 'Enter your mobile number, or continue without one.' : !city ? 'Pick your city.' : city === 'other' && !body.otherCity ? 'Type your city.' : null;
+  if (problem) {
+    error.textContent = problem;
+    error.hidden = false;
+    return;
+  }
+  $('suGo').disabled = true;
+  try {
+    const result = await api('/api/me', { method: 'POST', body });
+    state.token = result.token;
+    try {
+      localStorage.setItem(TOKEN_KEY, result.token);
+    } catch {
+      /* private mode: this visit only */
+    }
+    state.customer = result.customer;
+    showCustomer();
+    connectEvents();
+    await loadBookings({ quiet: true });
+    setScreen('home');
+  } catch (err) {
+    error.textContent = err.message;
+    error.hidden = false;
+  } finally {
+    $('suGo').disabled = false;
+  }
+}
+
+function signOut() {
+  if (!state.token && !state.customer) return;
+  state.token = null;
+  state.customer = null;
+  state.bookings = [];
+  state.bookingSignature = '';
+  state.seenStatus.clear();
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* nothing stored */
+  }
+  state.events?.close();
+  state.events = null;
+  if (!['ended', 'idle'].includes(state.phase)) hangUp();
+  setScreen('signup');
+}
+
+/* ---------- live updates and reminder calls ---------- */
+
+function connectEvents() {
+  state.events?.close();
+  if (!state.token || !window.EventSource) return;
+  const events = new EventSource(`/api/me/events?token=${encodeURIComponent(state.token)}`);
+  events.onmessage = (e) => {
+    let event;
+    try {
+      event = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+    if (event.type === 'ring') return ringing(event);
+    if (event.type === 'ring_end' && state.ring && state.ring.id === event.id) return stopRinging();
+    if (event.type === 'booking') {
+      clearTimeout(state.reloadTimer);
+      state.reloadTimer = setTimeout(() => loadBookings(), 200);
+    }
+  };
+  state.events = events;
+}
+
+function ringing(event) {
+  // Busy on another call: it shows as missed, and the booking stays as it is.
+  if (state.callId && !['ended', 'idle'].includes(state.phase)) return;
+  state.ring = event;
+  state.ringReturn = phone.dataset.screen;
+  $('ringWhen').textContent = cap(event.label || '');
+  setScreen('ring');
+  if (navigator.vibrate) navigator.vibrate([400, 200, 400]);
+}
+
+function stopRinging() {
+  if (phone.dataset.screen === 'ring') setScreen(state.ringReturn && state.ringReturn !== 'ring' ? state.ringReturn : 'home');
+  state.ring = null;
+}
+
+function declineRing() {
+  const ring = state.ring;
+  if (ring) state.handledRings.add(ring.id);
+  stopRinging();
+  if (ring) api(`/api/me/rings/${encodeURIComponent(ring.id)}/decline`, { method: 'POST' }).catch(() => {});
+}
+
+function answerRing() {
+  const ring = state.ring;
+  state.ring = null;
+  if (!ring) return;
+  state.handledRings.add(ring.id);
+  startCall({ ringId: ring.id });
 }
 
 /* ---------- the voice orb ---------- */
@@ -465,26 +639,25 @@ async function useBrowserVoice() {
 function resetCallScreen() {
   $('captions').textContent = '';
   $('endedCard').hidden = true;
+  $('endedBooking').hidden = true;
   $('transferCard').hidden = true;
   $('timer').textContent = '00:00';
   openKeyboard(false);
   notice('');
   stopPolling();
-  state.inbox = [];
-  state.inboxSignature = null;
-  state.seen.clear();
-  state.unread = 0;
   state.sttErrors = 0;
   state.quietTurns = 0;
   state.lastSaid = '';
   state.voiceNoticeShown = false;
   popupsShown.clear();
-  renderThread($('thread'), [], { onDecide });
-  $('threadEmpty').hidden = false;
-  updateBadges();
 }
 
-async function startCall() {
+function stopPolling() {
+  clearInterval(state.poll);
+  state.poll = null;
+}
+
+async function startCall({ ringId = null } = {}) {
   const token = ++state.callToken;
   state.turnToken += 1;
   if (state.voice) state.voice.stop();
@@ -501,10 +674,10 @@ async function startCall() {
   if (state.listenMode === 'typing') openKeyboard(true);
 
   try {
-    const reply = await api('/api/call/start', { method: 'POST', body: { lang: state.lang, deskId: DESK_ID } });
+    const reply = await api('/api/call/start', { method: 'POST', body: { lang: state.lang, ringId } });
     if (token !== state.callToken) return;
     state.callId = reply.callId;
-    desk.startCall(reply.callId);
+    state.callKind = reply.agent.kind;
     await deliver(reply, token);
   } catch (err) {
     if (token === state.callToken) fail(err);
@@ -552,8 +725,6 @@ async function deliver(reply, token) {
   const turn = state.turnToken;
   const isCurrent = () => token === state.callToken && turn === state.turnToken;
   hideTyping();
-  desk.update(reply.agent);
-  updateInbox(reply.inbox);
   state.locale = reply.locale;
   setLangChip(reply.lang);
   if (reply.speech !== 'sarvam' && state.speakMode === 'cloud') await switchToBrowserVoice(reply.voiceNotice);
@@ -700,20 +871,28 @@ async function sendTurn(text, { token = state.callToken, shown = false } = {}) {
   }
 }
 
+const OUTCOME = {
+  kept: (a) => ['Visit confirmed', 'Your visit stays as booked. See you then.'],
+  moved: () => ['Visit moved', 'The new time is on your booking.'],
+  cancelled: () => ['Visit cancelled', 'Call us any time you need us.'],
+  none: () => ['Call ended', 'Nothing was changed. Your visit stays as booked.'],
+};
+
 const ENDED = {
-  booked: (a) => [`Booked · ${a.booking.id}`, `${a.booking.garage}, ${a.booking.slot}. The details are in Messages.`],
+  booked: (a) => [`Booked · ${a.booking.id}`, `Mechanic ${a.booking.mechanic}, ${a.booking.slot}. Add the exact spot so they find you.`],
   handoff: (a) =>
     a.handoffReason === 'emergency'
       ? ['Connecting you to the team', 'This sounded urgent. The team already has your details.']
       : ['Transferring to the team', 'They already have everything you said.'],
-  quoted: () => ['No booking made', 'Your three quotes are in Messages if you change your mind.'],
+  quoted: () => ['No booking made', 'Call again any time, and we will find a mechanic for you.'],
+  not_served: () => ['Not in your city yet', 'We have saved your details and will message you when we start there.'],
   abandoned: () => ['Call ended', 'You hung up before booking.'],
+  done: (a) => (OUTCOME[a.outcome] || OUTCOME.none)(a),
 };
 
 function showEnded(title, sub) {
   $('endedTitle').textContent = title;
   $('endedSub').textContent = sub;
-  $('endedInbox').hidden = state.inbox.length === 0;
   $('endedCard').hidden = false;
   // Keep the last thing said visible above the card.
   requestAnimationFrame(() => {
@@ -724,20 +903,26 @@ function showEnded(title, sub) {
 
 function finish(agent) {
   openKeyboard(false);
+  rememberLanguage(agent.languageId);
   if (state.voice) state.voice.stop(); // release the microphone
-  if (agent.status === 'handoff') {
-    desk.update(agent);
-    desk.refreshList();
-    return showTransfer(agent);
-  }
+  if (agent.status === 'handoff') return showTransfer(agent);
   setPhase('ended');
   stopTimer();
   const [title, sub] = (ENDED[agent.status] || ENDED.abandoned)(agent);
   showEnded(title, sub);
-  desk.update(agent);
-  desk.refreshList();
   refreshLimits();
-  if (agent.status === 'booked') startPolling(agent.callId);
+  loadBookings({ quiet: true });
+  if (agent.status === 'booked') {
+    const button = $('endedBooking');
+    button.textContent = 'Add the exact spot';
+    button.hidden = false;
+    button.onclick = () => openBooking(agent.booking.id);
+  } else if (agent.kind === 'reminder' && agent.reminderFor) {
+    const button = $('endedBooking');
+    button.textContent = 'See the booking';
+    button.hidden = false;
+    button.onclick = () => openBooking(agent.reminderFor);
+  }
 }
 
 /* ---------- handing over to a person ---------- */
@@ -787,7 +972,7 @@ function showTransfer(agent) {
       return transferNoAnswer();
     }
     try {
-      const result = await api(`/api/call/inbox?callId=${encodeURIComponent(callId)}`);
+      const result = await api(`/api/call/status?callId=${encodeURIComponent(callId)}`);
       if (result.agent.agentJoinedAt) {
         stopPolling();
         transferJoined();
@@ -802,10 +987,13 @@ function transferJoined() {
   if (state.phase !== 'transfer') return;
   setPhase('connected');
   const badge = $('transferBadge');
-  badge.textContent = 'Live';
+  badge.textContent = 'With the team';
   badge.className = 'transfer-badge live';
-  $('transferTitle').textContent = `You are connected to the ${state.cfg.brand} team`;
-  $('transferSub').textContent = 'A team member is on the line with everything you said.';
+  $('transferTitle').textContent = `The ${state.cfg.brand} team has your call`;
+  const phoneNo = state.customer && state.customer.phone;
+  $('transferSub').textContent = phoneNo
+    ? `A team member can see everything you said and is calling you on +91 ${phoneNo} now.`
+    : 'A team member can see everything you said and is taking it from here.';
 }
 
 function transferNoAnswer() {
@@ -837,14 +1025,7 @@ function hangUp() {
   openKeyboard(false);
   setPhase('ended');
   showEnded('Call ended', 'You hung up.');
-  if (state.callId) {
-    api('/api/call/hangup', { method: 'POST', body: { callId: state.callId } })
-      .then((r) => {
-        desk.update(r.agent);
-        desk.refreshList();
-      })
-      .catch(() => {});
-  }
+  if (state.callId) api('/api/call/hangup', { method: 'POST', body: { callId: state.callId } }).catch(() => {});
 }
 
 function fail(err) {
@@ -882,8 +1063,6 @@ function chooseLanguage(id) {
   const language = state.cfg.languages.find((l) => l.id === id) || state.cfg.languages[0];
   state.lang = language.id;
   state.locale = language.locale;
-  $('sample').lang = language.id;
-  $('sample').textContent = language.sample;
   $('typeInput').lang = language.id;
 }
 
@@ -931,11 +1110,23 @@ function showEngines() {
     li.append(b);
     $('engines').append(li);
   }
-  if (state.cfg.speech === 'sarvam' && !usedUp(limits.voice)) {
-    $('langLegend').textContent = 'Start in · it follows whatever you speak';
-    $('homeFine').textContent = 'Uses your microphone. Prices are sample data.';
-  } else if (state.cfg.speech === 'sarvam') {
-    $('homeFine').textContent = "Today's AI voice credits are used up, so calls use your browser's voice. Prices are sample data.";
+  // Sarvam hears which language is spoken, so there is nothing to pick. Only the
+  // browser's own voice (the fallback) must be told which language to listen for.
+  const anyLanguage = state.cfg.speech === 'sarvam' && !usedUp(limits.voice);
+  $('langPick').hidden = anyLanguage;
+  if (state.cfg.speech === 'sarvam' && !anyLanguage) {
+    $('homeFine').textContent = "Today's AI voice credits are used up, so calls use your browser's voice. Prices and mechanics are sample data.";
+  }
+}
+
+/** The next call greets in the language of the last one. */
+function rememberLanguage(id) {
+  if (!id || !state.cfg.languages.some((l) => l.id === id)) return;
+  state.lang = id;
+  try {
+    localStorage.setItem('carfix-lang', id);
+  } catch {
+    /* private mode */
   }
 }
 
@@ -944,20 +1135,31 @@ function tickClock() {
 }
 
 function wire() {
-  $('callBtn').addEventListener('click', startCall);
+  $('callBtn').addEventListener('click', () => startCall());
   $('endBtn').addEventListener('click', hangUp);
   $('endedNew').addEventListener('click', () => {
     $('endedCard').hidden = true;
+    state.callId = null;
     setScreen('home');
   });
-  $('endedInbox').addEventListener('click', () => setScreen('inbox'));
-  $('toInboxBtn').addEventListener('click', () => setScreen('inbox'));
-  $('homeInbox').addEventListener('click', () => setScreen('inbox'));
-  $('inboxBack').addEventListener('click', () => setScreen(state.callId ? 'call' : 'home'));
-  $('tabCall').addEventListener('click', () => setScreen(state.callId ? 'call' : 'home'));
-  $('tabInbox').addEventListener('click', () => setScreen('inbox'));
-  $('banner').addEventListener('click', () => setScreen('inbox'));
+  $('toBookingsBtn').addEventListener('click', () => setScreen('bookings'));
+  $('homeBookings').addEventListener('click', () => setScreen('bookings'));
+  $('bookingsBack').addEventListener('click', homeOrCall);
+  $('bookingBack').addEventListener('click', () => setScreen('bookings'));
+  $('tabCall').addEventListener('click', homeOrCall);
+  $('tabBookings').addEventListener('click', () => setScreen('bookings'));
   $('keyboardBtn').addEventListener('click', () => openKeyboard($('typeForm').hidden));
+  $('signupForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    signUp(true);
+  });
+  $('suSkip').addEventListener('click', () => signUp(false));
+  $('signOut').addEventListener('click', signOut);
+  $('ringAnswer').addEventListener('click', answerRing);
+  $('ringDecline').addEventListener('click', declineRing);
+  // Back from the background: catch up on anything missed.
+  document.addEventListener('visibilitychange', () => !document.hidden && loadBookings());
+  setInterval(() => !document.hidden && loadBookings(), 15000);
 
   $('orb').addEventListener('click', () => {
     if (state.phase === 'speaking') {
@@ -997,8 +1199,13 @@ async function init() {
   document.querySelectorAll('.brand-name').forEach((n) => (n.textContent = state.cfg.brand));
   $('brand').textContent = state.cfg.brand;
   buildLanguages();
+  buildCities();
   showEngines();
-  desk.refreshList();
+  if (!state.token) return setScreen('signup');
+  await loadBookings({ quiet: true });
+  if (!state.token) return; // the server no longer knows this sign-in
+  connectEvents();
+  setScreen('home');
 }
 
 init();

@@ -19,9 +19,16 @@ services:
       DAILY_AI_CALL_LIMIT: ${DAILY_AI_CALL_LIMIT:-30}
       DAILY_AI_CALLS_PER_VISITOR: ${DAILY_AI_CALLS_PER_VISITOR:-5}
       TRUST_PROXY: ${TRUST_PROXY:-false}
+      # The service desk and mechanic screens ask for this.
+      STAFF_PASSCODE: ${STAFF_PASSCODE:-}
+    volumes:
+      - carfix-db:/app/db # bookings survive a rebuild
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 3
     restart: unless-stopped
+
+volumes:
+  carfix-db:
