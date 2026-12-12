@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server/index.js",
     "test": "node --test test/*.test.js",
-    "sweep": "node scripts/sweep.js"
+    "sweep": "node scripts/sweep.js",
+    "seed": "node scripts/seed-demo.js"
   },
   "engines": {
     "node": ">=22.5"

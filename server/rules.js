@@ -207,6 +207,8 @@ const BRAKES_GONE = [
 
 const findHuman = makeList([
   'agent', 'human', 'real person', 'executive', 'customer care', 'representative', 'operator',
+  'talk to a person', 'speak to a person', 'speak with a person', 'talk to someone', 'speak to someone', 'speak with someone',
+  'talk with someone', 'transfer me', 'connect me to',
   'kisi se baat', 'insaan', 'aadmi se',
   'एजेंट', 'इंसान', 'आदमी से', 'किसी से बात', 'कस्टमर केयर',
   'ಏಜೆಂಟ್', 'ಮನುಷ್ಯ', 'ಯಾರಾದರೂ', 'ಕಸ್ಟಮರ್ ಕೇರ್',

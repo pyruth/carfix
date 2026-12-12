@@ -29,15 +29,36 @@
  *   POST /api/call/hangup            {callId}
  *   GET  /api/call/status?callId=    whether a person has joined a handed-over call
  *
- * Staff (header x-staff-pass when STAFF_PASSCODE is set)
- *   GET  /api/desk                   calls, bookings, "not serviceable now", numbers
- *   GET  /api/desk/events?pass=      live updates
- *   POST /api/desk/take              {callId}               a person takes a handed-over call
+ * Staff (header x-staff-pass when STAFF_PASSCODE is set). Desk people sign in as
+ * themselves and then send their own pass (header x-desk-pass) instead.
+ *   GET  /api/desk/people            names for the sign-in screen
+ *   POST /api/desk/signin            {person, passcode, available} -> {pass, person}
+ *   POST /api/desk/status            {status: available | away, awayUntil?}
+ *   POST /api/desk/signout
+ *   GET  /api/desk                   calls (each handed-over one with who it rings), bookings, the team, numbers
+ *   GET  /api/desk/events?desk=      live updates
+ *   POST /api/desk/take              {callId}               take a handed-over call: you ring the caller
+ *   POST /api/desk/pass              {callId, to}           ring a teammate instead
+ *   POST /api/desk/release           {callId}               put it back, untaken
+ *   POST /api/desk/close             {callId, outcome, note} finished without a booking
+ *   GET  /api/desk/areas?q=&city=    our areas matching what the caller said
+ *   GET  /api/desk/times?city=&area=&zone=&from=&days=   windows, and the mechanic the assistant would pick
+ *   GET  /api/desk/choices?city=&area=&zone=&date=&hour= every free mechanic for one window
+ *   GET  /api/desk/estimate?codes=&segment=&city=        the price range the caller hears
+ *   POST /api/desk/book              {callId, codes, car, city, area, spot, note, date, startHour, mechanicId, phone?}
+ *   POST /api/desk/teach             {alias, area, city}    a place name for the assistant; a lead approves it
+ *   POST /api/desk/aliases           {key, approve}         (desk leads)
+ *   POST /api/desk/reassign          {bookingId, mechanicId}
+ *   POST /api/desk/reschedule        {bookingId, date, startHour}
+ *   GET  /api/desk/analytics?range=  today | week | month
+ *   GET  /api/desk/ai                spend and tokens today
+ *   GET  /api/desk/routing           who answers each step, and how long it takes
  *   POST /api/desk/remind            {bookingId}            ring the customer's app: the reminder call
  *   POST /api/desk/cancel            {bookingId}
  *   GET  /api/mechanics?city=        mechanics to sign in as
  *   GET  /api/mechanic/:id/jobs      one mechanic's jobs
  *   GET  /api/mechanic/:id/events?pass=
+ *   POST /api/mechanic/:id/jobs/:bookingId/accept       {accept: true | false}
  *   POST /api/mechanic/:id/jobs/:bookingId/status       {status: on_the_way | arrived | done}
  *   POST /api/mechanic/:id/jobs/:bookingId/final-quote  {items: [{label, amount}]}
  *
@@ -57,8 +78,11 @@ const budget = require('./budget');
 const brain = require('./brain');
 const bookings = require('./bookings');
 const live = require('./live');
+const staff = require('./staff');
+const insights = require('./insights');
 const { LANGUAGES } = require('./phrases');
-const { catalogue } = require('./pricing');
+const pricing = require('./pricing');
+const { catalogue } = pricing;
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MAX_JSON_BYTES = 16 * 1024;
@@ -192,8 +216,22 @@ function needCustomer(req, url) {
   return c;
 }
 
-/** The desk and the mechanic app share one passcode (STAFF_PASSCODE). */
+/** The person signed in on this desk screen, or null. */
+function personOf(req, url) {
+  const p = staff.personFromPass(String(req.headers['x-desk-pass'] || url.searchParams.get('desk') || '').slice(0, 120));
+  if (p) staff.seen(p.id);
+  return p;
+}
+
+function needPerson(req, url) {
+  const p = personOf(req, url);
+  if (!p) throw new HttpError(401, 'Sign in to the desk.', 'sign_in');
+  return p;
+}
+
+/** The desk and the mechanic app share one passcode (STAFF_PASSCODE). A desk person's own pass also works. */
 function needStaff(req, url) {
+  if (personOf(req, url)) return; // also marks them as on the desk
   if (!config.staffPasscode) return;
   const given = Buffer.from(String(req.headers['x-staff-pass'] || url.searchParams.get('pass') || ''));
   const want = Buffer.from(config.staffPasscode);
@@ -249,6 +287,23 @@ function deskOverview() {
   for (const c of inMemory) byId.set(c.callId, c);
   const calls = [...byId.values()].sort((a, b) => b.startedAt - a.startedAt);
   const all = bookings.allBookings();
+
+  // Who is on the desk, and whose screen each handed-over call rings.
+  const now = Date.now();
+  const open = calls.filter((c) => c.status === 'handoff' && c.takenBy && !(c.desk && c.desk.outcome) && now - (c.takenBy.at || 0) < 2 * 3600 * 1000);
+  const people = staff.team(
+    open.map((c) => ({ takenBy: c.takenBy, callId: c.callId, takenAt: c.takenBy.at, caller: (c.customer && c.customer.name) || 'Caller', job: c.job ? c.job.name : null })),
+    now,
+  );
+  for (const c of calls) {
+    if (c.status !== 'handoff') continue;
+    // The caller may have added their number on the handover screen since.
+    if (c.customer && c.customer.id && !c.customer.phone) {
+      const fresh = bookings.getCustomer(c.customer.id);
+      if (fresh && fresh.phone) c.customer = { ...c.customer, phone: fresh.phone, name: c.customer.name || fresh.name || null };
+    }
+    c.route = staff.route(c, people, now);
+  }
   const inbound = calls.filter((c) => c.kind !== 'reminder');
   const count = (status) => inbound.filter((c) => c.status === status).length;
   const finished = inbound.filter((c) => c.status !== 'in_progress' && c.status !== 'abandoned');
@@ -270,8 +325,38 @@ function deskOverview() {
     bookings: all,
     notServiceable: bookings.notServiceableList(),
     visitFee: bookings.policy.visitFee,
+    people,
+    team: insights.team(people, calls, now),
+    today: insights.today(calls, now),
+    aliases: bookings.allAliases(),
+    jobs: catalogue.jobs.map((j) => ({ code: j.code, name: pricing.jobName(j.code, 'en'), kind: j.kind, where: j.where })),
+    cities: catalogue.cities.map((c) => ({ id: c.id, name: c.name.en })),
+    ringSeconds: staff.RING_MS / 1000,
+    ringBackMinutes: staff.RING_BACK_MS / 60000,
   };
 }
+
+/**
+ * Change a handed-over call from the desk: the one in memory, or its saved
+ * copy after a restart. `move` returns an error message, or null.
+ */
+function onHandedCall(callId, move) {
+  const live = call.getCall(callId);
+  if (live) {
+    const err = move(live);
+    if (err) throw new HttpError(409, err);
+    return track(call.deskView(live));
+  }
+  const saved = bookings.savedCall(callId);
+  if (!saved) throw new HttpError(404, 'Call not found');
+  const view = saved.view;
+  const err = move(view);
+  if (err) throw new HttpError(409, err);
+  bookings.saveCall(view, saved.customerId);
+  return view;
+}
+
+const areaFrom = (q) => (q('area') ? { name: q('area').slice(0, 60), zone: q('zone').slice(0, 20) || null } : null);
 
 async function route(req, res) {
   const url = new URL(req.url, 'http://localhost');
@@ -320,7 +405,9 @@ async function route(req, res) {
     limit(req, 'account');
     const c = needCustomer(req, url);
     const body = await readJson(req);
-    return sendJson(res, 200, ok(bookings.updateCustomer(c.id, { phone: body.phone, name: body.name })));
+    const result = ok(bookings.updateCustomer(c.id, { phone: body.phone, name: body.name }));
+    call.updateCaller(result.customer.id, { phone: result.customer.phone, name: result.customer.name });
+    return sendJson(res, 200, result);
   }
 
   if (is('GET', '/api/me/events')) {
@@ -389,7 +476,10 @@ async function route(req, res) {
     const audio = await readBody(req, MAX_AUDIO_BYTES);
     if (audio.length < 1000) return sendJson(res, 200, { text: '', lang: null });
     try {
+      const heardStart = Date.now();
       const heard = await speech.transcribe(audio);
+      c.hearMs.push(Date.now() - heardStart);
+      if (c.hearMs.length > 60) c.hearMs.shift();
       const lang = heard.probability == null || heard.probability >= 0.5 ? heard.language : null;
       c.lastHeard = { text: heard.text, lang };
       // 16 kHz, 16-bit mono: 32,000 bytes a second.
@@ -432,7 +522,18 @@ async function route(req, res) {
     const sentence = speech.splitSentences(reply.text)[Number(q('part') || 0)];
     if (!sentence) throw new HttpError(404, 'No such part of the reply.');
     try {
+      const spokeStart = Date.now();
       const audio = await speech.synthesize(sentence, reply.lang);
+      const spoken = call.getCall(q('callId'));
+      if (spoken) {
+        if (audio.cached) spoken.savedLetters += sentence.length;
+        else {
+          const model = speech.voiceFor(reply.lang).model;
+          spoken.spoken[model] = (spoken.spoken[model] || 0) + sentence.length;
+          spoken.speakMs.push(Date.now() - spokeStart);
+          if (spoken.speakMs.length > 60) spoken.speakMs.shift();
+        }
+      }
       return send(res, 200, audio.data, {
         'content-type': audio.mime,
         'content-length': audio.data.length,
@@ -473,26 +574,218 @@ async function route(req, res) {
   if (is('GET', '/api/desk/events')) {
     limit(req, 'desk');
     needStaff(req, url);
+    const person = personOf(req, url);
+    if (person) {
+      staff.streamOpened(person.id);
+      req.on('close', () => staff.streamClosed(person.id));
+    }
     return live.subscribe(req, res, { role: 'desk', headers: SECURITY_HEADERS });
   }
+
+  /* ---------- the desk: people ---------- */
+
+  if (is('GET', '/api/desk/people')) {
+    limit(req, 'desk');
+    return sendJson(res, 200, {
+      people: staff.ROSTER.map((p) => ({ id: p.id, name: p.name, speaks: p.speaks.map((l) => staff.LANGUAGE_NAMES[l] || l) })),
+      passcode: Boolean(config.staffPasscode),
+    });
+  }
+
+  if (is('POST', '/api/desk/signin')) {
+    limit(req, 'account');
+    const body = await readJson(req);
+    const person = staff.getPerson(body.person);
+    if (!person) throw new HttpError(400, 'Pick your name.');
+    if (config.staffPasscode) {
+      const given = Buffer.from(String(body.passcode || ''));
+      const want = Buffer.from(config.staffPasscode);
+      if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) throw new HttpError(401, 'That passcode is not right.', 'passcode');
+    }
+    staff.signIn(person.id, body.available !== false);
+    bookings.events.emit('change', { type: 'people', at: Date.now() });
+    return sendJson(res, 200, { pass: staff.passFor(person.id), person: { id: person.id, name: person.name, lead: Boolean(person.lead) } });
+  }
+
+  if (is('POST', '/api/desk/status')) {
+    limit(req, 'desk');
+    const person = needPerson(req, url);
+    const body = await readJson(req);
+    staff.setStatus(person.id, body.status === 'away' ? 'away' : 'available', Number(body.awayUntil) || null);
+    bookings.events.emit('change', { type: 'people', at: Date.now() });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (is('POST', '/api/desk/signout')) {
+    limit(req, 'desk');
+    const person = personOf(req, url);
+    if (person) staff.signOut(person.id);
+    bookings.events.emit('change', { type: 'people', at: Date.now() });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  /* ---------- the desk: handed-over calls ---------- */
 
   if (is('POST', '/api/desk/take')) {
     limit(req, 'desk');
     needStaff(req, url);
+    const person = personOf(req, url) || { id: 'desk', name: 'The desk' };
     const body = await readJson(req);
-    const taken = call.takeCall(body.callId);
-    if (taken.status === 404) {
-      // No longer in memory (a restart): take the saved call, so it leaves "Needs a person".
-      const saved = bookings.savedCall(body.callId);
-      if (!saved) throw new HttpError(404, 'Call not found');
-      if (saved.view.status !== 'handoff') throw new HttpError(409, 'This call was not handed over');
-      const agent = { ...saved.view, agentJoinedAt: saved.view.agentJoinedAt || Date.now() };
-      bookings.saveCall(agent, saved.customerId);
-      return sendJson(res, 200, { agent });
+    const agent = onHandedCall(String(body.callId || ''), (rec) => call.deskMoves.take(rec, person));
+    return sendJson(res, 200, { agent });
+  }
+
+  if (is('POST', '/api/desk/pass')) {
+    limit(req, 'desk');
+    const person = needPerson(req, url);
+    const body = await readJson(req);
+    const to = staff.getPerson(body.to);
+    if (!to || to.id === person.id) throw new HttpError(400, 'Pick a teammate.');
+    const agent = onHandedCall(String(body.callId || ''), (rec) => call.deskMoves.pass(rec, person, to));
+    return sendJson(res, 200, { agent });
+  }
+
+  if (is('POST', '/api/desk/release')) {
+    limit(req, 'desk');
+    const person = needPerson(req, url);
+    const body = await readJson(req);
+    const agent = onHandedCall(String(body.callId || ''), (rec) => call.deskMoves.release(rec, person));
+    return sendJson(res, 200, { agent });
+  }
+
+  if (is('POST', '/api/desk/close')) {
+    limit(req, 'desk');
+    const person = needPerson(req, url);
+    const body = await readJson(req);
+    const OUTCOMES = ['no_booking', 'no_answer', 'not_car', 'duplicate', 'call_later'];
+    const outcome = OUTCOMES.includes(body.outcome) ? body.outcome : 'no_booking';
+    const agent = onHandedCall(String(body.callId || ''), (rec) => call.deskMoves.close(rec, person, outcome, body.note));
+    staff.callFinished(person.id);
+    return sendJson(res, 200, { agent });
+  }
+
+  if (is('GET', '/api/desk/areas')) {
+    limit(req, 'desk');
+    needPerson(req, url);
+    const city = q('city') || null;
+    if (!q('q')) return sendJson(res, 200, { areas: city ? bookings.cityAreas(city) : [], covers: null });
+    return sendJson(res, 200, bookings.searchAreas(q('q').slice(0, 60), city));
+  }
+
+  if (is('GET', '/api/desk/times')) {
+    limit(req, 'desk');
+    needPerson(req, url);
+    return sendJson(res, 200, bookings.deskWindows({ city: q('city'), area: areaFrom(q), from: q('from') || null, days: Number(q('days')) || 2 }));
+  }
+
+  if (is('GET', '/api/desk/estimate')) {
+    limit(req, 'desk');
+    needPerson(req, url);
+    const codes = q('codes').split(',').filter(Boolean).slice(0, 3);
+    return sendJson(res, 200, { estimate: bookings.estimate({ codes, segment: q('segment') || undefined, city: q('city') }) });
+  }
+
+  if (is('GET', '/api/desk/choices')) {
+    limit(req, 'desk');
+    needPerson(req, url);
+    return sendJson(res, 200, { mechanics: bookings.mechanicChoices({ city: q('city'), area: areaFrom(q), date: q('date'), startHour: Number(q('hour')), exceptBookingId: q('booking') || null }) });
+  }
+
+  if (is('POST', '/api/desk/book')) {
+    limit(req, 'desk');
+    const person = needPerson(req, url);
+    const body = await readJson(req);
+    const callId = String(body.callId || '');
+    const rec = call.getCall(callId) || (bookings.savedCall(callId) || {}).view;
+    if (!rec) throw new HttpError(404, 'Call not found');
+    if (rec.status !== 'handoff') throw new HttpError(409, 'This call was not handed over');
+    if (rec.booking) throw new HttpError(409, `Already booked: ${rec.booking.id}`);
+    if (rec.takenBy && rec.takenBy.id !== person.id) throw new HttpError(409, `${rec.takenBy.name} has this call`);
+    const codes = (Array.isArray(body.codes) ? body.codes : []).map(String).slice(0, 3);
+    // A number taken on the phone is saved to their account too, as if they typed it in the app.
+    let customerId = rec.customer ? rec.customer.id : null;
+    if (customerId && body.phone && !rec.customer.phone) {
+      const saved = bookings.updateCustomer(customerId, { phone: body.phone });
+      if (saved.error) throw new HttpError(saved.status || 400, saved.error);
+      customerId = saved.customer.id;
+      call.updateCaller(customerId, { phone: saved.customer.phone, name: saved.customer.name });
+      if (customerId !== rec.customer.id) call.updateCaller(rec.customer.id, { phone: saved.customer.phone, name: saved.customer.name });
     }
-    const result = ok(taken);
-    track(result.agent);
-    return sendJson(res, 200, result);
+    const result = bookings.createBooking({
+      source: 'desk',
+      by: person.name,
+      callId,
+      lang: rec.languageId || rec.lang || 'en',
+      customer: { id: customerId, name: body.name || (rec.customer && rec.customer.name), phone: body.phone || (rec.customer && rec.customer.phone) },
+      problem: rec.problem || rec.problemText || '',
+      summary: rec.summary || rec.problemSummary || null,
+      transcript: rec.transcript || [],
+      codes,
+      car: { name: String(body.car?.name || ''), segment: ['hatchback', 'sedan', 'suv'].includes(body.car?.segment) ? body.car.segment : undefined },
+      city: String(body.city || ''),
+      area: { name: String(body.area?.name || ''), zone: body.area?.zone || null },
+      spot: body.spot,
+      note: body.note,
+      slot: { date: String(body.date || ''), startHour: Number(body.startHour), mechanicId: body.mechanicId ? String(body.mechanicId) : undefined },
+    });
+    if (result.error === 'slot_taken') throw new HttpError(409, 'That time was just taken. Pick another.');
+    if (result.error === 'no_job') throw new HttpError(400, 'Pick what needs fixing.');
+    if (result.error === 'not_served') throw new HttpError(400, 'Pick one of our areas.');
+    if (result.error) throw new HttpError(400, 'Pick a time from the list.');
+    const b = result.booking;
+    const mechanic = bookings.getMechanic(b.mechanicId);
+    const agent = onHandedCall(callId, (r) => call.deskMoves.booked(r, person, b, mechanic));
+    staff.callFinished(person.id);
+    return sendJson(res, 200, { booking: bookings.deskView(b), agent });
+  }
+
+  if (is('POST', '/api/desk/teach')) {
+    limit(req, 'desk');
+    const person = needPerson(req, url);
+    const body = await readJson(req);
+    return sendJson(res, 200, ok(bookings.teachArea({ alias: body.alias, area: body.area, city: body.city, by: person.name })));
+  }
+
+  if (is('POST', '/api/desk/aliases')) {
+    limit(req, 'desk');
+    const person = needPerson(req, url);
+    if (!person.lead) throw new HttpError(403, 'A desk lead approves these.');
+    const body = await readJson(req);
+    return sendJson(res, 200, ok(bookings.approveAlias(body.key, person.name, body.approve !== false)));
+  }
+
+  if (is('POST', '/api/desk/reassign')) {
+    limit(req, 'desk');
+    const person = needPerson(req, url);
+    const body = await readJson(req);
+    return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.reassign(String(body.bookingId || ''), String(body.mechanicId || ''), person.name)).booking) });
+  }
+
+  if (is('POST', '/api/desk/reschedule')) {
+    limit(req, 'desk');
+    needPerson(req, url);
+    const body = await readJson(req);
+    return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.reschedule(String(body.bookingId || ''), { date: body.date, startHour: Number(body.startHour) }, 'desk')).booking) });
+  }
+
+  /* ---------- the desk: numbers ---------- */
+
+  if (is('GET', '/api/desk/analytics')) {
+    limit(req, 'desk');
+    needPerson(req, url);
+    return sendJson(res, 200, insights.analytics(['today', 'week', 'month'].includes(q('range')) ? q('range') : 'week'));
+  }
+
+  if (is('GET', '/api/desk/ai')) {
+    limit(req, 'desk');
+    needPerson(req, url);
+    return sendJson(res, 200, insights.aiCost());
+  }
+
+  if (is('GET', '/api/desk/routing')) {
+    limit(req, 'desk');
+    needPerson(req, url);
+    return sendJson(res, 200, insights.routing());
   }
 
   if (is('POST', '/api/desk/remind')) {
@@ -529,13 +822,18 @@ async function route(req, res) {
     return sendJson(res, 200, { mechanic: card, jobs: bookings.bookingsForMechanic(mech.id) });
   }
 
-  m = /^\/api\/mechanic\/([\w-]{1,80})\/jobs\/(CF\d{4,8})\/(status|final-quote)$/.exec(pathname);
+  m = /^\/api\/mechanic\/([\w-]{1,80})\/jobs\/(CF\d{4,8})\/(status|final-quote|accept)$/.exec(pathname);
   if (m && req.method === 'POST') {
     limit(req, 'desk'); // staff actions have their own allowance, apart from callers' turns
     needStaff(req, url);
     const body = await readJson(req);
     const [, mechanicId, id, what] = m;
-    const result = what === 'status' ? bookings.mechanicStatus(id, mechanicId, String(body.status || '')) : bookings.sendFinalQuote(id, mechanicId, body.items);
+    const result =
+      what === 'status'
+        ? bookings.mechanicStatus(id, mechanicId, String(body.status || ''))
+        : what === 'accept'
+          ? bookings.acceptJob(id, mechanicId, body.accept !== false)
+          : bookings.sendFinalQuote(id, mechanicId, body.items);
     return sendJson(res, 200, { job: bookings.mechanicView(ok(result).booking) });
   }
 

@@ -575,6 +575,8 @@ function jobCard(job) {
       h('span', { class: 'job-where', text: [job.area, job.customer?.name].filter(Boolean).join(' · ') }),
       what && h('span', { class: 'job-what', text: what }),
       extra,
+      open && job.cantMake && h('span', { class: 'flag flag-warn' }, icon('alert'), 'You can’t make it: the desk is moving it'),
+      open && !job.cantMake && job.acceptedAt === null && h('span', { class: 'flag flag-new' }, icon('alert'), 'New job: accept it'),
       open && !job.spot && job.where !== 'workshop' && h('span', { class: 'flag flag-warn' }, icon('alert'), 'No exact spot yet'),
       open && !job.spot && job.where === 'workshop' && h('span', { class: 'flag flag-warn' }, icon('alert'), 'No pickup spot yet'),
       job.where === 'workshop' && h('span', { class: 'flag', text: 'Workshop job: pick up and drop back' }),
@@ -742,6 +744,7 @@ function saidCard(job) {
     h('h2', { class: 'card-title', text: 'What the customer said' }),
     job.problem ? h('blockquote', { class: 'quote', text: `“${job.problem}”` }) : h('p', { class: 'sub', text: 'Nothing noted.' }),
     job.summary && job.summary !== job.problem && h('p', { class: 'sub', text: job.summary }),
+    job.note && h('p', { class: 'desk-note' }, h('b', { text: 'Note from the desk: ' }), job.note),
     details,
   );
 }
@@ -869,6 +872,22 @@ function dockFor(job) {
         busy ? 'Sending…' : sendLabel(total),
       ),
       ui.editing && h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => setUi({ editing: false, lines: null, error: '' }) }, 'Keep the old price'),
+      error,
+    ];
+  }
+
+  // A new job waits for a yes. "I can't make it" sends it back to the desk to give to someone else.
+  if (['booked', 'confirmed'].includes(job.status) && job.cantMake) {
+    return [
+      h('p', { class: 'sub', text: 'You said you can’t make it. The desk is giving it to someone else.' }),
+      h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => send(job, 'accept', { accept: true }) }, busy ? 'Sending…' : 'I can make it after all'),
+      error,
+    ];
+  }
+  if (['booked', 'confirmed'].includes(job.status) && job.acceptedAt === null) {
+    return [
+      h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => send(job, 'accept', { accept: true }) }, busy ? 'Sending…' : 'Accept the job'),
+      h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => send(job, 'accept', { accept: false }) }, 'I can’t make it'),
       error,
     ];
   }
@@ -1075,6 +1094,8 @@ const DONE_TEXT = {
   arrived: (who) => `${cap(who)} can see you've arrived. Check the car, then send the price.`,
   done: (who, job) => (job.status === 'declined' ? 'Job closed.' : 'Job marked done.'),
   'final-quote': (who) => `Price sent. Waiting for ${who} to approve.`,
+  accept: () => 'Accepted. It’s on your list.',
+  decline: () => 'Sent back to the desk. They’ll give it to someone else.',
 };
 
 function move(job, status) {
@@ -1091,7 +1112,7 @@ async function send(job, what, body) {
     discardBefore = fetchSeq + 1; // anything already on its way back is older than this change
     applyJob(data.job);
     if (ui.jobId === jobId) ui = { ...freshUi(jobId), talkOpen: ui.talkOpen };
-    toast(DONE_TEXT[what === 'status' ? body.status : what](who, job));
+    toast(DONE_TEXT[what === 'status' ? body.status : what === 'accept' ? (body.accept ? 'accept' : 'decline') : what](who, job));
     if (state.screen === 'job' && ui.jobId === jobId) window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
     if (handleAuth(err)) return;

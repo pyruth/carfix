@@ -288,6 +288,30 @@ async function loadBookings({ quiet = false } = {}) {
   renderBookings();
   if (state.openBookingId) drawBooking();
   if (phone.dataset.screen === 'booked') drawBooked();
+  bookedByTeam();
+}
+
+/** The team booked the call we handed over: show "You're booked", on hold or after the call. */
+function bookedByTeam() {
+  const callId = state.waitingFor || (['transfer', 'connected'].includes(state.phase) && state.lastAgent ? state.lastAgent.callId : null);
+  if (!callId) return;
+  const b = state.bookings.find((x) => x.callId === callId);
+  if (!b) return;
+  state.waitingFor = null;
+  if (['transfer', 'connected'].includes(state.phase)) {
+    stopPolling();
+    stopTimer();
+    setPhase('ended');
+  }
+  if (!['ended', 'call', 'home', 'bookings'].includes(phone.dataset.screen)) return; // busy elsewhere: the booking list has it
+  state.bookedId = b.id;
+  state.askedNumber = !(state.customer && state.customer.phone);
+  $('bookedWhen').textContent = 'Booked by the CarFix team';
+  const m = b.mechanic ? b.mechanic.firstName : 'Your mechanic';
+  $('bookedSub').textContent = b.where === 'workshop' ? `The garage picks up your car ${slotPhrase(b.slot.label)}.` : `${m} comes ${slotPhrase(b.slot.label)}.`;
+  $('bookedTimeline').replaceChildren();
+  drawBooked();
+  setScreen('booked');
 }
 
 function renderBookings() {
@@ -863,6 +887,34 @@ function settleOffers() {
 }
 
 /** Handing over to a person: who is coming, and what they already know. */
+/** "Add your number so the team can call you": on hold, and when nobody was free. */
+function handoverNumberForm(onSaved) {
+  const field = phoneField(`handoverPhone${Date.now()}`);
+  const error = el('p', { class: 'form-error', role: 'alert', hidden: true });
+  const go = el('button', { type: 'submit', class: 'btn primary', text: 'Save number' });
+  const form = el('form', { class: 'step-card handover-number', novalidate: true }, el('b', { text: 'Your mobile number' }), el('p', { text: 'So the team can call you. They see it as soon as you save it.' }), field.node, error, go);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    error.hidden = true;
+    if (!field.input.value.trim()) {
+      error.textContent = 'Enter your 10-digit mobile number.';
+      error.hidden = false;
+      return;
+    }
+    go.disabled = true;
+    try {
+      await saveDetails({ phone: field.input.value.trim() });
+      form.remove();
+      onSaved();
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+      go.disabled = false;
+    }
+  });
+  return form;
+}
+
 function addHandover(agent) {
   const urgent = agent.handoffReason === 'emergency';
   const chips = [agent.job && agent.job.name, agent.car && given(agent.car.name) && agent.car.name, agent.area && given(agent.area.name) && agent.area.name].filter(Boolean);
@@ -885,6 +937,14 @@ function addHandover(agent) {
   );
   $('handover')?.remove();
   $('captions').append(card);
+  // No number yet: ask for it here, so the person on the desk can ring them.
+  if (!(state.customer && state.customer.phone)) {
+    card.append(
+      handoverNumberForm(() => {
+        if (state.phase === 'connected') transferJoined(true);
+      }),
+    );
+  }
   scrollCaptions();
 }
 
@@ -1288,6 +1348,7 @@ const OUTCOME = {
 
 /** The screen after a call that did not end in a booking. */
 function showEnded({ iconName = 'phone', tone = '', title, sub, soFar = null, soFarNote = '', primary, secondary = null }) {
+  $('endedStep').replaceChildren();
   $('endedWhen').textContent = state.startedAt ? `Call ended · ${duration(Date.now() - state.startedAt)}` : 'Call ended';
   $('endedIcon').className = `icon-tile ${tone}`;
   $('endedIcon').replaceChildren(icon(iconName, 28));
@@ -1397,6 +1458,7 @@ function showTransfer(agent) {
   // Watch for someone on the desk taking the call; if nobody does, promise a call back.
   stopPolling();
   const callId = agent.callId;
+  state.waitingFor = callId;
   const started = Date.now();
   state.poll = setInterval(async () => {
     if (state.callId !== callId) return stopPolling();
@@ -1416,8 +1478,8 @@ function showTransfer(agent) {
   }, 2000);
 }
 
-function transferJoined() {
-  if (state.phase !== 'transfer') return;
+function transferJoined(again = false) {
+  if (state.phase !== 'transfer' && !(again && state.phase === 'connected')) return;
   setPhase('connected');
   $('handover')?.classList.add('live');
   const number = state.customer && state.customer.phone;
@@ -1434,17 +1496,26 @@ function transferNoAnswer() {
   stopTimer();
   setPhase('ended');
   const number = state.customer && state.customer.phone;
+  state.waitingFor = state.lastAgent ? state.lastAgent.callId : null; // a booking for this call opens "You're booked"
   showEnded({
     iconName: 'users',
     tone: 'amber',
-    title: number ? 'The team will call you back' : 'Everyone is busy right now',
+    title: 'The team will call you back',
     sub: number
-      ? `They'll call you on ${phoneText(number)} shortly. What you told us is saved.`
-      : 'Call again in a few minutes. What you told us is saved, so you will not have to repeat it.',
+      ? `Everyone was busy, so they'll call you on ${phoneText(number)} within 15 minutes. What you told us is saved.`
+      : 'Everyone was busy. Add your number and they call you within 15 minutes. What you told us is saved.',
     soFar: state.lastAgent,
-    primary: CALL_AGAIN,
-    secondary: DONE,
+    // With the number form showing, Save is the one green button.
+    primary: number ? DONE : null,
+    secondary: number ? CALL_AGAIN : DONE,
   });
+  if (!number) {
+    $('endedStep').replaceChildren(
+      handoverNumberForm(() => {
+        $('endedSub').textContent = `Thanks. They'll call you on ${phoneText(state.customer.phone)} within 15 minutes. What you told us is saved.`;
+      }),
+    );
+  }
 }
 
 function endTransfer() {

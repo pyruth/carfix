@@ -1470,8 +1470,23 @@ input, textarea, select {
   margin-top: 2px;
 }
 
-.handover .chips {
+.handover .chips,
+.handover .handover-number {
   grid-column: 1 / -1;
+}
+
+/* The number form under "Connecting you to a person": the card's own type sizes, not the handover's. */
+.handover .handover-number b {
+  font-size: 17px;
+}
+
+.handover .handover-number p {
+  color: inherit;
+  margin-top: 0;
+}
+
+#endedStep:not(:empty) {
+  margin-top: 16px;
 }
 
 .handover.live .tile {

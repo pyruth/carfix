@@ -59,7 +59,9 @@ test('Text to speech returns MP3 audio and caches repeated phrases', async () =>
   const b = await speech.synthesize('ನಮಸ್ಕಾರ test phrase', 'kn');
   assert.equal(a.mime, 'audio/mpeg');
   assert.equal(a.data.toString(), 'fake-mp3');
-  assert.equal(b, a);
+  assert.equal(b.data, a.data, 'the same audio, from the cache');
+  assert.equal(b.cached, true, 'marked as saved audio, so it is not counted as spend');
+  assert.equal(a.cached, undefined);
   assert.equal(calls, 1);
   assert.equal(body.language_code, 'kn-IN');
   assert.equal(body.model, 'bulbul:v4-flash');

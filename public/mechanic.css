@@ -1162,3 +1162,7 @@ button:disabled {
     transition: none !important;
   }
 }
+
+/* A new job waiting for a yes, and the desk's note. */
+.flag-new { color: var(--green-dark, #0B5E45); background: var(--tint, #DDF0E8); }
+.desk-note { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: #FCEBC4; color: #3d2a00; font-size: 15px; line-height: 1.45; }

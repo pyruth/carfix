@@ -26,6 +26,8 @@ const pricing = require('./pricing');
 const rules = require('./rules');
 const brain = require('./brain');
 const { say, getLanguage, LANGUAGE_IDS } = require('./phrases');
+const { LANGUAGE_NAMES } = require('./staff');
+const staffLanguage = (id) => LANGUAGE_NAMES[id] || getLanguage(id).name;
 const { splitSentences } = require('./speech');
 const budget = require('./budget');
 const bookings = require('./bookings');
@@ -112,6 +114,17 @@ function createCall({ lang, deskId, visitor, customer = null, kind = 'booking' }
     claudeMs: [],
     claudeTokens: {}, // input, cacheRead, cacheWrite, output: what this call cost in Claude
     lastQuestion: '',
+    // What each turn needed, for the desk's cost and routing pages: { step, by, ms }.
+    turnLog: [],
+    spoken: {}, // letters sent to Sarvam to speak, by voice model
+    savedLetters: 0, // letters spoken from saved audio, at no cost
+    hearMs: [],
+    speakMs: [],
+    // After a handover: who has it, and how it ended.
+    handedAt: null,
+    takenBy: null, // { id, name }
+    passedTo: null, // { id, name, by, at }
+    desk: null, // { outcome, note, by, at }
   };
   calls.set(call.id, call);
   return call;
@@ -149,9 +162,11 @@ function deskView(call) {
     handoffReason: call.handoffReason,
     handoffNote: call.handoffNote,
     agentJoinedAt: call.agentJoinedAt || null,
-    language: getLanguage(call.lang).name,
+    // The desk is in English: "Kannada", not "ಕನ್ನಡ".
+    language: staffLanguage(call.lang),
     languageId: call.lang,
-    languagesHeard: call.languagesHeard.map((id) => getLanguage(id).name),
+    areaSaid: call.area && call.area.known !== false ? null : call.areaSaid || null,
+    languagesHeard: call.languagesHeard.map(staffLanguage),
     understoodBy: call.understoodBy,
     brain: call.useClaude ? 'claude' : 'rules',
     speech: call.useSarvam ? 'sarvam' : 'browser',
@@ -183,8 +198,26 @@ function deskView(call) {
     booking: call.booking,
     turns: call.turns,
     transcript: call.transcript.map((t) => ({ who: t.who, text: t.text })),
+    handedAt: call.handedAt,
+    takenBy: call.takenBy,
+    passedTo: call.passedTo,
+    desk: call.desk,
+    model: call.useClaude ? config.claudeModel : null,
+    usage: {
+      claude: call.claudeTokens,
+      claudeTurns: call.turnLog.filter((t) => t.by === 'claude').length,
+      ruleTurns: call.turnLog.filter((t) => t.by !== 'claude').length,
+      listenSec: Math.round(call.listenedSec * 10) / 10,
+      spoken: call.spoken,
+      savedLetters: call.savedLetters,
+      hearMs: average(call.hearMs),
+      speakMs: average(call.speakMs),
+    },
+    turnLog: call.turnLog,
   };
 }
+
+const average = (list) => (list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : null);
 
 function payload(call, text, extra = {}) {
   call.updatedAt = Date.now();
@@ -244,6 +277,8 @@ function handoff(call, reason, note) {
   call.step = 'handoff';
   call.handoffReason = reason;
   call.endedAt = Date.now();
+  call.handedAt = call.endedAt;
+  call.turnKind = 'handoff';
   const lastWords = call.problemText || call.transcript.filter((t) => t.who === 'caller').map((t) => t.text).pop() || '';
   call.handoffNote =
     note ||
@@ -565,6 +600,7 @@ function sideTurn(call, u, text) {
   const useful = u.jobCodes.length || u.car || u.area || u.yesNo || u.choice;
 
   // "You are useless": say sorry and carry on; the second time, a person takes over.
+  if ((u.frustrated && !useful && !u.attack) || (u.offTopic && (!useful || u.attack)) || (u.faq && !u.yesNo && !u.choice && !(call.step === 'problem' && u.jobCodes.length))) call.turnKind = 'side';
   if (u.frustrated && !useful && !u.attack) {
     call.frustrated += 1;
     if (call.frustrated >= MAX_FRUSTRATED) return handoff(call, 'frustrated');
@@ -687,9 +723,25 @@ function sideTurn(call, u, text) {
   return null;
 }
 
+/** One turn, and a note of which ear understood it (rules or Claude) for the desk. */
 async function handleTurn(callId, rawText, heardLang = null) {
   const call = getCall(callId);
   if (!call) return null;
+  const step = call.step;
+  call.turnBy = null;
+  call.turnMs = null;
+  call.turnTokens = null;
+  call.turnKind = null;
+  const result = await understandTurn(call, rawText, heardLang);
+  if (call.turnBy) {
+    const kind = call.turnKind || (call.kind === 'reminder' ? 'remind' : step);
+    call.turnLog.push({ step: kind, by: call.turnBy, ms: call.turnMs, tokens: call.turnTokens });
+    if (call.turnLog.length > 60) call.turnLog.shift();
+  }
+  return result;
+}
+
+async function understandTurn(call, rawText, heardLang) {
   if (call.status !== 'in_progress') return payload(call, '');
 
   const text = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -713,7 +765,10 @@ async function handleTurn(callId, rawText, heardLang = null) {
 
   // The rules know yes, no and times on the steps that ask for them.
   const r = rules.ruleUnderstand(text, DECIDING.has(call.step) ? 'choose' : call.step);
-  const ai = call.useClaude && needsClaude(call.step, r)
+  // Names the desk taught ("Halasuru is in Indiranagar") count as a known area.
+  if (!r.area && call.kind !== 'reminder') r.area = bookings.aliasArea(text);
+  const wantsAi = call.useClaude && needsClaude(call.step, r);
+  const ai = wantsAi
     ? await brain.understand({
         text,
         step: call.step === 'lastArea' ? 'area' : call.step,
@@ -729,6 +784,10 @@ async function handleTurn(callId, rawText, heardLang = null) {
   if (call.status !== 'in_progress') return payload(call, ''); // hung up while we were thinking
   if (ai) call.understoodBy = 'claude';
   else if (!call.understoodBy) call.understoodBy = 'rules';
+  // 'backup': Claude was asked but failed or was too slow, so the rules answered.
+  call.turnBy = ai ? 'claude' : wantsAi ? 'backup' : 'rules';
+  call.turnMs = ai?.ms || null;
+  call.turnTokens = ai?.usage || null;
   if (ai?.ms) call.claudeMs.push(ai.ms);
   if (ai?.usage) for (const [k, v] of Object.entries(ai.usage)) call.claudeTokens[k] = (call.claudeTokens[k] || 0) + v;
 
@@ -800,6 +859,7 @@ async function handleTurn(callId, rawText, heardLang = null) {
 
     case 'area': {
       if (!call.area) {
+        if (!call.areaSaid) call.areaSaid = String(text || '').slice(0, 120); // the caller's first words for it, for the desk
         const free = ai ? null : rules.freeTextAnswer(text);
         if (free) call.area = { name: free, zone: null, city: cityIn(text), known: false };
         else if (++call.areaAsks < 2) return ask(call, say(call.lang, 'askAreaAgain'));
@@ -999,12 +1059,65 @@ function liveCalls() {
   return [...calls.values()].sort((a, b) => b.createdAt - a.createdAt).map(deskView);
 }
 
-/** Someone on the desk takes a call the assistant handed over. */
-function takeCall(callId) {
+/**
+ * Desk actions on a handed-over call. Each works on the call in memory, or
+ * on its saved copy after a restart (the same fields): `rec` is either.
+ */
+const deskMoves = {
+  /** Take it: you ring the caller. One call, one person. */
+  take(rec, person) {
+    if (rec.status !== 'handoff') return 'This call was not handed over';
+    if (rec.desk && rec.desk.outcome) return 'This call is already finished';
+    if (rec.takenBy && rec.takenBy.id !== person.id) return `${rec.takenBy.name} has already taken this call`;
+    if (!rec.takenBy) rec.takenBy = { id: person.id, name: person.name, at: Date.now() };
+    if (!rec.agentJoinedAt) rec.agentJoinedAt = Date.now();
+    return null;
+  },
+  /** Ring a teammate instead. */
+  pass(rec, person, to) {
+    if (rec.status !== 'handoff' || rec.takenBy || (rec.desk && rec.desk.outcome)) return 'Someone already has this call';
+    rec.passedTo = { id: to.id, name: to.name, by: person.name, at: Date.now() };
+    return null;
+  },
+  /** Give it back to the queue, untaken. */
+  release(rec, person) {
+    if (!rec.takenBy || rec.takenBy.id !== person.id) return 'This call is not yours';
+    if (rec.booking) return 'This call is already booked';
+    rec.takenBy = null;
+    rec.agentJoinedAt = null;
+    return null;
+  },
+  /** Finished without a booking: rang and they didn't want one, no answer, and so on. */
+  close(rec, person, outcome, note) {
+    if (rec.takenBy && rec.takenBy.id !== person.id) return `${rec.takenBy.name} has this call`;
+    if (!rec.takenBy) rec.takenBy = { id: person.id, name: person.name, at: Date.now() };
+    rec.desk = { outcome, note: String(note || '').slice(0, 200) || null, by: person.name, at: Date.now() };
+    return null;
+  },
+  /** Booked by the person on the phone. */
+  booked(rec, person, booking, mechanic) {
+    rec.booking = { id: booking.id, mechanic: mechanic.firstName, years: mechanic.years, slot: slotEn(booking.slot), by: person.name };
+    rec.desk = { outcome: 'booked', note: null, by: person.name, at: Date.now() };
+    if (!rec.takenBy) rec.takenBy = { id: person.id, name: person.name, at: Date.now() };
+    return null;
+  },
+};
+
+/** The caller added their number on the handover screen: the desk sees it at once. */
+function updateCaller(customerId, { phone, name } = {}) {
+  for (const c of calls.values()) {
+    if (!c.customer || c.customer.id !== customerId) continue;
+    if (phone) c.customer.phone = phone;
+    if (name) c.customer.name = name;
+  }
+}
+
+/** Someone on the desk takes a call the assistant handed over (kept for the old desk and tests). */
+function takeCall(callId, person = { id: 'desk', name: 'The desk' }) {
   const call = getCall(callId);
   if (!call) return { error: 'Call not found', status: 404 };
-  if (call.status !== 'handoff') return { error: 'This call was not handed over', status: 409 };
-  if (!call.agentJoinedAt) call.agentJoinedAt = Date.now();
+  const err = deskMoves.take(call, person);
+  if (err) return { error: err, status: 409 };
   return { agent: deskView(call) };
 }
 
@@ -1023,6 +1136,9 @@ module.exports = {
   liveCalls,
   takeCall,
   callStatus,
+  deskMoves,
+  deskView,
+  updateCaller,
   useBrowserVoice,
   MAX_LISTEN_SEC,
   getCall,

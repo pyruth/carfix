@@ -4,70 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Service desk · CarFix</title>
-  <meta name="description" content="The CarFix team's screen: calls that need a person, live calls, bookings and reminder calls.">
-  <meta name="theme-color" content="#15181c">
+  <meta name="description" content="The CarFix team's screen: calls the assistant handed over, live calls, bookings, numbers and the team.">
+  <meta name="theme-color" content="#ECE7DC">
   <meta name="robots" content="noindex">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f2c230'/%3E%3Crect x='2.5' y='2.5' width='27' height='27' rx='5' fill='none' stroke='%2314171a' stroke-width='2.5'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='Arial,sans-serif' font-weight='800' font-size='14' fill='%2314171a'%3ECF%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%230F7A5A'/%3E%3Cpath d='M23 20h1.5c.4 0 .7-.3.7-.7v-2c0-.6-.5-1.1-1-1.3-1.3-.4-3.2-.8-3.2-.8s-.9-1-1.5-1.6c-.4-.3-.8-.5-1.3-.5H12.5c-.4 0-.8.3-1 .6l-1 2c-.1.3-.2.6-.2.9v2.7c0 .4.3.7.7.7H12' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='13.5' cy='20' r='1.4' fill='none' stroke='white' stroke-width='1.5'/%3E%3Ccircle cx='21.5' cy='20' r='1.4' fill='none' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;700&family=Anek+Devanagari:wght@400;500;600&family=Anek+Tamil:wght@400;500;600&family=Anek+Kannada:wght@400;500;600&family=Anek+Telugu:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="desk.css">
+  <link rel="stylesheet" href="desk/ops.css">
+  <link rel="stylesheet" href="desk/insights.css">
   <script type="module" src="desk.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="plate" id="brand">CarFix</span>
-      <span class="brand-line">Service desk</span>
+  <main id="signin" class="signin" hidden></main>
+
+  <div id="app" class="app" hidden>
+    <nav id="rail" class="rail" aria-label="Desk"></nav>
+    <div class="main-col">
+      <div id="banner" class="banner-slot"></div>
+      <main id="main" class="main" tabindex="-1"></main>
     </div>
-    <div class="top-right">
-      <span class="live-pill" id="live" data-state="connecting" role="status" aria-live="polite">
-        <span class="live-dot" aria-hidden="true"></span><span id="liveText">Connecting…</span>
-      </span>
-      <nav class="screens" aria-label="Other screens">
-        <a href="/">Customer app</a>
-        <a href="/mechanic">Mechanic app</a>
-      </nav>
-      <button type="button" class="lock-btn" id="lockBtn" hidden>Lock</button>
-    </div>
-  </header>
+  </div>
 
-  <main class="wrap">
-    <section class="lock" id="lock" hidden aria-labelledby="lockTitle">
-      <form class="lock-card" id="lockForm" autocomplete="off">
-        <span class="plate small" aria-hidden="true">Team</span>
-        <h1 id="lockTitle">Enter the team passcode</h1>
-        <p class="muted">The service desk and the mechanic app share one passcode.</p>
-        <label class="field">
-          <span>Passcode</span>
-          <input type="password" id="pass" name="pass" inputmode="numeric" autocomplete="current-password" maxlength="64" required>
-        </label>
-        <p class="form-error" id="lockError" role="alert" hidden></p>
-        <button type="submit" class="btn primary block">Open the desk</button>
-      </form>
-    </section>
-
-    <section class="desk" id="desk" hidden>
-      <div class="banner" id="banner" hidden></div>
-
-      <div class="tiles" id="tiles" aria-label="Today's numbers"></div>
-
-      <div class="cols">
-        <section class="list-col" aria-label="Calls and bookings">
-          <div class="tabs" id="tabs" role="tablist" aria-label="Lists"></div>
-          <div class="list" id="list" role="tabpanel" aria-live="off">
-            <p class="empty">Loading the desk…</p>
-          </div>
-        </section>
-
-        <section class="detail-col" id="detail" aria-label="Details" tabindex="-1">
-          <div class="empty-detail">
-            <p class="empty-title">Nothing picked yet</p>
-            <p class="muted">Pick a call or a booking on the left to see everything about it.</p>
-          </div>
-        </section>
-      </div>
-    </section>
-  </main>
+  <div id="drawer" class="drawer" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>The service desk needs JavaScript.</noscript>
 </body>
 </html>

@@ -414,6 +414,9 @@ function createBooking(input) {
       name: customer?.name || clean(input.customer?.name, 40) || null,
       phone: customer?.phone || normalizePhone(input.customer?.phone) || null,
     },
+    bookedBy: input.source === 'desk' ? clean(input.by, 40) || 'The desk' : null,
+    note: clean(input.note, 300) || null,
+    acceptedAt: null, // the mechanic accepts the job in their app
     problem: clean(input.problem, 400),
     summary: clean(input.summary, 200) || null,
     transcript: (input.transcript || []).slice(-16).map((t) => ({ who: t.who === 'caller' ? 'caller' : 'assistant', text: clean(t.text, 300) })),
@@ -423,7 +426,7 @@ function createBooking(input) {
     car: { name: clean(input.car?.name, 40) || 'Not given', segment: input.car?.segment || catalogue.defaultSegment },
     city,
     area: { name: clean(area?.name, 60) || null, zone: area?.zone || null },
-    spot: null,
+    spot: clean(input.spot, 200) ? { address: clean(input.spot, 200), landmark: null, lat: null, lng: null, via: 'desk', at: Date.now() } : null,
     estimate: { low: est.low, high: est.high, visitFee: est.visitFee },
     slot: { date: slot.date, startHour: slot.startHour },
     garageId: m.garageId,
@@ -434,7 +437,8 @@ function createBooking(input) {
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
-  log(b, input.source === 'app' ? 'Booked in the app' : 'Booked on the call', 'assistant');
+  if (input.source === 'desk') log(b, `Booked on the phone by ${b.bookedBy}, and sent to ${m.firstName}`, 'desk');
+  else log(b, input.source === 'app' ? 'Booked in the app' : 'Booked on the call', 'assistant');
   saveBooking(b);
   if (customer && area?.name) rememberArea(customer.id, { ...area, city });
   return { booking: b };
@@ -494,6 +498,8 @@ function customerView(b) {
     canCancel: canCancel(b),
     createdAt: b.createdAt,
     lang: b.lang || null,
+    callId: b.callId || null, // so the app can show a booking the desk made for the call it handed over
+    bookedBy: b.source === 'desk' ? 'team' : 'assistant',
     // When each step happened, for the timeline on the customer's screen.
     times: {
       booked: b.createdAt,
@@ -520,6 +526,11 @@ function deskView(b) {
     reminderDue: reminderDue(b),
     history: b.history,
     transcript: b.transcript,
+    bookedBy: b.bookedBy || null,
+    note: b.note || null,
+    acceptedAt: b.acceptedAt === undefined ? b.createdAt : b.acceptedAt,
+    cantMake: b.cantMake || null,
+    needsMechanic: needsMechanic(b),
   };
 }
 
@@ -533,6 +544,10 @@ function mechanicView(b) {
     transcript: b.transcript,
     garage: g ? g.name.en : null,
     draft: draftItems(b),
+    note: b.note || null,
+    // Jobs from before the accept step count as accepted.
+    acceptedAt: b.acceptedAt === undefined ? b.createdAt : b.acceptedAt,
+    cantMake: b.cantMake || null,
   };
 }
 
@@ -660,6 +675,8 @@ function mechanicStatus(id, mechanicId, status) {
   if (!MECHANIC_MOVES[status].includes(b.status)) return fail(`Not possible now: the job is "${STATUS_TEXT[b.status]}".`);
   b.status = status;
   b.times = { ...(b.times || {}), [status]: Date.now() };
+  if (b.acceptedAt === null) b.acceptedAt = Date.now(); // on the way means yes
+  b.cantMake = null;
   log(b, `${getMechanic(mechanicId).firstName} ${MOVE_TEXT[status]}`, 'mechanic');
   return { booking: saveBooking(b) };
 }
@@ -836,6 +853,234 @@ function savedCall(id) {
   return row ? { view: JSON.parse(row.data), customerId: row.customer_id } : null;
 }
 
+/* ---------- the service desk: booking a handed-over call ---------- */
+
+const NEARBY = require('./data/nearby.json').places;
+const ACCEPT_MS = 15 * 60 * 1000; // a job not accepted in this time goes back to the desk
+
+/** "9–11 am", "11 am–1 pm": a window as the desk writes it. */
+function windowText(hour) {
+  const end = hour + policy.slotHours;
+  const n = (x) => x % 12 || 12;
+  const ap = (x) => (x < 12 ? 'am' : 'pm');
+  return ap(hour) === ap(end) ? `${n(hour)}–${n(end)} ${ap(end)}` : `${n(hour)} ${ap(hour)}–${n(end)} ${ap(end)}`;
+}
+
+function dayName(date, at = clock()) {
+  const offset = daysFrom(date, at);
+  if (offset === 0) return 'Today';
+  if (offset === 1) return 'Tomorrow';
+  return new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+}
+
+const isNear = (g, area) => {
+  const name = String(area?.name || '').toLowerCase();
+  return Boolean((area?.zone && g.zones.includes(area.zone)) || (name && g.base && name.includes(g.base.toLowerCase())));
+};
+
+function mechanicChoice(m, g, area) {
+  return { id: m.id, firstName: m.firstName, years: m.years, garage: g.name.en, base: g.base || null, rating: g.rating, leadHours: g.leadHours, near: isNear(g, area) };
+}
+
+/** Every free mechanic for one window, nearest garages first. `ignoreNotice` also lists those who need more notice. */
+function freeMechanics({ city, area, date, startHour, at, busy, ignoreNotice = false }) {
+  const when = startsAt(date, startHour);
+  const out = [];
+  for (const g of nearbyGarages(city, area)) {
+    const tooSoon = when < at.getTime() + g.leadHours * 3600 * 1000;
+    if (tooSoon && !ignoreNotice) continue;
+    for (const m of mechanicsAt(g.id)) if (!busy.has(`${m.id}|${date}|${startHour}`)) out.push(mechanicChoice(m, g, area));
+  }
+  return out;
+}
+
+/**
+ * The windows the desk can book, with who would come: the same mechanic the
+ * assistant would pick. A window is gone (already started), too soon (every
+ * free garage needs more notice), full, or free.
+ */
+function deskWindows({ city, area = null, from = null, days = 2, at = clock() }) {
+  if (!CITIES.has(city)) return { days: [], note: null };
+  const today = istDate(at);
+  const start = isDate(from) && from > today ? from : today;
+  const count = Math.max(1, Math.min(7, Number(days) || 2));
+  const busy = busyWindows(start, addDays(start, count));
+  const out = [];
+  for (let d = 0; d < count; d++) {
+    const date = addDays(start, d);
+    if (date > addDays(today, policy.daysAhead)) break;
+    const windows = policy.slotStarts.map((hour) => {
+      const text = windowText(hour);
+      if (startsAt(date, hour) <= at.getTime()) return { startHour: hour, text, state: 'gone' };
+      const free = freeMechanics({ city, area, date, startHour: hour, at, busy });
+      if (free.length) return { startHour: hour, text, state: 'free', free: free.length, mechanic: free[0] };
+      const later = freeMechanics({ city, area, date, startHour: hour, at, busy, ignoreNotice: true });
+      return { startHour: hour, text, state: later.length ? 'soon' : 'full' };
+    });
+    out.push({ date, label: dayName(date, at), windows });
+  }
+  return { days: out, note: nearNote({ city, area, at }) };
+}
+
+/** When the first pick is not near the car, say why: "Garages nearer Indiranagar need more notice: first free tomorrow, 9 am." */
+function nearNote({ city, area, at }) {
+  if (!area || !area.name) return null;
+  const first = findSlot({ city, area, at });
+  if (!first) return null;
+  const g = GARAGES.get(first.garageId);
+  if (!g || isNear(g, area)) return null;
+  const today = istDate(at);
+  const busy = busyWindows(today, addDays(today, policy.daysAhead));
+  for (let d = 0; d <= policy.daysAhead; d++) {
+    const date = addDays(today, d);
+    for (const hour of policy.slotStarts) {
+      const near = freeMechanics({ city, area, date, startHour: hour, at, busy }).find((m) => m.near);
+      if (near) return `Garages nearer ${area.name} need more notice: first free ${dayName(date, at).toLowerCase()}, ${hour % 12 || 12} ${hour < 12 ? 'am' : 'pm'}.`;
+    }
+  }
+  return null;
+}
+
+/** Who else could take one window, for "Change". */
+function mechanicChoices({ city, area = null, date, startHour, at = clock(), exceptBookingId = null }) {
+  if (!CITIES.has(city) || !isDate(date) || !policy.slotStarts.includes(Number(startHour))) return [];
+  const busy = busyWindows(date, date, exceptBookingId);
+  return freeMechanics({ city, area, date, startHour: Number(startHour), at, busy });
+}
+
+const plain = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const hasWords = (text, words) => ` ${plain(text)} `.includes(` ${plain(words)} `);
+
+function areaCard(a) {
+  const city = CITIES.get(a.city);
+  return { name: a.name, zone: a.zone || null, city: a.city, cityName: city ? city.name.en : a.city };
+}
+const findArea = (name, city) => catalogue.areas.find((a) => a.name === name && (!city || a.city === city)) || null;
+
+/**
+ * Search our areas for what the caller said. No match: the area that covers
+ * a place we know of ("Halasuru" -> Indiranagar), from data/nearby.json or
+ * from names the desk taught the assistant.
+ */
+function searchAreas(q, city = null) {
+  const said = plain(q);
+  if (said.length < 2) return { areas: [], covers: null };
+  // "Indira" finds Indiranagar; "near Halasuru lake" finds Halasuru.
+  const fits = (name) => {
+    const n = plain(name);
+    if (!n) return false;
+    return n.startsWith(said) || n.includes(` ${said}`) || (said.length >= 4 && n.includes(said)) || (n.length >= 4 && ` ${said} `.includes(` ${n} `));
+  };
+  const areas = catalogue.areas
+    .filter((a) => (!city || a.city === city) && [a.name, ...(a.aliases || [])].some(fits))
+    .slice(0, 6)
+    .map(areaCard);
+  if (areas.length) return { areas, covers: null };
+  const place = NEARBY.find((p) => (!city || p.city === city) && p.names.some(fits));
+  const taught = !place && approvedAliases().find((x) => (!city || x.city === city) && fits(x.alias));
+  const hit = place ? { said: place.names.find(fits) || place.names[0], area: findArea(place.area, place.city) } : taught ? { said: taught.alias, area: findArea(taught.area, taught.city) } : null;
+  return { areas: [], covers: hit && hit.area ? { said: hit.said, area: areaCard(hit.area) } : null };
+}
+
+/** Every area in a city, for picking by hand. */
+const cityAreas = (city) => catalogue.areas.filter((a) => a.city === city).map(areaCard);
+
+/* ---------- names the desk teaches the assistant ---------- */
+
+let aliasCache = null;
+const allAliases = () => (aliasCache ||= rows('SELECT data FROM area_aliases ORDER BY created_at DESC LIMIT 200'));
+const approvedAliases = () => allAliases().filter((a) => a.approvedAt);
+
+/** "Halasuru is in Indiranagar": waits for a desk lead to approve it. */
+function teachArea({ alias, area, city, by }) {
+  const a = findArea(area, city);
+  const key = plain(alias);
+  if (!a || key.length < 3) return fail('Pick one of our areas, and say the name the caller used.', 400);
+  if (catalogue.areas.some((x) => [x.name, ...(x.aliases || [])].some((n) => plain(n) === key))) return { alias: null };
+  const item = { key, alias: clean(alias, 40), area: a.name, zone: a.zone, city: a.city, by: clean(by, 40), at: Date.now(), approvedBy: null, approvedAt: null };
+  store().prepare('INSERT INTO area_aliases (key, data, created_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING').run(key, JSON.stringify(item), item.at);
+  aliasCache = null;
+  emit({ type: 'alias' });
+  return { alias: item };
+}
+
+function approveAlias(key, by, approve = true) {
+  const row = store().prepare('SELECT data FROM area_aliases WHERE key = ?').get(String(key || ''));
+  if (!row) return fail('Not found', 404);
+  if (!approve) {
+    store().prepare('DELETE FROM area_aliases WHERE key = ?').run(String(key));
+  } else {
+    const item = JSON.parse(row.data);
+    Object.assign(item, { approvedBy: clean(by, 40), approvedAt: Date.now() });
+    store().prepare('UPDATE area_aliases SET data = ? WHERE key = ?').run(JSON.stringify(item), item.key);
+  }
+  aliasCache = null;
+  emit({ type: 'alias' });
+  return { ok: true };
+}
+
+/** An area the desk taught, named in what the caller said, or null. */
+function aliasArea(text) {
+  const hit = approvedAliases().find((a) => hasWords(text, a.alias));
+  return hit ? { name: hit.area, zone: hit.zone, city: hit.city, known: true, taught: hit.alias } : null;
+}
+
+/* ---------- the mechanic accepts the job ---------- */
+
+/** Gave back by the mechanic, or not accepted in 15 minutes: the desk finds someone else. */
+function needsMechanic(b, at = clock()) {
+  if (!OPEN.includes(b.status)) return null;
+  if (b.cantMake) return 'cant_make';
+  if (b.acceptedAt === null && at.getTime() - b.createdAt > ACCEPT_MS && startsAt(b.slot.date, b.slot.startHour) > at.getTime()) return 'not_accepted';
+  return null;
+}
+
+function acceptJob(id, mechanicId, accept) {
+  const b = getBooking(id);
+  if (!b || b.mechanicId !== mechanicId) return fail('Job not found', 404);
+  if (!OPEN.includes(b.status)) return fail('This job has already started.');
+  const m = getMechanic(mechanicId);
+  if (accept) {
+    if (b.acceptedAt) return { booking: b };
+    b.acceptedAt = Date.now();
+    b.cantMake = null;
+    log(b, `${m.firstName} accepted the job`, 'mechanic');
+  } else {
+    b.cantMake = { at: Date.now(), mechanicId, name: m.firstName };
+    b.acceptedAt = null;
+    log(b, `${m.firstName} can't make it, so it went back to the desk`, 'mechanic');
+  }
+  return { booking: saveBooking(b) };
+}
+
+/** The desk gives a visit to another mechanic, same time. */
+function reassign(id, mechanicId, by) {
+  const b = getBooking(id);
+  if (!b) return fail('Booking not found', 404);
+  if (!canChangeTime(b)) return fail('This visit is already under way.');
+  const m = getMechanic(mechanicId);
+  const g = m && GARAGES.get(m.garageId);
+  if (!m || !g || m.city !== b.city) return fail('Pick one of the mechanics shown.', 400);
+  if (m.id === b.mechanicId && !b.cantMake) return { booking: b };
+  const at = clock();
+  const busy = busyWindows(b.slot.date, b.slot.date, b.id);
+  if (busy.has(`${m.id}|${b.slot.date}|${b.slot.startHour}`)) return fail(`${m.firstName} already has a job then.`);
+  if (startsAt(b.slot.date, b.slot.startHour) < at.getTime() + g.leadHours * 3600 * 1000) return fail(`${g.name.en} needs ${g.leadHours} hours' notice.`);
+  const before = b.mechanicId;
+  b.mechanicId = m.id;
+  b.garageId = m.garageId;
+  b.acceptedAt = null;
+  b.cantMake = null;
+  log(b, `${clean(by, 40) || 'The desk'} gave the job to ${m.firstName}`, 'desk');
+  return { booking: saveBooking(b, before) };
+}
+
+/* ---------- history for the numbers pages ---------- */
+
+const callsSince = (from, to = Date.now() + DAY_MS) => rows('SELECT data FROM calls WHERE created_at >= ? AND created_at < ? ORDER BY created_at', from, to);
+const bookingsSince = (from) => rows('SELECT data FROM bookings WHERE created_at >= ? ORDER BY created_at', from);
+const visitsBetween = (fromDate, toDate) => rows('SELECT data FROM bookings WHERE slot_date >= ? AND slot_date <= ?', fromDate, toDate);
+
 /* ---------- events ---------- */
 
 function emit(event) {
@@ -843,6 +1088,23 @@ function emit(event) {
 }
 
 module.exports = {
+  windowText,
+  dayName,
+  deskWindows,
+  mechanicChoices,
+  searchAreas,
+  cityAreas,
+  teachArea,
+  approveAlias,
+  allAliases: () => allAliases(),
+  aliasArea,
+  acceptJob,
+  reassign,
+  callsSince,
+  bookingsSince,
+  visitsBetween,
+  istDate: (at) => istDate(at || clock()),
+  addDays,
   policy,
   events,
   useDatabase,
