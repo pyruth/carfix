@@ -1,0 +1,15 @@
+{
+  "command": "getPolicy",
+  "request": null,
+  "response": {
+    "version": "2026-12-12.1",
+    "serviceArea": {
+      "city": "bengaluru"
+    },
+    "visitFeePaise": 20000,
+    "payment": "demo_upi",
+    "cutoffs": {
+      "freeChangeHours": 3
+    }
+  }
+}

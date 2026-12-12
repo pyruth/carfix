@@ -1,0 +1,38 @@
+{
+  "command": "getVisit",
+  "request": "visit-1",
+  "response": {
+    "visitId": "visit-1",
+    "visitVersion": 1,
+    "car": {
+      "carId": "maruti-swift",
+      "name": "Maruti Swift"
+    },
+    "window": {
+      "start": "2026-12-13T05:30:00.000Z",
+      "end": "2026-12-13T07:30:00.000Z"
+    },
+    "feePaidPaise": 20000,
+    "freeChangeUntil": "2026-12-13T02:30:00.000Z",
+    "recipient": {
+      "name": "Priya",
+      "phone": "+919800000001"
+    },
+    "allowedActions": [
+      "confirm",
+      "reschedule",
+      "cancel"
+    ],
+    "consequences": {
+      "cancel": {
+        "retainedPaise": 0
+      },
+      "lateReschedule": {
+        "forfeitPaise": 0
+      }
+    },
+    "state": "booked",
+    "confirmed": false,
+    "caseRef": null
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "command": "putIntake",
+  "note": "The full current facts of the call; the case is created on the first fact. Send expectedCaseVersion once a caseId exists.",
+  "request": {
+    "opId": "call-7f3a:intake:1",
+    "callId": "call-7f3a",
+    "turnSeq": 3,
+    "lang": "en",
+    "customerId": "cust-priya",
+    "vehicle": {
+      "carId": "maruti-swift",
+      "year": 2019
+    },
+    "symptoms": [
+      {
+        "id": "s1",
+        "rawPhrase": "My Swift's brakes are squeaking",
+        "jobCode": "BRK-SVC",
+        "position": null,
+        "certainty": "medium",
+        "source": "rules"
+      },
+      {
+        "id": "s2",
+        "rawPhrase": "also the AC is not cooling",
+        "jobCode": "AC-SVC",
+        "position": null,
+        "certainty": "medium",
+        "source": "rules"
+      }
+    ]
+  },
+  "response": {
+    "ok": true,
+    "caseId": "case-5",
+    "caseVersion": 1
+  }
+}

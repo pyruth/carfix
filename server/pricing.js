@@ -14,6 +14,10 @@ const { slotText } = require('./phrases');
 
 const JOBS = new Map(catalogue.jobs.map((j) => [j.code, j]));
 const JOB_CODES = catalogue.jobs.map((j) => j.code);
+// Every car we know. The catalogue keeps newer models in "moreCars" because
+// server/speech.js turns each entry in "cars" into a speech-recognition hint
+// and keeps only 50 terms: more "cars" would push out every area hint.
+const CARS = [...catalogue.cars, ...(catalogue.moreCars || [])];
 const SLOT_STARTS = [9, 11, 13, 15, 17]; // two-hour visit windows, 9 am to 7 pm
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -46,7 +50,7 @@ function nameInScript(entry, englishName, lang) {
 
 function spokenCar(car, lang) {
   if (!car) return '';
-  const entry = catalogue.cars.find((c) => c.name === car.name);
+  const entry = CARS.find((c) => c.name === car.name);
   return nameInScript(entry, car.name, lang);
 }
 
@@ -248,8 +252,90 @@ function draftFinalItems(quote, option) {
   return items;
 }
 
+/* ---------- one quotation from the price table (V2) ---------- */
+
+/** "Maruti Swift" -> "maruti-swift": how a car's id is made from its name. */
+const carIdOf = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const CARS_BY_ID = new Map(CARS.map((c) => [c.id, c]));
+
+/** A car in the price table by its id ("maruti-swift") or its name ("Maruti Swift"); null if it is not there. */
+function findCar(idOrName) {
+  const key = String(idOrName || '').trim();
+  if (!key) return null;
+  return CARS_BY_ID.get(key) || CARS_BY_ID.get(carIdOf(key)) || null;
+}
+
+/** The year it is now in India, which a car's age is counted from. */
+const istYear = (now) => new Date(now.getTime() + IST_OFFSET_MS).getUTCFullYear();
+
+/**
+ * The newest model year anyone can have: next year, in India time, because
+ * next year's models go on sale before the year ends. The one bound for
+ * hearing a year (rules.detectYear) and quoting for it (quote, which also
+ * keeps to the car's own `years`).
+ */
+const latestModelYear = (now = new Date()) => istYear(now) + 1;
+
+/** Older cars cost more to work on: the factor for a car this many years old. */
+function ageFactor(age) {
+  const bands = catalogue.ageBands;
+  return (bands.find((b) => age <= b.upTo) || bands[bands.length - 1]).factor;
+}
+
+const midpoint = ([low, high]) => (low + high) / 2;
+const notFound = (what) => ({ ok: false, error: 'not_found', what });
+
+/**
+ * The one quotation the caller hears, in paise (rupees x 100), worked out
+ * only from the price table:
+ *
+ *   amount = table amount  x  car size  x  city price level  x  car age
+ *
+ * A fixed job is priced at the middle of its parts range plus the middle of
+ * its labour range, each rounded to a number that is easy to say. An
+ * inspection job has no price until a mechanic looks, only a range. Anything
+ * not in the table (car, model year, job or city) comes back as not_found, so
+ * the call goes to a person instead of hearing a guess.
+ */
+function quote({ carId, year, jobCodes, visitFeePaise, now = new Date(), city = 'bengaluru' } = {}) {
+  const car = findCar(carId);
+  if (!car) return notFound('car');
+  const thisYear = istYear(now);
+  if (!Number.isInteger(year) || year < car.years[0] || year > car.years[1] || year > latestModelYear(now)) return notFound('year');
+  const codes = Array.isArray(jobCodes) ? [...new Set(jobCodes)] : [];
+  if (!codes.length || !codes.every((code) => JOBS.has(code))) return notFound('job');
+  if (!CITIES.has(city)) return notFound('city');
+  if (visitFeePaise !== undefined && visitFeePaise !== null && !(Number.isSafeInteger(visitFeePaise) && visitFeePaise >= 0)) {
+    throw new TypeError('visitFeePaise must be a whole number of paise, 0 or more');
+  }
+
+  // A next-year model is a new car: age 0.
+  const factor = segmentFactor(car.segment) * cityFactor(city) * ageFactor(Math.max(0, thisYear - year));
+  const paise = (rupees) => round50(rupees * factor) * 100;
+  const lines = codes.map((code) => {
+    const job = JOBS.get(code);
+    const range = { lowPaise: paise(job.range[0]), highPaise: paise(job.range[1]) };
+    if (job.kind !== 'fixed') return { code, kind: 'inspect', partsPaise: null, labourPaise: null, pricePaise: null, ...range };
+    const partsPaise = paise(midpoint(job.parts));
+    const labourPaise = paise(midpoint(job.labour));
+    return { code, kind: 'fixed', partsPaise, labourPaise, pricePaise: partsPaise + labourPaise, ...range };
+  });
+  const fixed = lines.filter((l) => l.kind === 'fixed');
+
+  return {
+    ok: true,
+    car: { id: car.id, name: car.name, segment: car.segment },
+    year,
+    lines,
+    visitFeePaise: visitFeePaise ?? catalogue.inspectionFee * 100,
+    totalPaise: fixed.length ? fixed.reduce((sum, l) => sum + l.pricePaise, 0) : null,
+    hasInspect: lines.some((l) => l.kind === 'inspect'),
+  };
+}
+
 module.exports = {
   catalogue,
+  CARS,
   JOB_CODES,
   getJob,
   jobName,
@@ -264,4 +350,7 @@ module.exports = {
   optionFor,
   relabelQuote,
   draftFinalItems,
+  findCar,
+  quote,
+  latestModelYear,
 };

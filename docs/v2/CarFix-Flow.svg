@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="2230" viewBox="0 0 2160 2230"><title>CarFix service flow</title>
+<rect x="0" y="0" width="2160" height="2230" rx="0" fill="#F4F7FB" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="2160" height="147" rx="0" fill="#142F49" stroke="none" stroke-width="1.5"/>
+<text x="55" y="66" font-family="Arial,sans-serif" text-anchor="start" font-size="48" font-weight="700" fill="#FFFFFF">CarFix    /    One service conversation</text>
+<text x="56" y="112" font-family="Arial,sans-serif" text-anchor="start" font-size="25" font-weight="400" fill="#CDE6F5">V2.1     •     Follow the center path for a booking. Use the side paths when a caller changes direction or a visit fails.</text>
+<text x="349" y="203" font-family="Arial,sans-serif" text-anchor="middle" font-size="24" font-weight="700" fill="#2059B1">VOICE AND SELF-SERVICE</text>
+<text x="1080" y="203" font-family="Arial,sans-serif" text-anchor="middle" font-size="24" font-weight="700" fill="#007669">VISIT LIFECYCLE</text>
+<text x="1811" y="203" font-family="Arial,sans-serif" text-anchor="middle" font-size="24" font-weight="700" fill="#7444AA">EXCEPTIONS AND RECOVERY</text>
+<rect x="747" y="244" width="666" height="141" rx="14" fill="#FFFFFF" stroke="#007669" stroke-width="1.5"/>
+<text x="1080.0" y="283" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#007669">Inbound voice session</text>
+<text x="1080.0" y="318" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Listen while speaking. Detect pauses</text>
+<text x="1080.0" y="348" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">and keep unfinished questions.</text>
+<path d="M1080 385 L1080 455" stroke="#007669" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1080,455 1087.0,440.0 1073.0,440.0" fill="#007669"/>
+<rect x="747" y="455" width="666" height="141" rx="14" fill="#FFFFFF" stroke="#007669" stroke-width="1.5"/>
+<text x="1080.0" y="494" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#007669">Shared service router</text>
+<text x="1080.0" y="529" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Check urgency, then match rules,</text>
+<text x="1080.0" y="559" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">case facts and service requests.</text>
+<path d="M1080 596 L1080 666" stroke="#007669" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1080,666 1087.0,651.0 1073.0,651.0" fill="#007669"/>
+<rect x="747" y="666" width="666" height="141" rx="14" fill="#FFFFFF" stroke="#007669" stroke-width="1.5"/>
+<text x="1080.0" y="705" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#007669">Confirm the request</text>
+<text x="1080.0" y="740" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Read back vehicle and all symptoms.</text>
+<text x="1080.0" y="770" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Ask permission to send a secure link.</text>
+<path d="M1080 807 L1080 877" stroke="#007669" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1080,877 1087.0,862.0 1073.0,862.0" fill="#007669"/>
+<rect x="747" y="877" width="666" height="141" rx="14" fill="#FFFFFF" stroke="#007669" stroke-width="1.5"/>
+<text x="1080.0" y="916" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#007669">Customer web app</text>
+<text x="1080.0" y="951" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Verify phone OTP, review issues,</text>
+<text x="1080.0" y="981" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">pin the address and choose a slot.</text>
+<path d="M1080 1018 L1080 1088" stroke="#007669" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1080,1088 1087.0,1073.0 1073.0,1073.0" fill="#007669"/>
+<rect x="747" y="1088" width="666" height="141" rx="14" fill="#FFFFFF" stroke="#007669" stroke-width="1.5"/>
+<text x="1080.0" y="1127" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#007669">Book one consultation</text>
+<text x="1080.0" y="1162" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Verify INR 200 and reserve capacity.</text>
+<text x="1080.0" y="1192" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Send confirmation email and receipt.</text>
+<path d="M1080 1229 L1080 1299" stroke="#007669" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1080,1299 1087.0,1284.0 1073.0,1284.0" fill="#007669"/>
+<rect x="747" y="1299" width="666" height="141" rx="14" fill="#FFFFFF" stroke="#007669" stroke-width="1.5"/>
+<text x="1080.0" y="1338" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#007669">Reconfirmation call</text>
+<text x="1080.0" y="1373" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Call four hours before the visit.</text>
+<text x="1080.0" y="1403" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Confirm, reschedule or cancel.</text>
+<path d="M1080 1440 L1080 1510" stroke="#007669" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1080,1510 1087.0,1495.0 1073.0,1495.0" fill="#007669"/>
+<rect x="747" y="1510" width="666" height="141" rx="14" fill="#FFFFFF" stroke="#007669" stroke-width="1.5"/>
+<text x="1080.0" y="1549" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#007669">Check arrival</text>
+<text x="1080.0" y="1584" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Match the mechanic and customer</text>
+<text x="1080.0" y="1614" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">to the current visit and location.</text>
+<path d="M1080 1651 L1080 1721" stroke="#007669" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1080,1721 1087.0,1706.0 1073.0,1706.0" fill="#007669"/>
+<rect x="747" y="1721" width="666" height="141" rx="14" fill="#FFFFFF" stroke="#007669" stroke-width="1.5"/>
+<text x="1080.0" y="1760" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#007669">Inspect and quote</text>
+<text x="1080.0" y="1795" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Record findings, parts and labour.</text>
+<text x="1080.0" y="1825" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Send the exact quote for review.</text>
+<path d="M1080 1862 L1080 1932" stroke="#007669" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1080,1932 1087.0,1917.0 1073.0,1917.0" fill="#007669"/>
+<rect x="747" y="1932" width="666" height="141" rx="14" fill="#FFFFFF" stroke="#007669" stroke-width="1.5"/>
+<text x="1080.0" y="1971" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#007669">Authorize repair</text>
+<text x="1080.0" y="2006" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Start only approved items.</text>
+<text x="1080.0" y="2036" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Invoice and close the case.</text>
+<rect x="48" y="244" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="349.0" y="283" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Pause or interruption</text>
+<text x="349.0" y="318" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Wait on unfinished speech. Stop audio</text>
+<text x="349.0" y="348" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">when the caller starts a new request.</text>
+<path d="M747 314 L650 314" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="650,314 665.0,321.0 665.0,307.0" fill="#2059B1"/>
+<polygon points="747,314 732.0,307.0 732.0,321.0" fill="#2059B1"/>
+<rect x="48" y="455" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="349.0" y="494" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Rulebook and live data</text>
+<text x="349.0" y="529" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Car wash availability, fees or policy.</text>
+<text x="349.0" y="559" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Answer, then resume or finish.</text>
+<path d="M747 525 L650 525" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="650,525 665.0,532.0 665.0,518.0" fill="#2059B1"/>
+<polygon points="747,525 732.0,518.0 732.0,532.0" fill="#2059B1"/>
+<rect x="48" y="666" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="349.0" y="705" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Existing booking</text>
+<text x="349.0" y="740" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Verify identity. Send an address edit link</text>
+<text x="349.0" y="770" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">and recheck coverage before changing.</text>
+<path d="M747 575 L650 695" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="650,695 664.8734635118445,687.7350097617526 653.9856993724551,678.9340670824128" fill="#2059B1"/>
+<rect x="48" y="877" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="349.0" y="916" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">No suitable time</text>
+<text x="349.0" y="951" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Offer the next available window</text>
+<text x="349.0" y="981" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">or ask the desk for help.</text>
+<path d="M747 947 L650 947" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="650,947 665.0,954.0 665.0,940.0" fill="#2059B1"/>
+<rect x="48" y="1088" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="349.0" y="1127" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Payment uncertain</text>
+<text x="349.0" y="1162" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Retrieve the original payment result.</text>
+<text x="349.0" y="1192" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Do not charge again.</text>
+<path d="M747 1158 L650 1158" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="650,1158 665.0,1165.0 665.0,1151.0" fill="#2059B1"/>
+<rect x="48" y="1299" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="349.0" y="1338" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Reschedule or cancel</text>
+<text x="349.0" y="1373" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Confirm the fee impact. Swap the slot</text>
+<text x="349.0" y="1403" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">and reset reminders, or close the visit.</text>
+<path d="M747 1369 L650 1369" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="650,1369 665.0,1376.0 665.0,1362.0" fill="#2059B1"/>
+<rect x="48" y="1510" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="349.0" y="1549" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Customer unavailable</text>
+<text x="349.0" y="1584" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Mechanic checks in, calls twice and</text>
+<text x="349.0" y="1614" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">waits up to 10 minutes if safe.</text>
+<path d="M747 1580 L650 1580" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="650,1580 665.0,1587.0 665.0,1573.0" fill="#2059B1"/>
+<rect x="48" y="1721" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="349.0" y="1760" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Still no contact</text>
+<text x="349.0" y="1795" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Release the mechanic. Log attempts</text>
+<text x="349.0" y="1825" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">and refer disputed fees to staff.</text>
+<rect x="48" y="1932" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="349.0" y="1971" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Quote revised or declined</text>
+<text x="349.0" y="2006" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Block work. Show the new total or</text>
+<text x="349.0" y="2036" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">close without repair.</text>
+<path d="M747 2002 L650 2002" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="650,2002 665.0,2009.0 665.0,1995.0" fill="#2059B1"/>
+<path d="M349 1651 L349 1721" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="349,1721 356.0,1706.0 342.0,1706.0" fill="#2059B1"/>
+<rect x="1510" y="244" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#7444AA" stroke-width="1.5"/>
+<text x="1811.0" y="283" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#7444AA">Urgent or complex at any point</text>
+<text x="1811.0" y="318" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Route to a person with the case context.</text>
+<text x="1811.0" y="348" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Urgency overrides routine prompts.</text>
+<path d="M1413 314 L1510 314" stroke="#7444AA" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1510,314 1495.0,307.0 1495.0,321.0" fill="#7444AA"/>
+<rect x="1510" y="455" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#7444AA" stroke-width="1.5"/>
+<text x="1811.0" y="494" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#7444AA">Unclear or mixed request</text>
+<text x="1811.0" y="529" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Use the model only for uncertain facts.</text>
+<text x="1811.0" y="559" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Ask one focused question if needed.</text>
+<path d="M1413 525 L1510 525" stroke="#7444AA" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1510,525 1495.0,518.0 1495.0,532.0" fill="#7444AA"/>
+<polygon points="1413,525 1428.0,532.0 1428.0,518.0" fill="#7444AA"/>
+<rect x="1510" y="666" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#7444AA" stroke-width="1.5"/>
+<text x="1811.0" y="705" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#7444AA">Mechanic missing on a past visit</text>
+<text x="1811.0" y="740" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Verify the caller and retrieve the visit.</text>
+<text x="1811.0" y="770" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Open the same dispute as the app.</text>
+<path d="M1413 575 L1510 695" stroke="#7444AA" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1510,695 1506.014300627545,678.9340670824128 1495.1265364881554,687.7350097617526" fill="#7444AA"/>
+<rect x="1510" y="1088" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#7444AA" stroke-width="1.5"/>
+<text x="1811.0" y="1127" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#7444AA">No answer to reminder</text>
+<text x="1811.0" y="1162" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Keep the visit booked. Send a link,</text>
+<text x="1811.0" y="1192" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">retry once and flag the desk.</text>
+<rect x="1510" y="1510" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#7444AA" stroke-width="1.5"/>
+<text x="1811.0" y="1549" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#7444AA">Mechanic late or absent</text>
+<text x="1811.0" y="1584" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Customer reports by call or app.</text>
+<text x="1811.0" y="1614" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Check ETA and contact the mechanic.</text>
+<path d="M1413 1580 L1510 1580" stroke="#7444AA" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1510,1580 1495.0,1573.0 1495.0,1587.0" fill="#7444AA"/>
+<rect x="1510" y="1721" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#7444AA" stroke-width="1.5"/>
+<text x="1811.0" y="1760" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#7444AA">Shared dispute page</text>
+<text x="1811.0" y="1795" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">One case per visit and issue. Show</text>
+<text x="1811.0" y="1825" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">the timeline, owner and current status.</text>
+<rect x="1510" y="1932" width="602" height="141" rx="14" fill="#FFFFFF" stroke="#7444AA" stroke-width="1.5"/>
+<text x="1811.0" y="1971" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#7444AA">Resolve with the customer</text>
+<text x="1811.0" y="2006" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Free rebooking with the fee carried over</text>
+<text x="1811.0" y="2036" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">or a human review. Send the outcome.</text>
+<path d="M1413 1320 L1510 1195" stroke="#7444AA" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1510,1195 1495.273796519597,1202.55902976934 1506.3342497774106,1211.1419414974032" fill="#7444AA"/>
+<path d="M1811 1651 L1811 1721" stroke="#7444AA" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1811,1721 1818.0,1706.0 1804.0,1706.0" fill="#7444AA"/>
+<path d="M1811 1862 L1811 1932" stroke="#7444AA" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1811,1932 1818.0,1917.0 1804.0,1917.0" fill="#7444AA"/>
+<text x="1811" y="950" font-family="Arial,sans-serif" text-anchor="middle" font-size="23" font-weight="700" fill="#435E77">A phone report and an app report</text>
+<text x="1811" y="985" font-family="Arial,sans-serif" text-anchor="middle" font-size="23" font-weight="400" fill="#435E77">share the same visit history.</text>
+<text x="1102" y="639" font-family="Arial,sans-serif" text-anchor="start" font-size="21" font-weight="700" fill="#007669">New visit requested</text>
+<text x="1102" y="1483" font-family="Arial,sans-serif" text-anchor="start" font-size="21" font-weight="700" fill="#007669">Confirmed or still booked</text>
+<text x="1102" y="1694" font-family="Arial,sans-serif" text-anchor="start" font-size="21" font-weight="700" fill="#007669">Both present</text>
+<text x="1102" y="1905" font-family="Arial,sans-serif" text-anchor="start" font-size="21" font-weight="700" fill="#007669">Exact revision approved</text>
+<rect x="48" y="2120" width="2064" height="78" rx="14" fill="#142F49" stroke="none" stroke-width="1.5"/>
+<text x="1080" y="2169" font-family="Arial,sans-serif" text-anchor="middle" font-size="25" font-weight="700" fill="#FFFFFF">One INR 200 consultation per booking. A missed visit is a service issue, not a voluntary cancellation. Repair work needs separate consent.</text></svg>

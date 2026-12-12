@@ -13,6 +13,7 @@
     "node": ">=22.5"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.14.0"
+    "@anthropic-ai/sdk": "1.14.0",
+    "ws": "8.23.2"
   }
 }

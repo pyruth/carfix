@@ -103,7 +103,7 @@ test('A "no" heard by the rules can never become a booking', async () => {
 test('An emergency heard by either side transfers', async () => {
   fakeClaude([{ ...blank, emergency: true, handoff_note: 'Smoke and burning smell from the bonnet on Hosur Road.' }]);
   const start = call.startCall({ lang: 'en' });
-  const r = await call.handleTurn(start.callId, 'there is smoke coming from the bonnet');
+  const r = await call.handleTurn(start.callId, 'there is a strange haze and a hot smell coming out of the bonnet');
   assert.equal(r.agent.handoffReason, 'emergency');
   assert.equal(r.agent.handoffNote, 'Smoke and burning smell from the bonnet on Hosur Road.');
 });

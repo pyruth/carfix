@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarFix voice engine plan</title>
+<meta name="claude:search" content="Build plan and independent review for the CarFix voice engine: a cascade (speech-to-text, rules, Claude Haiku, templates, text-to-speech) that owns the call, with a speech-to-speech guest lane behind a switch. Covers the scope changes of 12 Dec: Bengaluru only, a quotation spoken from a price table, a desk queue with hold music and live takeover by a person, and rescheduling by voice. Includes an architecture diagram, a step-by-step walkthrough of one call with the reason for each step, what the review changed, defects found in the hybrid voice design and in today's code, checked provider facts, the contract between the voice engine and the web app, a build order for a hackathon sprint, and open questions. Engineering plan, architecture review, interface contract.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#eef1f3,#16191c);--ink:light-dark(#0d0f11,#eceff1);--panel:light-dark(#d5dbe0,#22282d);
+--dt-card:light-dark(#ffffff,#1b1f23);--line:light-dark(#aab3bb,#3a4248);--mut:light-dark(#46505a,#a5afb8);
+--red:light-dark(#c81d12,#ff5a4c);--redbg:light-dark(#fde9e7,#3a1613)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--background,var(--bg));color:var(--foreground,var(--ink));font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}html{scroll-padding-top:72px}
+h1,h2,h3{font-family:'Inter Tight',Inter,sans-serif;font-weight:700;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,5vw,50px);letter-spacing:-.01em}
+h2{font-size:clamp(26px,3.4vw,34px);margin-bottom:14px}
+h3{font-size:19px;margin:26px 0 8px}
+p{margin:0 0 12px}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--panel);padding:34px 0 30px;border-bottom:1px solid var(--line)}
+.kick{font-size:14px;color:var(--mut);margin-bottom:14px}
+.top{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:36px;margin-top:22px;align-items:start}
+.lead{font-size:18px;line-height:1.55}
+.lead b{font-weight:600}
+.strips{display:grid;gap:8px}
+.strip{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;background:var(--dt-card);padding:12px 14px;border-left:4px solid var(--ink)}
+.strip .n{font:700 18px 'Inter Tight';line-height:1.3}
+.strip b{display:block;font-weight:600}
+.strip span{color:var(--mut);font-size:15px}
+.note{margin:18px 0 0;font-size:14px;color:var(--mut);border-left:3px solid var(--red);padding:4px 0 4px 12px}
+figure{margin:28px 0 0}
+figure .scroll{background:var(--dt-card);border:1px solid var(--line);padding:10px}
+figcaption{font-size:14px;color:var(--mut);margin-top:10px;max-width:78ch}
+svg.arch{display:block;width:100%;height:auto;min-width:1000px;color:var(--ink)}
+svg text{font:12px Inter,sans-serif;fill:currentColor}
+svg .t{font:600 13.5px 'Inter Tight',Inter,sans-serif}
+svg .h{font:700 15px 'Inter Tight',Inter,sans-serif}
+svg .s{fill:var(--mut);font-size:12px}
+svg .rt{fill:var(--red)}
+svg .grp{fill:var(--panel);stroke:var(--line)}
+svg .b{fill:var(--dt-card);stroke:currentColor;stroke-width:1.1}
+svg .spine{stroke-width:2.2}
+svg .d{stroke-dasharray:5 4}
+svg .r{fill:var(--redbg);stroke:var(--red);stroke-width:2}
+svg .ln{stroke:currentColor;fill:none;stroke-width:1.4}
+svg .bd{stroke:var(--red);stroke-dasharray:7 5;stroke-width:1.6;fill:none}
+nav{position:static;background:var(--background,var(--bg));border-bottom:1px solid var(--line);z-index:5}
+nav .scroll{display:flex;gap:6px;padding:10px 0}
+nav a{padding:8px 12px;text-decoration:none;font-size:14px;font-weight:500;border:1px solid var(--line);background:var(--dt-card);white-space:nowrap}
+nav a:hover,nav a:focus-visible{border-color:var(--ink)}
+@media(min-width:900px){nav{position:sticky;top:0}}
+section{padding:44px 0 10px}
+section+section{border-top:1px solid var(--line)}
+.sub{color:var(--mut);max-width:78ch;font-size:17px}
+.verdict{font-size:19px;line-height:1.5;max-width:80ch;border-left:4px solid var(--ink);padding-left:16px;margin:6px 0 16px}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:2px;background:var(--line);border:1px solid var(--line);margin-top:18px}
+.rules div{background:var(--dt-card);padding:16px 18px}
+.rules b{display:block;font:700 17px 'Inter Tight';margin-bottom:4px}
+.rules p{margin:0;color:var(--mut);font-size:15px}
+.phases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr));gap:6px;margin-top:22px}
+.ph{background:var(--dt-card);border:1px solid var(--line);padding:10px}
+.ph b{display:block;font-size:14px;font-weight:600;min-height:2.6em;line-height:1.3}
+.lane{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:var(--mut)}
+.lane i{flex:none;width:30px;height:10px;border:1.5px solid var(--ink)}
+.lane.on i{background:var(--ink)}
+.ph small{display:block;color:var(--mut);font-size:12.5px;margin-top:6px}
+.urg{margin-top:6px;background:var(--redbg);border:1.5px solid var(--red);color:var(--ink);padding:9px 12px;font-size:14.5px}
+.urg b{color:var(--red)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px;margin-top:14px}
+.opt{background:var(--dt-card);border:1px solid var(--line);padding:18px}
+.opt.pick{border:2px solid var(--ink)}
+.opt h3{margin:0 0 6px}
+.opt ul{margin:8px 0 0;padding-left:20px}
+.opt li{margin:3px 0}
+.tag{display:inline-block;font-size:12.5px;font-weight:600;padding:2px 8px;border:1.5px solid var(--ink);margin-left:6px;vertical-align:middle}
+table{border-collapse:collapse;width:100%;margin-top:14px;background:var(--dt-card)}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top;font-size:15px}
+th{background:var(--panel);font-weight:600}
+td.sev{white-space:nowrap;font-weight:600}
+.must{color:var(--red)}
+.st-v{font-weight:600}.st-x{font-weight:600;color:var(--red)}.st-u{font-weight:600;color:var(--mut)}
+.keep{columns:2 320px;column-gap:32px;margin:10px 0 0;padding-left:20px}
+.keep li{margin:0 0 6px;break-inside:avoid}
+.codebox{position:relative;margin-top:12px}
+.codebox pre{background:var(--dt-card);border:1px solid var(--line);padding:14px 16px;margin:0;font-size:13px;line-height:1.5}
+.copy{position:absolute;top:8px;right:8px;font:600 13px Inter;padding:8px 12px;min-height:36px;background:var(--panel);color:var(--ink);border:1px solid var(--line);cursor:pointer}
+.copy:focus-visible,nav a:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.steps{margin-top:16px;display:grid;gap:10px}
+.step{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);gap:0;border:1px solid var(--line);background:var(--dt-card)}
+.step>div{padding:14px 16px}
+.step .when{background:var(--panel);font:700 16px 'Inter Tight'}
+.step .when span{display:block;font:500 13px Inter;color:var(--mut);margin-top:4px}
+.step h3{margin:0 0 6px;font-size:17px}
+.step ul{margin:0;padding-left:18px;font-size:15px}
+.step li{margin:2px 0}
+.step .exit{border-left:1px solid var(--line);font-size:15px}
+.step .exit b{display:block;font-size:13px;color:var(--mut);font-weight:600;margin-bottom:4px}
+.who{font-size:13.5px;color:var(--mut);margin-top:8px}
+.bars{margin-top:16px;display:grid;gap:14px}
+.bar h4{margin:0 0 6px;font:600 15px Inter}
+.bar .row{display:flex;height:30px;background:var(--panel);border:1px solid var(--line)}
+.bar .row span{display:flex;align-items:center;padding:0 6px;font-size:12px;white-space:nowrap;overflow:hidden;border-right:1px solid var(--bg);background:var(--dt-card)}
+.bar .row span.m{background:var(--ink);color:var(--bg)}
+.bar small{color:var(--mut);font-size:13px}
+.risk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;margin-top:14px}
+.risk div{border-top:3px solid var(--ink);padding-top:10px}
+.risk div.hot{border-top-color:var(--red)}
+.risk b{display:block;font:700 17px 'Inter Tight';margin-bottom:4px}
+.risk p{color:var(--mut);font-size:15px;margin:0}
+ol.q{margin:12px 0 0;padding-left:24px;columns:2 380px;column-gap:36px}
+ol.q li{margin:0 0 10px;break-inside:avoid}
+ol.q b{font-weight:600}
+footer{padding:30px 0 50px;color:var(--mut);font-size:14px}
+@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr)}.step{grid-template-columns:minmax(0,1fr)}.step .exit{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600;color:var(--mut)}.stack td:empty{display:none}.stack tr{border-bottom:1px solid var(--line);padding-inline:10px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+
+<header>
+<div class="wrap">
+<div class="kick">CarFix · voice engine plan for the 13 Dec sprint · written 12 Dec 2026, scope updated the same night · reviewed independently by Claude Fable 5.2, with the heavy reading done by Claude Opus 5.5</div>
+<h1>The cascade owns the call.<br>Speech-to-speech is a guest lane.</h1>
+<div class="top">
+<div class="lead">
+<p>Build one voice engine that owns the call and talks to Annamalai's app only through a written contract. A <b>cascade</b> runs every call: Sarvam listens, rules answer what they fully understand, Claude Haiku 5.5 fills in what they can't, templates say every price, time and consent line, and Sarvam speaks. The quotation the caller hears is looked up in a price table; the model only picks the car and the job. It keeps working with the model switched off, which the judges will ask to see.</p>
+<p>The <b>speech-to-speech model</b> is a guest lane. It may speak only while the caller describes the problem, it knows no prices and can commit nothing, and once the cascade takes the floor it doesn't get it back. Build it last, behind a switch.</p>
+<p>The review reached this same shape before it saw my draft. It then changed the build order, where interruptions are detected, the handover between lanes and the contract. Those changes are in this version.</p>
+<p><b>Updated late on 12 Dec:</b> Bengaluru only, a quotation on the call, a person at the desk who takes the call live when the agent can't help, and the same agent for rescheduling and cancelling. <a href="#scope">The first section</a> has the details.</p>
+</div>
+<div class="strips">
+<div class="strip"><div class="n">1</div><div><b>Tonight: contract, price table shape and one policy file with Annamalai</b><span>The messages and commands below, one case and one visit fixture, and the facts the agent will say: Bengaluru only, the visit fee (the brief says ₹200, today's code ₹299) and what the demo UPI screen charges.</span></div></div>
+<div class="strip"><div class="n">2</div><div><b>Tonight: three short spikes</b><span>Sarvam realtime STT with a Tamil-English clip. Gemini Live with one tool and both transcripts on. The 112-call sweep on Haiku 5.5 for accuracy and timing, after removing the fallbacks parameter from brain.js.</span></div></div>
+<div class="strip"><div class="n">3</div><div><b>Tonight: record 10 lines</b><span>The demo lines and the drills: a pause after “engine and”, a correction, “also”, smoke, a fire report, “there is no fire”, “I'm in Chennai”, and a car that isn't in the price table.</span></div></div>
+<div class="strip"><div class="n">4</div><div><b>Settle how long the sprint is, and test WebSockets on the real host</b><span>You're building in one app, so the voice engine is a module in the same Node process as the UI and API. With the live handover added, the voice work is about 12.5 hours by my estimate. In a shorter sprint the guest lane isn't built, and you say so on stage.</span></div></div>
+</div>
+</div>
+<p class="note">The file you pointed at, <code>ditty-brain-dump-entry-effect.html</code>, is a Ditty animation mockup, not the voice design. Everything here reviews the CarFix hybrid doc you saved at 19:40 today instead: <code>~/Downloads/Documents/carfix-hybrid-voice-engine-dec2026.md</code>. If you meant another file, send it and I'll redo the review.</p>
+
+<figure>
+<div class="scroll">
+<svg class="arch" viewBox="0 0 1200 690" role="img" aria-label="Architecture: the customer page runs the voice-client, which captures the microphone, plays audio and detects interruptions, and streams audio to the voice engine over WebSocket. Inside the voice engine, a session feeds a conductor with a screener for urgency, which gives the floor to the cascade lane or, one way only, to the switchable speech-to-speech guest lane. The voice engine sends commands and call events to the app API across the contract line; the app returns facts and prompts to speak, and its worker sends outbound jobs. A desk page uses the same voice-client to take a handed-over call live. The browser also reaches the app over HTTPS and server-sent events.">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+
+<text x="20" y="96" class="h">Devices</text>
+<rect x="20" y="110" width="190" height="74" class="b"/>
+<text x="34" y="138" class="t">Customer page</text>
+<text x="34" y="157" class="s">web app + voice-client</text>
+<text x="34" y="173" class="s">mic · player · barge-in</text>
+<rect x="20" y="214" width="190" height="64" class="b d"/>
+<text x="34" y="240" class="t">Mobile app (later)</text>
+<text x="34" y="260" class="s">same protocol</text>
+<rect x="20" y="308" width="190" height="64" class="b d"/>
+<text x="34" y="334" class="t">Phone call (later)</text>
+<text x="34" y="354" class="s">Exotel or Plivo adapter</text>
+<rect x="20" y="402" width="190" height="74" class="b"/>
+<text x="34" y="430" class="t">Desk page</text>
+<text x="34" y="449" class="s">voice-client in desk mode</text>
+<text x="34" y="465" class="s">queue · live takeover</text>
+<line x1="210" y1="439" x2="290" y2="439" class="ln" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<line x1="210" y1="147" x2="290" y2="147" class="ln" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<line x1="210" y1="246" x2="290" y2="246" class="ln d" marker-end="url(#ar)"/>
+<line x1="210" y1="340" x2="290" y2="340" class="ln d" marker-end="url(#ar)"/>
+<text x="250" y="139" class="s" text-anchor="middle">WebSocket</text>
+
+<polyline points="115,110 115,40 1020,40 1020,68" class="ln" marker-end="url(#ar)"/>
+<text x="560" y="32" text-anchor="middle" class="s">HTTPS + live updates (SSE): sign-in, messages, booking link, slot, demo UPI, quote approval</text>
+
+<rect x="290" y="70" width="500" height="540" class="grp"/>
+<text x="306" y="96" class="h">Voice engine · Ruthran</text>
+<rect x="306" y="110" width="468" height="60" class="b"/>
+<text x="322" y="135" class="t">Session</text>
+<text x="322" y="155" class="s">audio in · end of turn · genId · playback acks · per-turn timing</text>
+<line x1="540" y1="170" x2="540" y2="188" class="ln" marker-end="url(#ar)"/>
+<rect x="306" y="190" width="468" height="86" class="b"/>
+<text x="322" y="216" class="t">Conductor</text>
+<text x="322" y="236" class="s">tasks per turn · phase · case version</text>
+<text x="322" y="254" class="s">says a confirmation only after commit</text>
+<rect x="590" y="200" width="172" height="64" class="r"/>
+<text x="604" y="226" class="t rt">Screener</text>
+<text x="604" y="246" class="s">first, before any limit</text>
+<line x1="419" y1="276" x2="419" y2="294" class="ln" marker-end="url(#ar)"/>
+<line x1="661" y1="294" x2="661" y2="278" class="ln d" marker-end="url(#ar)"/>
+
+<rect x="306" y="296" width="226" height="254" class="b spine"/>
+<text x="318" y="320" class="t">Cascade lane</text>
+<text x="318" y="337" class="s">always on · says every ₹ and time</text>
+<rect x="548" y="296" width="226" height="254" class="b d"/>
+<text x="560" y="320" class="t">Speech-to-speech guest lane</text>
+<text x="560" y="337" class="s">switch · symptom intake only</text>
+<g>
+<rect x="318" y="350" width="202" height="30" class="b"/><text x="330" y="370">Sarvam realtime STT</text>
+<rect x="318" y="390" width="202" height="30" class="b"/><text x="330" y="410">Rules: a set of tasks per turn</text>
+<rect x="318" y="430" width="202" height="30" class="b"/><text x="330" y="450">Haiku 5.5 fills the remainder</text>
+<rect x="318" y="470" width="202" height="30" class="b"/><text x="330" y="490">Templates in 5 languages</text>
+<rect x="318" y="510" width="202" height="30" class="b"/><text x="330" y="530">Sarvam TTS + phrase cache</text>
+<rect x="560" y="350" width="202" height="30" class="b"/><text x="572" y="370">Gemini Live, native audio</text>
+<rect x="560" y="390" width="202" height="30" class="b"/><text x="572" y="410">Tool: propose facts</text>
+<rect x="560" y="430" width="202" height="30" class="b"/><text x="572" y="450">Tools: caller asked, intake done</text>
+<rect x="560" y="470" width="202" height="30" class="b"/><text x="572" y="490">No prices, no commits</text>
+<rect x="560" y="510" width="202" height="30" class="b"/><text x="572" y="530">Hands the floor over one way</text>
+</g>
+<rect x="306" y="566" width="468" height="32" class="b"/>
+<text x="322" y="587" class="s">Fallbacks: rules only · browser voice · typed text · a person at the desk</text>
+
+<rect x="306" y="636" width="104" height="38" class="b"/><text x="318" y="660" class="t">Sarvam</text>
+<rect x="420" y="636" width="112" height="38" class="b"/><text x="432" y="660" class="t">Anthropic</text>
+<rect x="548" y="636" width="180" height="38" class="b d"/><text x="560" y="660" class="t">Google (Gemini Live)</text>
+<line x1="358" y1="636" x2="358" y2="612" class="ln d"/>
+<line x1="476" y1="636" x2="476" y2="612" class="ln d"/>
+<line x1="638" y1="636" x2="638" y2="612" class="ln d"/>
+
+<line x1="825" y1="52" x2="825" y2="110" class="bd"/><line x1="825" y1="148" x2="825" y2="626" class="bd"/>
+<text x="825" y="640" text-anchor="middle" class="t rt">contract</text>
+<text x="825" y="656" text-anchor="middle" class="s">JSON Schemas + fixtures</text>
+
+<rect x="860" y="70" width="320" height="540" class="grp"/>
+<text x="876" y="96" class="h">Web app + API · Annamalai</text>
+<rect x="876" y="110" width="288" height="104" class="b"/>
+<text x="892" y="135" class="t">App API</text>
+<text x="892" y="155" class="s">cases · intake · link delivery · policy</text>
+<text x="892" y="173" class="s">handoffs · visits · OTP sessions</text>
+<text x="892" y="191" class="s">slots · price table · quotes · demo pay</text>
+<rect x="876" y="234" width="288" height="56" class="b"/>
+<text x="892" y="258" class="t">PostgreSQL + outbox</text>
+<text x="892" y="277" class="s">the only source of truth</text>
+<rect x="876" y="310" width="288" height="56" class="b"/>
+<text x="892" y="334" class="t">Worker</text>
+<text x="892" y="353" class="s">T−4 h reconfirm job · receipts · retries</text>
+<rect x="876" y="386" width="288" height="86" class="b"/>
+<text x="892" y="410" class="t">Views</text>
+<text x="892" y="430" class="s">/customer · /desk · /mechanic</text>
+<text x="892" y="448" class="s">desk: call queue + live call events</text>
+<line x1="1020" y1="214" x2="1020" y2="232" class="ln" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<line x1="1020" y1="290" x2="1020" y2="308" class="ln" marker-end="url(#ar)" marker-start="url(#ar)"/>
+
+<line x1="774" y1="206" x2="874" y2="152" class="ln" marker-end="url(#ar)"/>
+<text x="825" y="126" class="s" text-anchor="middle">commands</text>
+<text x="825" y="140" class="s" text-anchor="middle">+ events</text>
+<line x1="874" y1="200" x2="776" y2="248" class="ln" marker-end="url(#ar)"/>
+<text x="852" y="236" class="s" text-anchor="middle">facts</text>
+<polyline points="876,338 812,338 812,268 776,268" class="ln" marker-end="url(#ar)"/>
+<text x="818" y="304" class="s">job</text>
+</svg>
+</div>
+<figcaption>Everything left of the red line is yours; everything right of it is Annamalai's. Three arrows cross it: commands and call events from the conductor, facts and the prompt to speak back from the app, and an outbound job from the worker that carries the visit and its version. The dashed arrow from the guest lane points only upward: it hands the floor to the conductor and doesn't get it back. The desk page is Annamalai's screen with your voice-client inside it: when the agent can't help, the engine passes live audio between the caller and the desk.</figcaption>
+</figure>
+</div>
+</header>
+
+<nav aria-label="Sections"><div class="wrap scroll">
+<a href="#scope">Late changes</a><a href="#walk">One call, step by step</a><a href="#fable">What the review changed</a><a href="#hybrid">How the lanes share a call</a><a href="#doc">Hybrid doc and today's code</a><a href="#facts">Provider facts</a><a href="#contract">The contract</a><a href="#code">Code layout</a><a href="#build">Build order</a><a href="#numbers">Latency and cost</a><a href="#later">Mobile and phone</a><a href="#open">Open questions</a>
+</div></nav>
+
+<main class="wrap">
+
+<section id="scope">
+<h2>Late changes: the agent quotes from a price table, and a person can take the call live</h2>
+<p class="verdict">These are good changes for a demo. A spoken quotation and a real person picking up are things judges can see and hear. The rule that protects you stays the same: the model picks the car and the job, the price table supplies the numbers, and a template says them. Two cautions: don't try to load every car and part price by tomorrow, and the live handover is about two hours of new work that the speech-to-speech lane will pay for.</p>
+<p class="sub">Ruthran set these out on the evening of 12 Dec, after the Fable review, so they haven't been through it. They replace parts of the V2.1 brief: the agent now names a job and a price on the call, the handover is live audio, and the service area is Bengaluru. The sections below are updated to match.</p>
+<table class="stack"><thead><tr><th>Change</th><th>Already in V1</th><th>New work</th><th>Who</th></tr></thead><tbody id="scopeRows"></tbody></table>
+
+<h3>Where I'd do it differently</h3>
+<div class="rules" id="scopeCards"></div>
+
+<h3>The lines the agent says</h3>
+<p>English drafts. Code fills in every number and name from the price table and the policy file; the figures here are examples from V1's sample table.</p>
+<table class="stack"><thead><tr><th>Moment</th><th>The agent says</th><th>Note</th></tr></thead><tbody id="lineRows"></tbody></table>
+
+<h3>The greeting in four more languages</h3>
+<p>Drafts. Have a native speaker check each one before it is recorded into the cache.</p>
+<table class="stack"><thead><tr><th>Language</th><th>Greeting</th></tr></thead><tbody id="greetRows"></tbody></table>
+
+<h3>Waiting for a person</h3>
+<p>One person is signed in at the desk, so calls the agent can't finish wait in a queue. The agent says “you're connected” only once the desk has accepted.</p>
+<table class="stack"><thead><tr><th>When</th><th>What the caller hears</th><th>What happens</th></tr></thead><tbody id="holdRows"></tbody></table>
+<p class="who">How the audio gets there: the desk page opens the same voice socket with a desk token, and the server copies microphone frames from each side to the other. There is no WebRTC to set up, and it works wherever the WebSocket works. Put headphones on the desk laptop, because two open laptops in one room feed back. Use a music loop you made yourself or one whose licence allows it.</p>
+
+<h3>The price table</h3>
+<p>Extend V1's <code>server/data/catalogue.json</code>; don't start a new one. It has 24 cars, 15 jobs and three car sizes, and it is labelled sample data. Add the year range and fuel to each car, split each job into parts and labour, and grow it to about 60 common models and 25 jobs. Anything outside it goes to the desk.</p>
+<div class="codebox"><button class="copy" data-for="c0">Copy</button><pre id="c0"><code>cars     {id:"maruti-swift", name:"Maruti Swift", segment:"hatchback", years:[2005, 2026],
+          fuels:["petrol","diesel","cng"], aliases:["swift", "ஸ்விஃப்ட்", "ಸ್ವಿಫ್ಟ್", …]}
+jobs     {code:"BRK-SVC", kind:"fixed", where:"doorstep", parts:[1100, 2500], labour:[700, 1700],
+          name:{en, hi, kn, ta, te}, keywords:[…]}
+          kind:"inspect" jobs keep one range and are quoted as the visit fee plus that range
+factors  segment {hatchback:1, sedan:1.2, suv:1.45}
+          age     [{upTo:5, f:1}, {upTo:10, f:1.1}, {upTo:99, f:1.2}]      placeholder numbers
+
+quote({carId, year, jobCodes})
+  → {quoteId, quoteVersion, lines:[{code, kind, partsPaise, labourPaise, lowPaise, highPaise}],
+     visitFeePaise, totalPaise, say:{promptId, params}}
+  → not_found {what:"car|year|job"}        the engine queues the call for the desk</code></pre></div>
+<p class="who">The year does two jobs: it checks the car was sold that year (a 2012 Seltos gets “which year was that?”), and it picks the age factor. Annamalai's quote function owns the numbers, because the booking page shows the same quotation. The engine builds its car and job matchers from the same file.</p>
+
+<h3>What it costs</h3>
+<p>By my estimate the voice work grows from about 10 hours to about 12.5: two hours for the queue and live audio, and the rest for the quotation step and inbound rescheduling. Neither figure is measured. In a shorter sprint, build in the order under <a href="#build">Build order</a> and stop at the cut line. The speech-to-speech lane is then not built, and on stage you say “cascade today, speech-to-speech designed and behind a switch”. If the hybrid has to be heard tomorrow, give up voice barge-in (keep tap-to-interrupt) and inbound rescheduling (keep the outbound call) instead.</p>
+</section>
+
+<section id="walk">
+<h2>Yes, it's a hybrid: two engines in one call, and the cascade says everything exact</h2>
+<p class="sub">It isn't half and half. The cascade runs the whole call. The speech-to-speech model is used for one part only, while the caller describes the problem, and it's behind a switch.</p>
+<div class="opts" id="engineList"></div>
+<h3>One call, step by step</h3>
+<table class="stack"><thead><tr><th>Step</th><th>Who handles it</th><th>Example</th><th>Why</th></tr></thead><tbody id="walkRows"></tbody></table>
+<p class="who">Sample lines to show the flow. The real wording comes from your templates, the price table and the policy file; the prices are examples. With the switch off, steps 4 and 5 are done by the cascade from Sarvam's text, and nothing else changes.</p>
+</section>
+
+<section id="fable">
+<h2>The Fable review: right architecture, wrong schedule and edges</h2>
+<p class="verdict">The brief's voice sections are a sound specification. The hybrid doc is a cascade-only sketch: it has no speech-to-speech part, its sample code breaks the brief's own rules, and its provider choices fail on Tamil. Today's rules.js, brain.js and phrases.js are closer to the brief than that sample code, so extend them. In a one-day sprint, the cascade plus a persistent case is what scores.</p>
+<p class="sub">How it was run: Claude Opus 5.5 read the whole brief, the hybrid doc and the code and wrote a neutral digest (95 requirements, 42 hybrid-doc claims, 51 code facts, 19 inconsistencies). Claude Fable 5.2 reviewed the existing plan from that digest and the sources, and only then read my draft. I re-ran its code claims against <code>server/rules.js</code>; they hold.</p>
+<h3>What it changed in this plan</h3>
+<table class="stack"><thead><tr><th>Topic</th><th>My draft said</th><th>The review found</th><th>The plan now</th></tr></thead><tbody id="chgRows"></tbody></table>
+<p class="who">One point went the other way: the review first fed the urgency screener from the guest lane's own transcript, then adopted the draft's rule that Sarvam always listens, because the screener shouldn't depend on the lane it polices. The full review, the digest and the checked provider facts are saved next to this page in <code>docs/artifacts/</code>.</p>
+</section>
+
+<section id="hybrid">
+<h2>One conductor holds the floor; the guest lane borrows it once</h2>
+<p class="sub">Gemini Live answers only in audio, can't be limited to tool calls, may speak unprompted, and doesn't wait for a tool before answering. So its words can't be checked before the caller hears them, and it can't be trusted to read a fee. The design gives it nothing it could get wrong expensively.</p>
+<div class="rules" id="rulesList"></div>
+
+<h3>Who may speak in each part of an inbound call</h3>
+<div class="phases" id="phaseList"></div>
+<div class="urg"><b>Screener, every phase, outside both lanes.</b> A danger word on a Sarvam partial ducks playback, flags the desk and asks for an early final. The transfer happens on the final, because in Tamil, Hindi, Kannada and Telugu the “not” comes after the verb. A money, time or consent word on a partial takes the floor from the guest lane at once: taking the floor commits nothing.</div>
+<p class="who">The scripted demo caller asks “Evlo aagum?” in the first sentence, so the cascade takes the floor immediately and the guest lane is never heard there. Show it in a second, labelled call with a vague symptom (“it jerks only after rain”). Any call that changes a booking, inbound or outbound, is cascade only, and so is the wait for a person.</p>
+
+<h3>The design chosen, and the two it was weighed against</h3>
+<div class="opts" id="optList"></div>
+</section>
+
+<section id="doc">
+<h2>The hybrid doc: keep six ideas, fix eight things</h2>
+<p class="sub">Reviewed: <code>carfix-hybrid-voice-engine-dec2026.md</code> against <code>docs/v2/CarFix-Design.md</code>, the code and the provider docs.</p>
+<h3>Keep</h3>
+<ul class="keep" id="keepList"></ul>
+<h3>Fix</h3>
+<table class="stack"><thead><tr><th>Severity</th><th>What the doc does</th><th>What goes wrong</th><th>Change</th></tr></thead><tbody id="fixRows"></tbody></table>
+<h3>Missing from the doc but required by V2.1</h3>
+<ul class="keep" id="missList"></ul>
+
+<h3>Today's code: what the rules get wrong, run on 12 Dec</h3>
+<p>I ran <code>rules.ruleUnderstand</code> with both keys blank, which is the mode the demo's last step uses (“disable the model”). Fix these before the conductor depends on them, and add each line to the tests.</p>
+<table class="stack"><thead><tr><th>Caller says</th><th>Rules today</th><th>Needed</th></tr></thead><tbody id="codeRows"></tbody></table>
+<ul class="keep" id="codeList"></ul>
+</section>
+
+<section id="facts">
+<h2>Provider facts, checked</h2>
+<p class="sub" id="factsIntro"></p>
+<table class="stack"><thead><tr><th>Claim in the doc</th><th>Status</th><th>What the source says</th></tr></thead><tbody id="factRows"></tbody></table>
+</section>
+
+<section id="contract">
+<h2>The contract: the first hour of the sprint</h2>
+<p class="sub">Ownership rule: the dialogue (router, rules, templates, extraction) lives in the voice engine. The app owns case state and the policy numbers. The engine never writes to the database and calls the app only at commit points. Write the three surfaces as JSON Schema files with one case, one visit and one policy fixture. Ruthran ships an in-memory fake of the app's functions; Annamalai gets a scripted fake engine that replays the demo's events. Each of you can then run the app without the other's half being finished.</p>
+<h3>1. Device ↔ voice engine (WebSocket)</h3>
+<p>The web app embeds one file, <code>voice-client.js</code>, and never touches audio code. The desk page embeds the same file in desk mode. The app mints the session token, so the engine trusts the token and not the browser.</p>
+<div class="codebox"><button class="copy" data-for="c1">Copy</button><pre id="c1"><code>App:  POST /api/voice/sessions  → {sessionId, wsUrl, token, expiresAt}
+      token binds: role (customer or desk), direction, language, the identity the app holds
+                   (the customer's phone from OTP sign-in, or the desk user), and the visit for an outbound call
+
+wss://VOICE_HOST/v1/session?token=…          protocol version 1
+
+UP
+  hello      {v:1, client:"web|ios|android|phone", in:"pcm16/16000", out:["mp3","pcm16/24000"], echoCancel:true}
+  audio      binary: [seq u32][captureMs u32][PCM16 mono]   frame length is the client's choice (20 to 100 ms)
+  barge_in   {genId, clauseId, playedMs}      the client has already stopped playback; this informs the server
+  played     {genId, clauseId, state:"started|ended", playedMs}
+  text       {text}                           typed fallback
+  dtmf       {digit}      hangup {}      ping {}
+
+DOWN
+  state      {value:"listening|processing|speaking|holding|with_person|ended"}
+  hold       {state:"waiting|connected|callback_offered", position}     the page plays the music loop while waiting
+  partial    {text, lang, turnSeq}            final {text, lang, turnSeq}
+  say        {genId, promptId, lang, lane:"template|model|native-audio", clauses:[{clauseId, text}]}
+  audio      binary: [genId u32][clauseId u16][chunk u16][audio]
+  caption    {genId, text}                    guest lane only: its transcript arrives with or after the sound
+  clear      {genId}                          server-initiated stop: floor change or urgency
+  lane       {value:"cascade|native-audio|browser-voice|typing", reason}
+  ended      {reason, caseRef}                error {code, retry}
+
+Not on this socket: case data. The page gets the case from the app's own role-scoped API and event stream.
+
+Desk page: the same socket, opened with a desk token
+  DOWN  queue {tickets:[{ticketId, kind, lang, waitedMs}]}     offer {ticketId, packet}     partial / final     audio
+  UP    accept {ticketId}     end {ticketId}     audio
+  While a person is on the call, the server copies PCM16 frames from each side to the other.</code></pre></div>
+
+<h3>2. Voice engine → app API</h3>
+<p>You're building in one app, so these are function calls from <code>server/voice/app-client.js</code> into Annamalai's case and visit modules, with these names and shapes. The paths show the HTTP form they take the day the voice engine runs as its own service. Every command carries <code>opId</code>, <code>callId</code>, <code>turnSeq</code> and the version it was based on. The same <code>opId</code> returns the stored result. A success names the prompt to speak, which is how “say after commit” works: the caller hears “sent” only when the message exists in their inbox, and hears a price only when the quote function has returned one.</p>
+<div class="codebox"><button class="copy" data-for="c2">Copy</button><pre id="c2"><code>GET  /internal/policy                      → {version, serviceArea:{city:"bengaluru"}, visitFeePaise, payment:"demo_upi", cutoffs}
+GET  /internal/catalog                     → {version, cars:[{id, name, years:[from, to], aliases}],
+                                              jobs:[{code, kind:"fixed|inspect", name, keywords}]}
+                                           the engine builds its car and job matchers from this at start-up
+PUT  /internal/calls/:callId/intake        full current state, sent after any final turn that changes facts
+                                           {opId, turnSeq, expectedCaseVersion?, lang, vehicle:{carId, year},
+                                            symptoms:[{id, rawPhrase, jobCode?, position?, certainty, source}]}
+                                           → {caseId, caseVersion}      the case is created on the first fact, not at call start
+POST /internal/cases/:caseId/quote         {opId, turnSeq, expectedCaseVersion}
+                                           → {quoteId, quoteVersion, lines:[{code, kind, partsPaise, labourPaise, lowPaise, highPaise}],
+                                              visitFeePaise, totalPaise, say:{promptId, params}}
+                                           not_found {what:"car|year|job"}: the engine queues the call for the desk
+POST /internal/cases/:caseId/confirm       {opId, turnSeq, expectedCaseVersion, quoteVersion, channel:"whatsapp",
+                                            consent:{promptId, turnSeq, at}}
+                                           → {delivery:"queued", simulated:true, caseRef, say:{promptId, params}}
+POST /internal/handoffs                    {opId, callId, caseId?, kind:"emergency|wants_human|complaint|not_found|off_topic|unsure",
+                                            triggerPhrase, lang, vehicle, symptoms, corrections, lastQuestion, quoteId?}
+                                           → {ticketId, state:"queued", position}
+POST /internal/handoffs/:ticketId/state    {state:"connected|ended|missed|callback"}
+                                           the wait and the audio belong to the engine; the ticket belongs to the app
+POST /internal/calls/:callId/events        [{eventId, at, type, …}]     never blocks the call
+     types: call.started · call.turn.final · call.urgency.suspected · call.urgency.confirmed · call.quote.spoken ·
+            call.handoff.queued · call.handoff.connected · call.lane.changed · call.timing · call.ended
+
+changing a booking, on calls in and out
+GET  /internal/customers/:customerId/visits?state=upcoming
+                                           → [{visitId, visitVersion, car, window}]     inbound: the customer comes from the token
+GET  /internal/visits/:visitId             → {visitVersion, window, feePaidPaise, freeChangeUntil, recipient,
+                                              allowedActions:["confirm","reschedule","cancel"],
+                                              consequences:{cancel:{retainedPaise}, lateReschedule:{forfeitPaise}}}
+GET  /internal/visits/:visitId/slots       → [{slotId, window, priceImpactPaise}]
+POST /internal/visits/:visitId/actions     {opId, turnSeq, expectedVisitVersion, action, slotId?, consent:{promptId, turnSeq, at}}
+                                           → {visitVersion, say:{promptId, params}}
+
+Typed failures on every command
+  stale_version {current}   not_allowed {allowedActions}   invalid {fields}   not_found {what}   unavailable {}
+  On unavailable the engine says the approved “can't confirm right now” line and confirms nothing.
+Money is integer paise, times are UTC; the engine renders rupees and IST.</code></pre></div>
+
+<h3>3. App → voice engine</h3>
+<div class="codebox"><button class="copy" data-for="c3">Copy</button><pre id="c3"><code>POST /v1/outbound   {visitId, visitVersion, lang, purpose:"reconfirm", customerSession}
+                    → {sessionId}
+// demo: the customer page shows an incoming call. Later the phone adapter dials.
+// a desk token comes from the same POST /api/voice/sessions, for a signed-in desk user</code></pre></div>
+<p class="who">In one app this is a function call too. Keep the shapes as written even though nothing forces you to: they are what lets the two of you build separately now, and what lets voice move to its own service for phone lines later without changing either side.</p>
+</section>
+
+<section id="code">
+<h2>Code layout: build V2 beside V1, restructure after the event</h2>
+<p class="sub">The live link is pinged every 10 minutes on 13 Dec, the Dockerfile copies <code>server</code> and <code>public</code>, and 187 tests import today's paths. So no folder moves on finale day. Stay in JavaScript.</p>
+<div class="codebox"><button class="copy" data-for="c4">Copy</button><pre id="c4"><code>server/voice/               new, beside today's files; V1 keeps running until the drills pass
+  session.js                WebSocket: audio in, events out, one conductor per call
+  conductor.js              tasks per turn, phases, say after commit, handoff packet
+  screener.js               emergency / wants a person / complaint: screen, save the words, then limits
+  turn.js                   hold and merge Sarvam finals into turns
+  ears-sarvam.js            realtime STT socket, pinged; today's REST path stays as fallback
+  lane-cascade.js           rules → extractor → templates → today's per-sentence TTS
+  lane-s2s.js               Gemini Live guest lane, behind a switch
+  queue.js                  the desk queue: order, position, waiting lines, callback
+  bridge.js                 copies audio between the caller's socket and the desk's socket
+  app-client.js, app-mock.js   the contract's commands, and an in-memory fake
+  timing.js                 per-turn stage times, sent to the desk
+public/voice-client.js      mic, player, barge-in, hold music, protocol: the one file the web app and the desk embed
+server/data/catalogue.json  the price table: add years, parts and labour; the quote function reads it
+contracts/                  JSON Schemas, event names, fixtures (case, visit, policy)
+server/rules.js, brain.js, phrases.js, speech.js    stay where they are and get extended</code></pre></div>
+<table class="stack"><thead><tr><th>Today</th><th>Change</th></tr></thead><tbody id="reuseRows"></tbody></table>
+</section>
+
+<section id="build">
+<h2>Build order: the judged conversation first, hard audio after</h2>
+<p class="sub">Judging is 50% build depth, 20% live reliability, 15% voice flow, 15% user fit. A cascade that fills a persistent case scores in all four; the word “hybrid” scores in none. Hours are estimates for one person with a coding agent: about 12.5 with the changes of 12 Dec, with no slack. The reviewer's figure before them was about 10.</p>
+<div class="steps" id="stepList"></div>
+<h3>Two cut lines, fixed by the clock</h3>
+<div class="rules" id="cutList"></div>
+<h3>Cut for the sprint, and say so on stage</h3>
+<ul class="keep" id="dropList"></ul>
+</section>
+
+<section id="numbers">
+<h2>Latency and cost: targets until you measure</h2>
+<p class="sub">Nothing in the repo measures voice latency end to end. Today's path waits 1,100 ms of silence, uploads a WAV, calls Claude Opus 5.5 (12 s timeout, one retry) and synthesises per sentence; the code's own comment puts a model turn at about 3 seconds. Put the measured number on the desk from the first build step and show it next to the target.</p>
+<div class="bars" id="barList"></div>
+<h3>Cost per 3-minute inbound call</h3>
+<table class="stack"><thead><tr><th>Part</th><th>Use</th><th>Rate</th><th>Per call</th></tr></thead><tbody id="costRows"></tbody></table>
+<p class="who" id="costNote"></p>
+</section>
+
+<section id="later">
+<h2>Mobile and phone later, without touching the conductor</h2>
+<div class="rules" id="laterList"></div>
+</section>
+
+<section id="open">
+<h2>Questions to answer before the sprint starts</h2>
+<p class="sub">Most blocking first. The first five change what gets built. Answered on 12 Dec: both halves are built in one app; the handover is a live call to the desk; customers sign in by phone, so the agent knows who is calling; payment, WhatsApp and the service area are settled as in the first section.</p>
+<ol class="q" id="qList"></ol>
+<h3>Risks on the day</h3>
+<div class="risk" id="riskList"></div>
+</section>
+</main>
+
+<footer><div class="wrap">Sources: docs/v2/CarFix-Design.md and CarFix-Project-Idea.md (the V2.1 brief), docs/SYSTEM_DESIGN.md, ~/Downloads/Documents/carfix-hybrid-voice-engine-dec2026.md, the code at b3a96d1, Anthropic's model reference, and Sarvam, Google, Pipecat, Silero, Exotel, Plivo and Twilio docs checked on 12 Dec 2026. Latency, cost and hour figures are targets or estimates, not measurements. The scope changes of the evening of 12 Dec came from Ruthran after the Fable review and are not covered by it.</div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const put=(id,html)=>{const el=document.getElementById(id);if(el)el.innerHTML=html};
+const li=a=>a.map(k=>`<li>${esc(k)}</li>`).join('');
+const cards=a=>a.map(([b,p])=>`<div><b>${esc(b)}</b><p>${esc(p)}</p></div>`).join('');
+
+put('engineList',[
+{t:`Cascade`,tag:`runs the whole call`,pick:true,pts:[`Three parts in a chain: Sarvam turns speech into text, rules and Claude Haiku 5.5 work out what it means, templates choose the words and Sarvam speaks them.`,`Every word is text before it's spoken, so it can be checked. That is why it says every price, time and consent line.`,`It still works with the model off: rules and templates alone can finish a call.`]},
+{t:`Speech-to-speech`,tag:`one part, behind a switch`,pick:false,pts:[`One model, Gemini Live: it hears the caller's voice directly and answers in its own voice.`,`Fast and natural, which helps while people ramble, mix languages and pause.`,`It can only answer in audio and won't wait for a tool, so nobody can read its words before the caller hears them. So it never gets to say a price or confirm anything.`]},
+{t:`Conductor`,tag:`your code, in charge of both`,pick:false,pts:[`Decides which engine has the floor, holds the case version, and runs the safety screener.`,`One place enforces the rules, whichever engine is talking.`,`It is the only part that talks to Annamalai's half.`]}
+].map(o=>`<div class="opt${o.pick?' pick':''}"><h3>${esc(o.t)}<span class="tag">${esc(o.tag)}</span></h3><ul>${li(o.pts)}</ul></div>`).join(''));
+
+const scopeRows=[
+[`Bengaluru only, said in the greeting`,`Ten cities with their spoken names, and detection of a city the caller names.`,`A new greeting. A caller in another city hears “not available yet”, is asked if there is anything else, and gets a thank-you and the end of the call. No desk ticket.`,`Ruthran`],
+[`A quotation on the call, from the car, its year and the problem`,`A price table (24 cars, 15 jobs, three car sizes), quote templates in five languages, and the rule that no number comes from the model.`,`A year on every car, parts and labour on every job, one question for car and year, and one quotation in place of V1's three garages.`,`Table and quote function: Annamalai. Matching and wording: Ruthran.`],
+[`Not found, different or unwanted: a person takes the call`,`Handoff reasons and a desk list. “Take” marks the call as joined, but no audio reaches the desk.`,`A queue, hold music, a waiting line every 20 seconds, live audio between caller and desk, and a callback when nobody is free.`,`Queue and audio: Ruthran. Desk screen: Annamalai.`],
+[`The same agent reschedules and cancels, on calls in and out`,`Nothing. V1 ends at the booking.`,`A “change my booking” path on inbound calls and the confirmation call outbound, sharing one set of templates.`,`Dialogue: Ruthran. Visit actions: Annamalai.`],
+[`Customers sign in by phone and OTP; desk and mechanic by email`,`No sign-in. The desk is identified by a header the browser sends.`,`The voice token carries the role and the identity, so the agent knows whose booking it is and only a desk session can take a call.`,`Annamalai. The engine reads the token.`],
+[`No payment gateway: a demo UPI screen`,`Nothing.`,`A labelled demo screen. The agent says “pay by UPI from the link” and never says a payment was received.`,`Annamalai`],
+[`“WhatsApp” link, delivered inside the web app`,`An in-app inbox that already receives the quote and booking messages.`,`Restyle it as a chat thread and label it a demo. The agent still says “WhatsApp”, as it would in production.`,`Annamalai`],
+[`The mechanic has no calls or audio`,`The mechanic's final price goes through the desk screen.`,`Nothing for voice. The mechanic gets a job card.`,`Annamalai`]
+];
+put('scopeRows',scopeRows.map(r=>`<tr>${r.map((c,i)=>`<td${i===0?' class="sev" style="white-space:normal"':''}>${esc(c)}</td>`).join('')}</tr>`).join(''));
+
+put('scopeCards',cards([
+[`A seed table, not every car`,`No free, reliable source lists part prices for every Indian car and year, and thousands of invented rows add nothing a judge can check. Extend V1's table to about 60 common models and 25 jobs. A car outside it goes to the desk, which is the handover you want to show anyway.`],
+[`Say “estimate” every time`,`Nobody has seen the car. A fixed job gets one figure with parts and labour. A fault that needs a check (5 of today's 15 jobs) gets the visit fee and a range. The mechanic confirms the price before starting. V1's templates already work this way.`],
+[`State the city, don't ask it`,`Say “Bengaluru only” in the greeting and act only when the caller names another place. It saves a question on every call, and the address still belongs on the booking page.`],
+[`One redirect before the desk`,`There is one person at the desk. A question about something else gets one polite redirect, and the second one goes to the desk. Abuse ends the call politely. A car or job the agent can't price goes to the desk at once.`],
+[`Never leave a caller on hold for good`,`If nobody is signed in at the desk, skip the music and offer a callback. Offer it again after about 90 seconds of waiting. An emergency goes to the front of the queue.`],
+[`Label what is simulated`,`The WhatsApp-style thread, the UPI screen and a demo OTP each need a visible “demo” label. Your brief says never to present a simulated integration as live, and judges will ask.`]
+]));
+
+const lineRows=[
+[`Greeting`,`“Welcome to CarFix. We're currently available only in Bengaluru. I'm an automated assistant. What's the problem with your car?”`,`A cached clip of about seven seconds, in the language chosen on the page.`],
+[`The caller names another city`,`“Sorry, CarFix isn't available there yet. We're only in Bengaluru for now. Is there anything else I can help you with?”`,`Rules: the nine other cities already in the catalogue, and phrases like “not in Bangalore”.`],
+[`Nothing else`,`“Thank you for calling CarFix. Goodbye.”`,`The call ends. No ticket.`],
+[`Car and year`,`“Which car is it, and which year?”`,`If the caller gives only one, ask for the other.`],
+[`Readback`,`“A 2019 Swift, and the brakes make a noise. Is that right?”`,`The caller confirms before any price.`],
+[`Quotation, fixed job`,`“For a 2019 Swift, brake repair is about 3,200 rupees: parts 1,900, labour 1,300. This is an estimate. The mechanic confirms the price before starting.”`,`Every number from the price table.`],
+[`Quotation, needs a check`,`“A mechanic needs to check this first. The visit fee is {fee} rupees, and repairs like this usually cost between 1,500 and 9,000. You get the exact price before any work.”`,`The fee comes from the policy file.`],
+[`Link`,`“Shall I send the booking link to your WhatsApp?” Then: “Sent. Open it to pick a time and pay by UPI. Thank you for calling CarFix.”`,`The second line only after the app confirms the message exists.`],
+[`To a person`,`“I'll connect you to a person on our team. Please stay on the line.”`,`Car or job not in the table, a complaint, or the caller asks.`],
+[`Still waiting`,`“Our team is still busy with another caller. You're next. Please stay on the line.”`,`Every 20 seconds, over the music.`],
+[`Nobody free`,`“Nobody is free right now. Shall we call you back on this number?”`,`After about 90 seconds, or at once when no desk is signed in.`],
+[`Changing a booking`,`“I see a visit for your Swift tomorrow, 11 to 1. Do you want to move it or cancel it?”`,`Found from the phone number the caller signed in with.`]
+];
+put('lineRows',lineRows.map(r=>`<tr>${r.map((c,i)=>`<td${i===0?' class="sev" style="white-space:normal"':''}>${esc(c)}</td>`).join('')}</tr>`).join(''));
+
+const greetRows=[
+[`Kannada`,`kn`,`CarFix ಗೆ ಸ್ವಾಗತ. ಸದ್ಯ ನಮ್ಮ ಸೇವೆ ಬೆಂಗಳೂರಿನಲ್ಲಿ ಮಾತ್ರ ಲಭ್ಯವಿದೆ. ನಾನು ಸ್ವಯಂಚಾಲಿತ ಸಹಾಯಕ. ನಿಮ್ಮ ಕಾರಿನಲ್ಲಿ ಏನು ಸಮಸ್ಯೆ?`],
+[`Tamil`,`ta`,`CarFix-க்கு வரவேற்கிறோம். எங்கள் சேவை இப்போது பெங்களூருவில் மட்டும் உள்ளது. நான் ஒரு தானியங்கி உதவியாளர். உங்கள் காரில் என்ன பிரச்சனை?`],
+[`Hindi`,`hi`,`CarFix में आपका स्वागत है। अभी हमारी सेवा सिर्फ़ बेंगलुरु में उपलब्ध है। मैं एक ऑटोमेटेड असिस्टेंट हूँ। आपकी गाड़ी में क्या दिक्कत है?`],
+[`Telugu`,`te`,`CarFix కి స్వాగతం. ప్రస్తుతం మా సేవ బెంగళూరులో మాత్రమే అందుబాటులో ఉంది. నేను ఆటోమేటెడ్ అసిస్టెంట్‌ని. మీ కారులో సమస్య ఏమిటి?`]
+];
+put('greetRows',greetRows.map(([n,l,t])=>`<tr><td class="sev">${esc(n)}</td><td lang="${l}">${esc(t)}</td></tr>`).join(''));
+
+const holdRows=[
+[`At once`,`“I'll connect you to a person on our team. Please stay on the line.”`,`A ticket is queued with what the caller already said. The desk laptop rings and shows it.`],
+[`While waiting`,`Music`,`A short loop the page plays by itself. It isn't synthesised speech, so it costs nothing and can't stall.`],
+[`Every 20 seconds`,`“Our team is still busy with another caller. You're next. Please stay on the line.”`,`The music dips under the line. With more than one caller waiting, it gives the position.`],
+[`The desk accepts`,`“You're connected.” Then the person.`,`The engine passes audio both ways and keeps the transcript running on the desk screen. The desk ends the call.`],
+[`After about 90 seconds, or with no desk signed in`,`“Nobody is free right now. Shall we call you back on this number?”`,`Yes: a callback ticket, a thank-you and the end of the call. With no desk signed in this comes at once, with no music.`],
+[`An emergency`,`The safety line first, then the same wait.`,`Goes to the front of the queue and is marked urgent on the desk.`],
+[`The caller hangs up`,`Nothing`,`The ticket stays on the desk as “missed, call back”.`]
+];
+put('holdRows',holdRows.map(r=>`<tr>${r.map((c,i)=>`<td${i===0?' class="sev" style="white-space:normal"':''}>${esc(c)}</td>`).join('')}</tr>`).join(''));
+
+
+const walk=[
+[`1. The call opens`,`Voice-client and session`,`The customer, signed in with their phone number, taps Call. The page streams the microphone to the voice engine while they speak.`,`Today the page waits 1.1 s of silence and uploads a file. Streaming lets the engine hear during speech, which is what makes quick replies and interruption possible. The sign-in tells the agent whose call it is, so it never has to ask.`],
+[`2. Greeting`,`Cascade, cached clip`,`“Welcome to CarFix. We're currently available only in Bengaluru. I'm an automated assistant. What's the problem with your car?”`,`The words are fixed, so they play with no delay and no model. The caller hears the service area before spending any time, and knows they are talking to software.`],
+[`3. Sarvam listens until the end`,`Cascade's ears, in both lanes`,`“en car mazhai-ku apram…” appears on the desk as it is spoken.`,`One independent transcript for the record, the desk and the screener, whichever engine is speaking.`],
+[`4. The caller describes the problem`,`Speech-to-speech, if the switch is on`,`Caller: “Mazhai-ku apram mattum car jerk aagudhu.” Gemini, in voice: “Seri. Accelerate pannum podhu-a, illa start pannum podhu-a?”`,`This is where natural back-and-forth helps most, and nothing said here involves money.`],
+[`5. The model reports what it understood`,`Speech-to-speech → conductor`,`propose_facts: vehicle “Swift”, symptom “jerks when accelerating, only after rain”.`,`The model can't write to the case. The conductor checks each proposal and saves it through the app, so a mishearing can't corrupt the case.`],
+[`6. The screener watches every word`,`Screener`,`“Bonnet-la pugai varudhu” (smoke): playback drops, the desk is flagged, and on the final words the call goes to the front of the desk queue.`,`Safety can't depend on the engine that is talking. It runs before any limit and outside both lanes.`],
+[`7. Handover`,`Conductor`,`Caller: “Evlo aagum?” The conductor stops Gemini's audio, clears the player and stops sending it the microphone.`,`Gemini answers in about 0.4 s and would state a price itself. The handover is one way, so the model never talks into a muted line.`],
+[`8. Car and year`,`Cascade`,`“Enna car, endha year model?” Caller: “Swift, 2019.”`,`The price table is keyed by car and year. It is a closed question, so rules can read the answer with the model off.`],
+[`9. Readback and corrections`,`Cascade`,`“2019 Swift. Mazhai-ku apram accelerate pannum podhu jerk aagudhu. Seri-a?” Caller: “Aama, brake-layum satham varudhu.” The agent adds it and reads both back.`,`The quotation is built from these facts, so the caller confirms them before hearing any number.`],
+[`10. The quotation`,`Cascade: price table and template`,`“Brake repair: sumaar ₹3,200. Parts ₹1,900, labour ₹1,300. Jerk-ku mechanic check pannanum: visit fee, apram repair ₹1,500 to ₹9,000 varai. Idhu estimate dhaan; final price mechanic paathuttu solluvaanga.”`,`The model only picked the job codes. Every number is looked up and spoken by a template, so it is the same on every call and works with the model off. It says “estimate” because nobody has seen the car yet.`],
+[`11. Consent, commit, then say`,`Conductor → Annamalai's case module`,`“Booking link-a WhatsApp-la anuppalaama?” Caller: “Aama.” The engine calls confirm, the app puts the message in the customer's inbox and returns the line to speak: “Anuppitten. Link-la time select panni, UPI-la pay pannalaam.”`,`A yes counts only as the answer to this exact question, and the agent never says something happened before the app has done it.`],
+[`12. After the call`,`Annamalai's screens`,`The message shows in a WhatsApp-style thread inside the web app. The link opens the booking: time, address and a demo UPI payment.`,`A screen is better for an address, a calendar and a payment. The simulated parts are labelled, so nobody takes them for live integrations.`],
+[`13. If the agent can't help`,`Conductor → desk queue`,`Caller: “En car 1998 Contessa.” It isn't in the price table. “I'll connect you to a person on our team. Please stay on the line.” Music plays, with a waiting line every 20 seconds, until the desk accepts.`,`A short wait is better than a wrong price. The person sees what was already said, so the caller doesn't repeat it.`],
+[`14. Changing a booking later`,`Cascade only`,`The customer rings: “Naalaikku visit-a maathanum.” The agent finds the booking from their phone number: “Naalai 11 to 1, Swift visit. Maathanuma, cancel pannanuma?” The confirmation call CarFix makes offers the same choices.`,`Every sentence here moves a booking, so no model speaks. One set of templates serves calls in both directions.`]
+];
+put('walkRows',walk.map(r=>`<tr>${r.map((c,i)=>`<td${i===0?' class="sev" style="white-space:normal"':''}>${esc(c)}</td>`).join('')}</tr>`).join(''));
+
+const chg=[
+[`Build order`,`Streaming audio spine first, in the first 15% of the sprint.`,`It puts the hardest audio work first and delays the judged conversation. The 15% is the brief's whole-team slot for schema and fixtures, not an estimate of the voice work.`,`Conductor first, at text level, on today's voice loop. Then streaming in, barge-in, outbound, the guest lane, freeze.`],
+[`Interruptions`,`Detected in the server's audio edge; stops within 250 ms.`,`A 200 ms sustain plus a network round trip can't meet 250 ms, and the protocol had no way for the client to stop by itself.`,`The browser detects, ducks and stops locally, then tells the server. Report the measured stop time; don't claim 150 ms.`],
+[`Handover`,`“Handing the floor over is a barge-in.” Nothing on whether it goes back.`,`If the model keeps hearing the microphone after it's muted, it answers into silence and its picture of the call drifts. It can also start answering a price question before Sarvam's final arrives.`,`One way for the sprint. Stop feeding the model at handover. Money, time and consent words on a partial take the floor. Sarvam's text is the record.`],
+[`Screener`,`“Reuse rules.js matchers (word boundaries, Indic scripts, negation).”`,`Negation in rules.js covers only cars and booking choices. “There is no fire” escalates, “smoke” is missed in every language, and the live turn cap is 30, so the 21st-turn drill passes with the bug in place.`,`Fix rules.js first (table below). Transfer on finals only. Drill at cap + 1 with the model off.`],
+[`Sprint scope`,`New services/ and packages/ folders, a 20-recording bake-off as the gate, Ultravox as option B, an 800 ms Haiku deadline.`,`A restructure risks the live link on finale day. Twenty recordings can't prove “zero spoken prices”. Option B is a second vendor. Nothing measures 800 ms.`,`server/voice/ beside V1. Two clock-based cut lines. No option B. The deadline comes from the measured p95, capped at 2 s.`],
+[`Contract`,`Case data on the voice socket; optional phone; fixed fee in the catalogue.`,`A web caller has no number for the link; the engine would have to work out cancel and reschedule amounts; no behaviour when the app is down.`,`The token carries the caller's identity. The app returns allowed actions and consequence amounts. Typed failures. No case data on the voice socket.`],
+[`Sarvam limits`,`A room of judges could hit the connection cap; move to Pro or Growth.`,`150 new connections a minute is 75 call starts a minute. The real exposure is that both sockets close after 60 s idle.`,`Ping both sockets. No plan change needed for the demo.`],
+[`Model for the guest lane`,`Gemini 4 Live first, 3.8 Live as fallback.`,`4 Live has been a preview since 2 Dec; the plan itself says the demo must not depend on it.`,`Default to gemini-3.8-live (GA). Try 4 Live in tonight's spike and switch only if its Tamil is clearly better.`]
+];
+put('chgRows',chg.map(r=>`<tr>${r.map((c,i)=>`<td${i===0?' class="sev"':''}>${esc(c)}</td>`).join('')}</tr>`).join(''));
+
+put('rulesList',cards([
+[`One floor`,`Only one lane's audio reaches the caller. Taking the floor means closing the tap: stop forwarding the model's audio, flush the player by genId, and stop sending the model the microphone.`],
+[`Sarvam always listens`,`Its realtime STT runs for the whole call, also while the guest lane speaks. Its text feeds the screener and the desk and is the record. What the model heard arrives as proposals marked with their source.`],
+[`The guest lane knows no facts`,`No price, time or policy in its prompt, and no lookup tool, because it can answer before a tool returns. Its tools are propose_facts, caller_asked and intake_complete. The conductor validates each like a cascade turn.`],
+[`Exact words come from templates, after commit`,`The quotation, readback, consent, link, waiting lines and every cancel warning are cascade templates. A price is spoken only after the quote function returns it, and a confirmation only after the app returns success for that command.`],
+[`One-way handover, with a budget`,`Danger, a money, time or consent word, intake_complete, about a minute or a few turns, a socket error or no first audio in time: the cascade takes the floor and keeps it. Later corrections are cascade turns, read back.`],
+[`A watch on what it says`,`Its output transcript is checked for digits, currency words, clock times and promises in five languages. A hit cuts the audio, the cascade says the approved line, and the desk counts it.`]
+]));
+
+const phases=[
+[`Greeting: Bengaluru only, automated`,0,`cached clip`],
+[`Describe the problem`,1,`guest lane if the switch is on`],
+[`Clarifying question`,1,`one at a time, until handover`],
+[`Car and year`,0,`closed question; rules can read it`],
+[`Read back car, year, problem`,0,`confirmed before any price`],
+[`Quotation`,0,`price table + template; always “estimate”`],
+[`Consent, link, goodbye`,0,`after the app confirms`],
+[`Waiting for a person`,0,`music and waiting lines, then the desk`]
+];
+put('phaseList',phases.map(([n,s,note])=>`<div class="ph"><b>${esc(n)}</b><div class="lane${s?' on':''}"><i></i>Guest lane</div><div class="lane on"><i></i>Cascade</div><small>${esc(note)}</small></div>`).join(''));
+
+const opts=[
+{t:`Guest lane`,tag:`chosen`,pick:true,pts:[`Cascade is the default and the only lane in restricted phases and in every outbound call.`,`The model gets the same speaking right it has today in text: an acknowledgement and one follow-up question.`,`Weak points: two voices in one call, so badge each transcript line with its lane; and a model that speaks can still say one wrong thing before the watch cuts it.`,`Model: gemini-3.8-live (GA, Mumbai region). Not the 2.5 native-audio model, which retires on 13 Dec.`]},
+{t:`Speech-to-speech first`,tag:`not chosen`,pick:false,pts:[`The model speaks the whole call and tools hold every fact and commit.`,`Best conversational feel and lowest latency (Google quotes 0.39 s to first audio), with far less code.`,`It can't enforce the price rule: it relies on the model obeying at exactly the moments that carry money, in languages where nobody has measured it.`]},
+{t:`Audio in, text out`,tag:`later, in Voice Lab`,pick:false,pts:[`Text can be checked before it's spoken, which suits the price rule best.`,`Gemini Live can't do it. Ultravox can, for about $0.05 a minute, but lists Hindi and Tamil and not Kannada or Telugu.`,`A second vendor on sprint day isn't worth it. Give it a row in the Voice Lab comparison afterwards.`]}
+];
+put('optList',opts.map(o=>`<div class="opt${o.pick?' pick':''}"><h3>${esc(o.t)}<span class="tag">${esc(o.tag)}</span></h3><ul>${li(o.pts)}</ul></div>`).join(''));
+
+put('keepList',li([
+`A transport adapter in front of one runtime. Keep it as an interface; build only the browser adapter now.`,
+`A generation ID on every audio chunk and on the flush message.`,
+`Per-symptom records with the caller's raw phrase and an add, replace or remove operation, in a strict schema.`,
+`Claude Haiku 5.5 as the extractor. Its price in the doc is right; its speed is unmeasured.`,
+`Stage timeouts with a fallback per stage. Good shape, though most of the named fallbacks are wrong.`,
+`The latency budget as a target: 650 ms median and 800 ms p95 on rule turns, 1.5 s p95 on model turns.`
+]));
+
+const fixes=[
+[`Must`,`Contains no speech-to-speech part; “native audio” refers only to the turn model.`,`There is no hybrid to build from, and the obvious ways to add one collide with the rule that a model never states a price.`,`The guest-lane design above, written down before coding.`],
+[`Must`,`Urgency: lower-case includes() of English keywords on every 20 ms frame, acting on partials; “refund”, “human”, “agent” in the danger list.`,`“Engine misfire” contains “fire”. A refund request becomes URGENT_DANGER. One phrase escalates on every frame. A revised partial still transfers.`,`One screener outside both lanes: screen, save the words, then limits. Separate emergency, wants-a-person and complaint. Flag on partials, transfer on finals. A “not” next to the keyword gets one confirming question.`],
+[`Must`,`Barge-in decided on the server, on the first voiced 20 ms frame, with no echo guard.`,`A cough, “mm” or speaker echo cuts off the ₹200 fee line, and the stop waits for a network round trip. Sarvam's speech socket also has no cancel.`,`Detect in the client: duck after about 100 ms above a raised threshold, stop at about 200 ms sustained, restore on a false alarm, then tell the server. Send speech one clause at a time.`],
+[`Must`,`End of turn from Smart Turn v3.2, checked once at 220 ms, forced at 1,300 ms, finalising on a partial; Silero fed 20 ms frames.`,`Smart Turn doesn't cover Tamil, Telugu or Kannada and has no JavaScript feature extractor. Silero accepts only 512-sample windows. A caller who pauses after “engine and” gets cut off.`,`Treat Sarvam finals as segments and merge them by text: short hold after a closed answer, long hold after a connector (“and”, “um”, “aana”, “aur”) or a one-word reply to an open question. Lower silence_duration_ms from 1,000 and measure.`],
+[`Must`,`The fast path returns the template of the first alias found anywhere in the sentence.`,`“Wash available-a? Also mechanic varala” answers wash and drops the missed visit. The wash template also pushes the ₹200 inspection, which the brief forbids (“never force a consultation”).`,`The router returns a set of tasks per turn, ordered: danger, missed visit or complaint, corrections, questions, the pending step. Rules answer alone only when nothing is left over; the model fills the remainder.`],
+[`Must`,`The model writes spokenReply, the text the caller hears.`,`It can voice the fee, ask for consent and say “link sent” before anything is committed.`,`Delete it. The model fills two checked slots: one follow-up question and one short label per symptom. Use the code's high/medium/low enum for confidence: Claude's structured outputs don't support minimum and maximum.`],
+[`Should`,`Latency table titled “verified”, copied from the brief's example budget.`,`Sarvam publishes no first-audio time, Haiku 5.5 thinks by default, and nothing in the repo measures a turn. The demo's headline turns are model turns, so 650 ms never appears in it.`,`Instrument first. Run Haiku 5.5 with thinking off, no SDK retries and a deadline set from the measured p95. Synthesise fixed templates at boot.`],
+[`Should`,`Voice “meera” and Bulbul v4 Flash for all languages; Gemini Transcribe Live 1 and Gemini 4 Hydrogen as failovers; Twilio for phones; Redis and a multi-tenant store.`,`“meera” is rejected by both Sarvam models and v4 Flash has no conversational Tamil voice. Transcribe Live 1 has no Tamil. Hydrogen costs double the quoted price. Twilio can't carry calls within India.`,`Keep the per-language voices in speech.js. Failovers are the ones that exist today: rules, the browser voice, typing. An in-process cache and one policy file.`]
+];
+put('fixRows',fixes.map(([s,a,b,c])=>`<tr><td class="sev ${s==='Must'?'must':''}">${esc(s)}</td><td>${esc(a)}</td><td>${esc(b)}</td><td>${esc(c)}</td></tr>`).join(''));
+
+put('missList',li([
+`The outbound reconfirmation agent, with a recipient check and a version check before acting.`,
+`Readback, then consent, then the link, said only after the app confirms.`,
+`The silence ladder on the server: about 5 s, 12 s and 25 s, never an automatic transfer or cancel.`,
+`The handoff packet: trigger phrase, language, symptoms, corrections, last unanswered question.`,
+`One sentence of automation disclosure in the greeting.`,
+`Any interface to the app: its case version is fixed at 1 and there are no sequence or prompt IDs.`
+]));
+
+const code=[
+[`“there is no fire, just a noise”`,`Emergency`,`One confirming question. Negation exists in rules.js but only for cars and booking choices.`],
+[`“smoke is coming from the bonnet” / “என் கார்ல புகை வருது”`,`Not an emergency`,`Emergency. No language has “smoke” in the list.`],
+[`“கார்ல ஃபயர் ஆயிடுச்சு” (fire, in Tamil script)`,`Not an emergency`,`Emergency. Add transliterated fire, smoke, accident and brake in each script.`],
+[`“Water wash vendaam”`,`Books a wash`,`No job. Apply negation to job detection.`],
+[`“Wash available-a? Also mechanic varala”`,`Wash only; no complaint`,`Missed visit first. Romanised “mechanic varala” isn't in the complaint list.`],
+[`The Swift sentence ending “Evlo aagum?”`,`All three symptoms found; price question missed`,`Add small closed lists: price question (evlo, kitna, eshtu, entha), channel, wheel position.`],
+[`“Tyre konjam flat-a irukku”`,`Maps to tyre replacement`,`Read back the caller's words. A job name here is a diagnosis, which the brief forbids.`]
+];
+put('codeRows',code.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join(''));
+put('codeList',li([
+`server/call.js:728 checks the turn cap before screening and before saving the caller's words, so a fire report after the cap ends as turn_limit with “fire” missing from the transcript. The live site's cap is 30 (EVENT_MODE), so drill at cap + 1, not at turn 21.`,
+`Three silences hand the caller to a person (call.js:732). The brief forbids an automatic transfer on silence.`,
+`The code says ₹299, paid after the work; the brief says ₹200 in advance. It also asks for area and city on the call. Now the greeting states Bengaluru and the booking link collects the address.`,
+`brain.js runs Claude Opus 5.5 with a 12 s timeout and one retry. Moving to Haiku 5.5 means removing the server-side fallback parameter, turning thinking off and setting retries to zero.`,
+`All 187 tests pass, but none cover audio, interruption, streaming, latency, urgency after the cap or stale quotes.`
+]));
+
+const facts=[
+[`Claude Haiku 5.5 at $0.10 / $0.50 per 1M tokens, $0.01 cached`,`Right`,`For prompts up to 100K tokens. Thinking is on by default, and refusals have no server-side fallback.`],
+[`Sarvam streaming STT ₹0.49 a minute, billed per second`,`Right`,`saaras:v4 on the realtime socket. Partials are plain text; code-mixed output only on finals. Audio must be 8 or 16 kHz, about 100 ms per message.`],
+[`Bulbul v4 Flash ₹2 per 1,000 characters; v3 ₹3`,`Right`,`Tamil runs on v3, so Tamil speech costs half as much again.`],
+[`Bulbul v4 Flash covers Tamil, voice “meera”`,`Wrong`,`v4 Flash has only four male ad and narration Tamil voices. Neither current model accepts “meera”.`],
+[`Bulbul v4 Flash under 250 ms to first audio`,`Unknown`,`Sarvam publishes no first-audio figure.`],
+[`Sarvam pay-as-you-go allows 20 concurrent streams`,`Wrong`,`No concurrency cap is published. The limit is 150 new connections a minute, and sockets close after 60 s idle.`],
+[`Speech can be cancelled on barge-in`,`Wrong`,`The TTS socket has no cancel message. Stop playback on the client and drop the rest of the clause.`],
+[`Smart Turn v3.2, 8M parameters, about 12 ms on CPU`,`Partly`,`Real, but 12.6 ms was on a fast server CPU; 60 to 95 ms on small instances.`],
+[`Smart Turn handles Tamil, Telugu, Kannada`,`Wrong`,`23 languages including Hindi and English; not Tamil, Telugu or Kannada.`],
+[`Smart Turn commit at 0.82, hard cap 1,300 ms`,`Unknown`,`No source. The reference code commits above 0.5.`],
+[`Silero VAD on 20 ms frames, under 1 ms`,`Wrong`,`Under 1 ms is right, but it needs 512-sample (32 ms) windows at 16 kHz.`],
+[`ai-coustics VAD 2.1 for roadside noise`,`Partly`,`The model exists (now “VAD Multi Speaker”). Its benefit on roadside noise is unverified, and the Node SDK needs a paid key.`],
+[`Gemini Transcribe Live 1 at $0.0064 a minute`,`Right`,`But its locale list has no Tamil, and it costs more than Sarvam.`],
+[`Gemini 4 Hydrogen at $0.75 / $3.75 per 1M`,`Wrong`,`That is the batch rate. Standard is $1.50 / $7.50, and it isn't in Google's Mumbai region.`],
+[`Twilio for live phone calls`,`Wrong`,`Twilio can't carry calls within India. Exotel (quote-based) or Plivo (₹0.38 a minute, streaming included) can.`],
+[`Not in the doc: Gemini Live for the guest lane`,`New`,`gemini-3.8-live (GA, Mumbai region on Vertex) and gemini-4-live (preview since 2 Dec). Audio-only replies. $0.005 a minute in, $0.018 out. 15-minute sessions with resumption.`]
+];
+const cls={Right:'st-v',Wrong:'st-x',Partly:'st-u',Unknown:'st-u',New:'st-v'};
+put('factRows',facts.map(([a,s,b])=>`<tr><td>${esc(a)}</td><td class="${cls[s]}">${esc(s)}</td><td>${esc(b)}</td></tr>`).join(''));
+put('factsIntro',`Checked against provider docs on 12 Dec 2026. The doc's prices for its main stack are right. Seven claims are wrong in ways that change what you build: Tamil voices, Sarvam's limits, cancelling speech, Smart Turn's languages, Silero's frame size, the Hydrogen price and Twilio in India.`);
+
+const reuse=[
+[`server/rules.js`,`Extend in place: negation on danger and jobs, smoke and transliterations, price-question, channel and wheel-position lists, romanised missed-visit phrases. It becomes the router's task finder.`],
+[`server/phrases.js`,`Keep the five-language templates. Add the new lines: Bengaluru greeting, not available, car and year, readback frame, both quotation forms, link consent, the waiting and callback lines, booking choices, “can't confirm right now”. English and your stage language first.`],
+[`server/pricing.js, data/catalogue.json`,`Keep the estimate maths and the rounding to numbers that are easy to say. Add year ranges, parts and labour. Keep the other nine cities' names so the agent recognises them, and serve only Bengaluru. One quotation in place of three garages.`],
+[`server/brain.js`,`Model claude-haiku-5-5, thinking off, retries 0, deadline from the measured p95. Remove the server-side fallback parameter. New schema: symptoms with raw phrase and operation, car and year, intents (including change a booking), one question.`],
+[`server/speech.js`,`Unchanged for speech out: per-sentence REST synthesis, per-language voices, Tamil on bulbul:v3 ritu. Cache only template audio, not caller-specific sentences.`],
+[`server/call.js`,`V1 stays as it is. The new conductor reuses merge(), the handoff reasons and the language-following logic.`],
+[`public/inbox.js, desk.js`,`Annamalai's: the inbox becomes the WhatsApp-style thread, and the desk list becomes the queue with Accept and End. “Take” today only marks a call as joined; no audio reaches the desk.`],
+[`public/voice.js, app.js`,`voice-client.js takes over the mic, the player and interruption. The 700 ms echo guard and “don't listen while speaking” go away, so echo needs the new two-stage detector.`],
+[`test/sweep (112 calls)`,`The regression gate for the new conductor and for the model swap. Add the code-findings lines above and the V2.1 drills.`]
+];
+put('reuseRows',reuse.map(([a,b])=>`<tr><td><code>${esc(a)}</code></td><td>${esc(b)}</td></tr>`).join(''));
+
+const steps=[
+[`Tonight`,`before the sprint`,`Contract, fixtures, spikes`,[`Contract as JSON Schemas; case, visit and policy fixtures; event names; the price table's shape.`,`Sarvam realtime STT spike; Gemini Live spike; Haiku 5.5 on the sweep.`,`10 recorded lines; a WebSocket echo test on the real host.`],`Both fakes run: the desk replays a scripted call, and the fake app stores the fixture case and returns a fixture quotation.`,`Annamalai: case schema, sign-in by role (phone and OTP, email), the session-token endpoint.`],
+[`Step 1`,`about 45 min`,`Stubs wired`,[`app-mock.js inside the engine; the scripted fake engine for the web app.`,`timing.js: stamp the last voiced frame and the first played sample.`],`A typed line goes in, a templated reply comes out, and its timing shows on the desk.`,`Annamalai: one case visible in three windows with different permissions.`],
+[`Step 2`,`about 3 h`,`Conductor at text level`,[`Screener first; then tasks per turn; add, replace and remove.`,`The Bengaluru greeting; another city gets the not-available line and a polite end.`,`Problem, car and year, readback, the quotation from the price table, consent, say after commit.`,`Not in the table, a complaint or a request for a person: a handoff ticket with the packet. rules.js fixes from the table above.`,`Runs on typed input and on today's voice loop, against the fake app.`],`The Swift call, typed, ends with a quotation and a message in the inbox. “I'm in Chennai” ends politely. A 1998 Contessa creates a desk ticket. A fire report at cap + 1 with the model off is an urgent ticket. node --test passes.`,`Annamalai: price table and quote function, the confirm command, the in-app message thread.`],
+[`Step 3`,`about 2 h`,`Streaming in`,[`Microphone PCM over the WebSocket; Sarvam realtime STT; partials on screen.`,`Hold-and-merge end of turn; lower silence_duration_ms.`,`Speech out stays on today's per-sentence path, with fixed templates synthesised at boot.`],`A pause after “engine and” doesn't cut the caller off. The measured time to first audio is on the desk.`,`Annamalai: the booking page behind the link: time, address.`],
+[`Step 4`,`about 2 h`,`Desk queue and live takeover`,[`queue.js: first come, first served; emergencies first; position; a callback after about 90 s or when no desk is signed in.`,`Hold audio in voice-client: a music loop that dips for the waiting line every 20 s.`,`bridge.js: copy microphone frames between the caller's socket and the desk's socket.`,`“You're connected” only once the desk has accepted.`],`Two calls wait in order; the desk accepts the first and both sides hear each other. With the desk signed out, the caller is offered a callback and hears no music.`,`Annamalai: the desk screen: queue, the caller's details, Accept and End; email sign-in.`],
+[`Step 5`,`about 1.5 h`,`Changing a booking, calls in and out`,[`Cascade only, about six templates shared by both directions.`,`Inbound: find the upcoming visit from the caller's phone. None, or more than one: ask, or go to the desk.`,`Outbound: check who answered, then confirm, move or cancel with a readback and a second yes.`,`No answer: the visit stays booked.`],`The customer rings and moves tomorrow's visit, and the desk and mechanic screens show the new time. The confirmation call does the same from the other direction.`,`Annamalai: visit actions with version checks, the demo clock, the demo UPI screen.`],
+[`Step 6`,`about 1 h`,`Barge-in`,[`Two-stage detector in voice-client; generation ID checked at both ends.`,`Repeat a cut-off quotation before accepting a yes.`,`Headphones for the demo; tap-to-interrupt stays as the labelled fallback.`],`Interrupting the quotation stops it, and the measured stop time is shown.`,`Annamalai: the mechanic's job card.`],
+[`Step 7`,`about 45 min`,`Degrade ladder`,[`Model off, speech off, typing: each with a visible label.`,`Server-side silence timers; remove the three-silence handoff.`],`With the model disabled, a simple job still gets its quotation and a request for a person still reaches the desk.`,`Annamalai: the mechanic's final price, and a stale approval rejected, if that stays in the demo.`],
+[`If time`,`only past the cut line`,`Guest lane`,[`lane-s2s.js with gemini-3.8-live, three proposal tools, the output watch.`,`One-way handover; lane badge on every transcript line.`,`Shown in a second, labelled call.`],`A vague-symptom call starts in the guest lane and hands over to the cascade for the car, the readback and the quotation, with no price spoken by the model.`,`Both.`],
+[`Freeze`,`at 85%, about 1.5 h`,`Rehearse`,[`The three-minute demo twice in a row on the live link.`,`Refresh mid-call, slow network, Sarvam off, desk signed out.`,`Every simulated integration labelled.`],`Measured results, open risks and demo limits are written down.`,`Both.`]
+];
+put('stepList',steps.map(([w,ws,h,items,exit,who])=>`<div class="step"><div class="when">${esc(w)}<span>${esc(ws)}</span></div><div><h3>${esc(h)}</h3><ul>${li(items)}</ul><div class="who">${esc(who)}</div></div><div class="exit"><b>Done when</b>${esc(exit)}</div></div>`).join(''));
+
+put('cutList',cards([
+[`At 60% of the sprint`,`If the scripted call (greeting to quotation to link) and the desk takeover don't both pass, stop adding. Barge-in stays as tap-to-interrupt and the guest lane isn't built.`],
+[`At 85% of the sprint`,`Freeze features. Rehearse degraded voice, refresh, failed payment and late changes, as the brief's sprint plan says.`]
+]));
+put('dropList',li([
+`Smart Turn, server-side Silero and ai-coustics.`,
+`Redis and the multi-tenant policy store.`,
+`A second STT, LLM or TTS vendor, including Ultravox.`,
+`Telephony adapters and the 3,000-call sizing.`,
+`Sarvam streaming TTS, unless everything else is done.`,
+`The services/ and packages/ restructure.`,
+`The 125-recording evaluation set: use 10 to 15 recorded lines replayed through the pipeline.`,
+`Language preference across calls.`,
+`A complete car and parts database: a seed table, and the desk for everything else.`,
+`A real payment gateway, real WhatsApp and real SMS: each is simulated and labelled.`,
+`A choice of garages on the call, unless you decide to keep V1's three options.`
+]));
+
+const bars=[
+{h:`Target, rule turn: 650 ms (V2.1 budget)`,parts:[[`End of turn`,260],[`Final words`,90],[`Rules`,30],[`First audio`,160],[`Network + buffer`,110]],note:`Sarvam's default end-of-speech wait alone is 1,000 ms, and it publishes no first-audio time. Expect about 0.9 to 1.3 s on template turns on sprint day (the reviewer's estimate).`},
+{h:`Target, model turn: under 1.5 s at p95`,parts:[[`End of turn`,260],[`Final words`,90],[`Haiku 5.5 JSON, to measure`,480,1],[`First audio`,160],[`Network + buffer`,110]],note:`JSON is usable at its last token, not its first. Expect under 2 s on sprint day until measured.`},
+{h:`Guest lane: Google quotes 390 ms to first audio`,parts:[[`Gemini Live (Google's figure)`,390,1]],note:`Add your network and player, and any audio you hold back while the segment is screened.`}
+];
+const total=1100;
+put('barList',bars.map(b=>`<div class="bar"><h4>${esc(b.h)}</h4><div class="row">${b.parts.map(([n,ms,m])=>`<span class="${m?'m':''}" style="width:${(ms/total*100).toFixed(1)}%" title="${esc(n)} ${ms} ms">${esc(n)} ${ms}</span>`).join('')}</div><small>${esc(b.note)}</small></div>`).join(''));
+
+const cost=[
+[`Listening (Sarvam realtime STT)`,`3 minutes, whole call`,`₹0.49 / min`,`₹1.47`],
+[`Understanding (Claude Haiku 5.5)`,`about 5 model turns`,`$0.10 / $0.50 per 1M`,`under ₹0.10`],
+[`Speaking (Sarvam TTS)`,`about 1,100 uncached characters, the doc's figure`,`₹2 per 1K; Tamil ₹3 per 1K`,`₹2.20, Tamil ₹3.30`],
+[`Total, cascade only`,``,``,`about ₹3.80, Tamil ₹4.90`],
+[`Guest lane, if on`,`about 1 minute of intake`,`$0.005 in, $0.018 out per minute`,`about ₹1.20 more`],
+[`Phone line, later (Plivo)`,`3 minutes`,`₹0.38 / min`,`₹1.14 more`]
+];
+put('costRows',cost.map(r=>`<tr>${r.map((c,i)=>`<td${i===3?' style="white-space:nowrap;font-weight:600"':''}>${esc(c)}</td>`).join('')}</tr>`).join(''));
+put('costNote',`Estimates at ₹85 to the dollar, not measurements. The 3-minute, 15-turn call is the old prototype's shape; the V2 intake is shorter. Sarvam keeps listening during the guest lane, so that lane adds to the bill. Whether Gemini Live re-bills accumulated context on each turn is unverified.`);
+
+put('laterList',cards([
+[`One audio port`,`The conductor depends on a small interface: audio in, audio out, clear, keypad, close. The browser WebSocket is the first adapter. Formats are negotiated in hello, not assumed.`],
+[`Mobile`,`A native app implements the same protocol with its own microphone, player and barge-in detector. Wrapping the web app (for example with Capacitor) may reuse voice-client as is, but audio capture and echo cancellation in mobile web views need testing first.`],
+[`Phone calls`,`An Exotel or Plivo adapter, not Twilio. Phone audio is 8 kHz, which Sarvam accepts without resampling. A phone can't detect barge-in or report what was played, so that adapter gets a server-side detector and the engine estimates position from send time.`],
+[`Scale`,`Run the voice engine as its own service: one call lives in one process, deploys drain open sockets, and the app scales separately. Silence and transfer timers already run on the server.`]
+]));
+
+const qs=[
+[`How long is the sprint, and when does it start?`,`With the live handover, the voice work is about 12.5 hours by my estimate. In a shorter sprint the guest lane isn't built.`],
+[`Can the host keep a WebSocket open?`,`Voice is a module in the same process, and the live handover depends on the socket too. Check that the host (Render's free plan, or Emergent if it is built there) allows a long-lived Node process and WebSockets.`],
+[`What does the demo UPI screen charge?`,`Only the visit fee, or the whole quotation? I'd take only the visit fee, because the quotation is an estimate. And is the fee ₹200 (the brief) or ₹299 (the code)?`],
+[`One quotation, or a choice of garages?`,`V1 offers three garages. This plan assumes one quotation and no garage choice on the call.`],
+[`Who builds the price table and the quote function?`,`This plan assumes Annamalai, because the booking page shows the same quotation, with the engine reading the same file for its matchers.`],
+[`Which language will you speak on stage?`,`Bengaluru suggests English and Kannada first; the plan had Tamil-English first. It decides which templates and cached clips get checked by a native speaker tonight.`],
+[`Which script do replies use?`,`Romanised, as in the brief, or native script as in the code and its tests? It changes templates, captions, pronunciation and test assertions.`],
+[`Is the OTP real or a demo code?`,`As far as I know, sending SMS in India needs a sender registration that takes days; I haven't checked that today. A code shown on screen with a demo label is the safe choice.`],
+[`Does the mechanic's final price and approval stay in the demo?`,`It is the brief's stale-approval drill (₹1,500 becomes ₹4,500). It is Annamalai's work and doesn't touch voice.`],
+[`Can the desk hand a caller back to the agent?`,`This plan assumes no: the desk ends the call.`],
+[`How does the outbound call work in the demo?`,`Who triggers it, which page rings, and who checks the visit version?`],
+[`Does the hybrid have to be heard in the three-minute demo?`,`The demo script has no slot for it. A second labelled call is the safe answer, if the lane gets built.`],
+[`Do the keys work tonight?`,`Sarvam realtime on the current key and its credit; Gemini Live on an AI Studio key or a Vertex project; Haiku 5.5 within the Anthropic spend limit.`],
+[`Headphones or speakers on stage, and which browser?`,`The desk laptop needs headphones in any case. For the caller's laptop it decides how reliable voice barge-in will be.`],
+[`What does “disable the model” switch off?`,`Claude only, or Gemini Live too? How is the mode labelled on screen?`],
+[`Is it stated that the guest lane sends caller audio to Google?`,`And that recording stays off.`]
+];
+put('qList',qs.map(([b,p])=>`<li><b>${esc(b)}</b> ${esc(p)}</li>`).join(''));
+
+const risks=[
+[1,`One person on the desk`,`If the desk laptop sleeps, signs out or drops off the network, a handover would wait for nobody. The engine checks that a desk is connected before it promises a person, and offers a callback otherwise. Rehearse that path.`],
+[1,`Two laptops in one room`,`A live call between the caller's laptop and the desk laptop feeds back through open speakers. Headphones on the desk laptop, and on the caller's if you can.`],
+[1,`Speaker echo cutting the agent off`,`Today's client avoids echo by not listening while it speaks. Full duplex removes that. Test the two-stage detector on the demo laptop's speakers in step 6, and keep headphones and tap-to-interrupt ready.`],
+[1,`V1 must stay up on 13 Dec`,`The keep-awake job checks the live link every 10 minutes and emails on failure. Build V2 beside it and switch only after the drills pass.`],
+[1,`The server may be far from India`,`render.yaml names no region and uses the free plan. Every stage adds a round trip, and so does the live call to the desk. Test WebSockets from the venue's kind of network, and decide whether a localhost run is an acceptable fallback on stage.`],
+[0,`A quotation for the wrong job`,`“It jerks after rain” could be several faults. Faults like that are quoted as a check with a range, never as one repair, and the readback comes before the price.`],
+[0,`Sarvam sockets closing mid-call`,`Both close after 60 s idle, for example while the guest lane holds the floor or a caller waits on hold. Ping them. The 150-connections-a-minute limit allows 75 call starts a minute, which is enough.`],
+[0,`The guest-lane model is unproven in Tamil and Kannada`,`Google publishes no accuracy figures for Tamil, Kannada or Telugu. Tonight's spike decides whether the lane is worth building at all.`],
+[0,`Free hosting CPU`,`Render's free instance has a fraction of a CPU. The sprint plan runs no per-call models on the server, and copying audio frames to the desk is cheap, which keeps it viable.`]
+];
+put('riskList',risks.map(([h,b,p])=>`<div class="${h?'hot':''}"><b>${esc(b)}</b><p>${esc(p)}</p></div>`).join(''));
+
+for(const btn of document.querySelectorAll('.copy')){
+btn.addEventListener('click',async()=>{const pre=document.getElementById(btn.dataset.for);try{await navigator.clipboard.writeText(pre.innerText);btn.textContent='Copied'}catch(e){btn.textContent='Select and copy'}setTimeout(()=>btn.textContent='Copy',1600)});
+}
+}
+</script>
+<script>
+/* Orca: follow the viewer's live theme. Reads Orca's --background and sets data-theme to match. */
+(() => {
+  const root = document.documentElement;
+  const probe = document.createElement("i");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;color:var(--background, transparent)";
+  const lightness = (c) => {
+    let m = c.match(/^okl(?:ch|ab)\(\s*([\d.]+)(%?)/i);
+    if (m) return m[2] ? +m[1] / 100 : +m[1];
+    m = c.match(/rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?/i);
+    if (m) return m[4] !== undefined && +m[4] === 0 ? null : (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) / 255;
+    m = c.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
+    return m ? 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] : null;
+  };
+  const sync = () => {
+    if (!probe.isConnected) document.body.appendChild(probe);
+    const l = lightness(getComputedStyle(probe).color);
+    if (l === null) return;
+    const want = l < 0.5 ? "dark" : "light";
+    if (root.dataset.theme !== want) root.dataset.theme = want;
+  };
+  sync();
+  const mo = new MutationObserver(sync);
+  mo.observe(root, { attributes: true });
+  mo.observe(document.head, { childList: true, subtree: true, characterData: true });
+  setInterval(sync, 2000);
+})();
+</script>
+</body>
+</html>

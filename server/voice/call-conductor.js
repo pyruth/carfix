@@ -1,0 +1,332 @@
+'use strict';
+
+/**
+ * V1's call (server/call.js) behind the conductor interface, so a call made
+ * over the voice socket is the same call the three screens already show: the
+ * same questions, price, time and booking, saved after every reply exactly as
+ * the /api/call/* routes save it (bookings.saveCall, which tells the screens).
+ *
+ *   const createConductor = createCallConductorFactory();       // { call, bookings } to swap in fakes
+ *   const c = createConductor({ callId, session, clock, emit, desksOnline });  // the pinned interface
+ *
+ * session: { customerId, phone, lang, direction, visitId, visitor }
+ *   inbound:  call.startCall, with the signed-in customer (or none for an anonymous caller)
+ *   outbound: the reminder call; visitId is the ring id the customer's app answered
+ * desksOnline(): how many desk users are signed in now (optional; without it the queue's
+ *   no-desk event does the same job a moment later).
+ *
+ * What this adds on top of call.js, and nothing more:
+ *   - each reply goes out as one `say`, split into sentences (clauses);
+ *   - an ending status (booked, quoted, not_served, done, abandoned) ends the call
+ *     after its last words, with the booking id;
+ *   - a handoff becomes a desk ticket (the call's desk view is the packet), then
+ *     the waiting lines and "You're connected" from prompts.js;
+ *   - the callback rule: when nobody is at the desk, or after the wait limit
+ *     (20 minutes), the caller is told we will call back on their number, and the
+ *     call ends; the desk keeps the ticket as a callback. Without a number for the
+ *     caller nothing is promised: "please call us again later", and the desk sees
+ *     the ticket as missed. Nobody hears "connecting you" when no desk is online;
+ *   - silence is call.js's own empty turn: it asks again, then ends or hands over;
+ *   - a call that may not use the paid voice today (call.js's daily limits) asks
+ *     the session to use the caller's own browser voice and recognition.
+ */
+
+const P = require('./prompts');
+const { splitSentences } = require('../speech');
+
+const ENDINGS = new Set(['booked', 'quoted', 'not_served', 'done', 'abandoned']);
+
+/** The booking the call made, or the one a reminder call was about. */
+const caseRefOf = (agent) => (agent && agent.booking ? agent.booking.id : (agent && agent.reminderFor) || null);
+
+function createCallConductorFactory({ call = require('../call'), bookings = require('../bookings'), rules = require('../rules') } = {}) {
+  return (opts) => createCallConductor({ ...opts, call, bookings, rules });
+}
+
+// A line driven by the queue waits for the line being heard, at most this long
+// (for a client that never reports what it played).
+const SPEAK_GRACE_MS = 9000;
+
+function createCallConductor({ session = {}, emit, clock, call, bookings, rules, desksOnline = null }) {
+  const send = typeof emit === 'function' ? emit : () => {};
+  const timers = clock && typeof clock.setTimeout === 'function' ? clock : { setTimeout, clearTimeout };
+  let waitingToSay = []; // queue-driven lines held until the caller has heard the current one
+  let waitTimer = null;
+  let v1 = null; // call.js's id for this call
+  let lang = session.lang || 'en';
+  let mode = 'talk'; // talk | holding | with_person | ended
+  let genId = 0;
+  let speaking = null; // { genId, last } still playing
+  let hasNumber = Boolean(session.phone); // a number we can ring back; the signed-in customer's is added at start
+  let urgentSent = false;
+  let followUps = 0;
+  let agent = null; // the latest desk view of the call
+  let chain = Promise.resolve();
+
+  /** call.js work happens one step at a time, in order. */
+  const enqueue = (fn) => {
+    const next = chain.then(fn);
+    chain = next.catch(() => {});
+    return next;
+  };
+
+  /** Save the call for the desk's history and tell the screens it changed (as index.js's track does). */
+  function track(view) {
+    if (view) {
+      agent = view;
+      bookings.saveCall(view, view.customer ? view.customer.id : null);
+    }
+    return view;
+  }
+
+  const event = (name, data) => send({ type: 'event', name, data });
+
+  function sayClauses(promptId, clauses, { cache = false, lane = 'template', sayLang = lang } = {}) {
+    if (!clauses.length) return;
+    genId += 1;
+    speaking = { genId, last: clauses.length - 1 };
+    send({ type: 'state', value: 'speaking' });
+    send({ type: 'say', genId, promptId, lang: sayLang, lane, clauses, cache });
+  }
+
+  /** One reply from call.js, sentence by sentence. */
+  const sayText = (promptId, text, opts) =>
+    sayClauses(promptId, splitSentences(text).map((t, clauseId) => ({ clauseId, text: t })), opts);
+
+  /** Fixed lines from prompts.js (the hold lines exist in all five languages). */
+  function sayPrompts(parts) {
+    const line = P.compose(lang, parts);
+    sayClauses(line.promptId, line.clauses, { cache: line.cache });
+  }
+
+  /**
+   * Lines the queue asks for (still waiting, the callback statement) never cut
+   * off what the caller is hearing. An emergency caller must hear "move away
+   * and call 112" to the end even when the last desk leaves and the callback
+   * statement is due at once.
+   */
+  function afterSpeaking(fn) {
+    if (!speaking) return fn();
+    waitingToSay.push(fn);
+    if (!waitTimer) waitTimer = timers.setTimeout(saidOrTimedOut, SPEAK_GRACE_MS);
+    return undefined;
+  }
+
+  function dropWaiting() {
+    if (waitTimer) timers.clearTimeout(waitTimer);
+    waitTimer = null;
+    waitingToSay = [];
+  }
+
+  /** The current line was heard (or the grace ran out): say the next held line. */
+  function saidOrTimedOut() {
+    if (waitTimer) timers.clearTimeout(waitTimer);
+    waitTimer = null;
+    if (mode === 'ended' || mode === 'with_person') return dropWaiting();
+    const next = waitingToSay.shift();
+    if (!next) return undefined;
+    speaking = null;
+    next();
+    if (waitingToSay.length) waitTimer = timers.setTimeout(saidOrTimedOut, SPEAK_GRACE_MS);
+    return undefined;
+  }
+
+  function finish(reason, caseRef = caseRefOf(agent)) {
+    if (mode === 'ended') return;
+    mode = 'ended';
+    dropWaiting();
+    event('call.ended', { callId: v1, reason, caseRef });
+    send({ type: 'ended', reason, caseRef });
+  }
+
+  const nobodyAtDesk = () => {
+    if (typeof desksOnline !== 'function') return false; // unknown: the queue's no-desk event will tell us
+    try {
+      return Number(desksOnline()) === 0;
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * The callback rule, said as a statement, then the end of the call. The ticket
+   * is taken out of the queue first: as a callback when we hold the caller's
+   * number, as missed when we do not (then nothing is promised).
+   * `why`: 'no_desk' (nobody signed in) or 'timeout' (the wait limit).
+   */
+  function callBackLater(why, { safety = false } = {}) {
+    const lead = safety ? [['safety']] : []; // an emergency hears what to do first, to the end
+    if (!hasNumber) {
+      send({ type: 'handoff_cancel', reason: 'no_desk' });
+      mode = 'talk';
+      sayPrompts([...lead, ['no_desk_sorry'], ['goodbye']]);
+      return finish('no_desk');
+    }
+    send({ type: 'handoff_cancel', reason: 'callback' });
+    mode = 'talk';
+    sayPrompts([...lead, [why === 'timeout' ? 'callback_later_busy' : 'callback_later'], ['goodbye']]);
+    return finish('callback');
+  }
+
+  const ticketFor = (view, kind = view.handoffReason || 'unsure') => ({ ticketId: v1, kind, urgent: kind === 'emergency', lang, packet: view });
+
+  /**
+   * call.js handed over while nobody is at the desk: its "connecting you" line is
+   * not said. The ticket is still made (and kept as a callback) so the desk sees
+   * the caller when it signs in.
+   */
+  function handOverToNobody(view) {
+    mode = 'holding';
+    const ticket = ticketFor(view);
+    urgentSent = ticket.urgent;
+    send({ type: 'handoff', ticket });
+    event('call.handoff.queued', { callId: v1, kind: ticket.kind, urgent: ticket.urgent, desksOnline: 0 });
+    return callBackLater('no_desk', { safety: ticket.urgent });
+  }
+
+  /** What to do with any reply from call.js. */
+  function afterReply(reply, { greeting = false } = {}) {
+    if (!reply) return finish('call_gone');
+    const view = track(reply.agent);
+    lang = reply.lang || lang;
+    if (view.status === 'handoff' && nobodyAtDesk()) return handOverToNobody(view);
+    const modelWrote = view.followUps > followUps; // call.js asked Claude's follow-up question
+    followUps = view.followUps || 0;
+    if (reply.say) {
+      const promptId = greeting ? (view.kind === 'reminder' ? 'v1.remind_greet' : 'v1.greet') : `v1.${view.status === 'in_progress' ? view.step : view.status}`;
+      let clauses = splitSentences(reply.say).map((t, clauseId) => ({ clauseId, text: t }));
+      // An emergency always hears what to do right now, whether or not a person is free.
+      if (view.status === 'handoff' && view.handoffReason === 'emergency') {
+        const safety = P.compose(reply.lang || lang, [['safety']]).clauses;
+        clauses = [...clauses, ...safety.map((c, i) => ({ clauseId: clauses.length + i, text: c.text }))];
+      }
+      sayClauses(promptId, clauses, { cache: greeting && view.kind !== 'reminder', lane: modelWrote ? 'model' : 'template', sayLang: reply.lang });
+    } else if (view.status === 'in_progress') {
+      send({ type: 'state', value: 'listening' });
+    }
+    if (view.status === 'handoff') return handOver(view);
+    if (ENDINGS.has(view.status)) return finish(view.status, caseRefOf(view));
+    return null;
+  }
+
+  /** call.js handed the call over: its connecting line was just said; now a desk ticket. */
+  function handOver(view) {
+    mode = 'holding';
+    const ticket = ticketFor(view);
+    urgentSent = ticket.urgent;
+    send({ type: 'handoff', ticket });
+    event('call.handoff.queued', { callId: v1, kind: ticket.kind, urgent: ticket.urgent });
+  }
+
+  /** Words while waiting for a person: an emergency moves the ticket up; anything else, reassurance. */
+  function holdTurn(text) {
+    const u = rules.ruleUnderstand(text, 'problem');
+    if (u.emergency && !u.emergencyNegated && !urgentSent) {
+      urgentSent = true;
+      const packet = { ...agent, handoffReason: 'emergency', urgentWhileWaiting: text.slice(0, 200) };
+      send({ type: 'handoff', ticket: { ticketId: v1, kind: 'emergency', urgent: true, lang, packet } });
+      event('call.urgency.confirmed', { callId: v1, whileHolding: true });
+      return sayPrompts([['safety'], ['urgent_flagged']]);
+    }
+    return sayPrompts([['hold_reassure']]);
+  }
+
+  async function start() {
+    return enqueue(() => {
+      const customer = session.customerId ? bookings.getCustomer(session.customerId) : null;
+      if (customer && customer.phone) hasNumber = true;
+      let reply;
+      if (session.direction === 'outbound') {
+        // The customer's app answered a reminder ring: the same steps as /api/call/start { ringId }.
+        if (!customer) return finish('signed_out', null);
+        const answered = bookings.answerRing(session.visitId, customer.id);
+        if (!answered || answered.error) return finish('ring_ended', null);
+        reply = call.startReminderCall({ booking: answered.booking, visitor: session.visitor, customer: bookings.publicCustomer(customer) });
+      } else {
+        reply = call.startCall({ lang: session.lang, visitor: session.visitor, customer: bookings.publicCustomer(customer) });
+      }
+      v1 = reply.callId;
+      event('call.started', { callId: v1, kind: reply.agent.kind, direction: session.direction || 'inbound' });
+      // call.js's daily limits said this call may not use the paid voice: the browser's own, both ways.
+      if (reply.speech === 'browser' && reply.voiceNotice) {
+        send({ type: 'lane', value: 'browser-voice', reason: reply.voiceNotice, listen: 'client', speak: 'client' });
+      }
+      return afterReply(reply, { greeting: true });
+    });
+  }
+
+  function onFinal({ text, lang: heard, source } = {}) {
+    return enqueue(async () => {
+      if (mode === 'ended' || mode === 'with_person' || !v1) return null;
+      const said = String(text || '').trim();
+      event('call.turn.final', { callId: v1, chars: said.length, source: source || 'stt' });
+      if (mode === 'holding') return holdTurn(said);
+      send({ type: 'state', value: 'processing' });
+      // Only speech recognition detects a language; typed text keeps the call's own.
+      const reply = await call.handleTurn(v1, said, source === 'stt' ? heard || null : null);
+      if (mode === 'ended') return null; // hung up while call.js was thinking
+      return afterReply(reply);
+    });
+  }
+
+  function onSilence() {
+    // Every level is call.js's own empty turn: it asks again, then ends or hands over.
+    return enqueue(async () => {
+      if (mode !== 'talk' || !v1) return null;
+      const reply = await call.handleTurn(v1, '');
+      if (mode === 'ended') return null;
+      return afterReply(reply);
+    });
+  }
+
+  function onQueue(evt = {}) {
+    if (mode === 'ended') return;
+    switch (evt.type) {
+      case 'waiting':
+        mode = 'holding'; // also after a person's line dropped (reason desk_lost)
+        afterSpeaking(() => sayPrompts([evt.position > 1 ? ['still_waiting_pos', { position: evt.position }] : ['still_waiting_next']]));
+        return;
+      case 'callback_offer':
+        // Nobody at the desk, or the wait limit: a statement, after the line being heard, then the end.
+        afterSpeaking(() => {
+          if (mode === 'holding') callBackLater(evt.reason === 'timeout' ? 'timeout' : 'no_desk');
+        });
+        return;
+      case 'connected': {
+        // A person is ready: no held line is worth making them wait for.
+        dropWaiting();
+        // The existing desk screen shows "On the call" too.
+        const taken = v1 ? call.takeCall(v1) : null;
+        if (taken && taken.agent) track(taken.agent);
+        sayPrompts([['connected']]);
+        mode = 'with_person';
+        event('call.handoff.connected', { callId: v1, deskUser: evt.deskUser || null });
+        return;
+      }
+      case 'desk_ended':
+        finish('desk_ended');
+        return;
+      default:
+    }
+  }
+
+  function onPlayback({ genId: played, clauseId, state } = {}) {
+    if (!speaking || played !== speaking.genId) return;
+    if (state === 'interrupted' || (state === 'ended' && clauseId === speaking.last)) {
+      speaking = null;
+      if (mode === 'talk') send({ type: 'state', value: 'listening' });
+      if (waitingToSay.length) saidOrTimedOut();
+    }
+  }
+
+  async function end() {
+    const wasLive = mode !== 'ended';
+    mode = 'ended';
+    dropWaiting();
+    if (wasLive && v1) track(call.hangUp(v1));
+  }
+
+  return { start, onPartial() {}, onFinal, onPlayback, onSilence, onQueue, end, inspect: () => ({ callId: v1, mode, agent }) };
+}
+
+module.exports = { createCallConductorFactory, createCallConductor, caseRefOf };

@@ -170,11 +170,12 @@ test('Unknown car and area are kept as spoken; non-answers are asked again', asy
   assert.equal(skipped.agent.step, 'area');
 });
 
-test('Not understanding twice, or hearing nothing three times, hands over', async () => {
+test('Not understanding twice hands over; hearing nothing three times says goodbye and ends', async () => {
   const twice = await play('en', ['umm hello', 'I am not sure what to say']);
   assert.equal(twice.agent.handoffReason, 'unsure');
   const silent = await play('en', ['', '', '']);
-  assert.equal(silent.agent.handoffReason, 'unsure');
+  assert.equal(silent.agent.status, 'abandoned');
+  assert.equal(silent.agent.handoffReason, null);
 });
 
 test('"Repeat" replays the last question', async () => {

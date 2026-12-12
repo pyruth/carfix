@@ -40,6 +40,9 @@ const config = {
   claudeModel: str('CARFIX_CLAUDE_MODEL', 'claude-opus-5-5'),
   claudeEffort: EFFORTS.includes(str('CARFIX_CLAUDE_EFFORT')) ? str('CARFIX_CLAUDE_EFFORT') : 'low',
   claudeTimeoutMs: num('CARFIX_CLAUDE_TIMEOUT_MS', 12000),
+  // Off by default. On: a turn the rules understand fully and surely (one clear
+  // repair job, a known car or area, a clear yes/no/time) does not wait for Claude.
+  fastRules: /^(1|true|yes)$/i.test(str('CARFIX_FAST_RULES')),
 
   // Sarvam: listens (speech to text) and speaks (text to speech).
   sarvamKey: str('SARVAM_API_KEY'),

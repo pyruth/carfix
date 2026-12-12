@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2240" height="1540" viewBox="0 0 2240 1540"><title>CarFix production architecture</title>
+<rect x="0" y="0" width="2240" height="1540" rx="0" fill="#F4F7FB" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="2240" height="125" rx="0" fill="#142F49" stroke="none" stroke-width="1.5"/>
+<text x="48" y="60" font-family="Arial,sans-serif" text-anchor="start" font-size="44" font-weight="700" fill="#FFFFFF">CarFix   /   System architecture</text>
+<text x="50" y="99" font-family="Arial,sans-serif" text-anchor="start" font-size="24" font-weight="400" fill="#CCDEEE">Proposed production deployment     •     One Node.js application, one worker and PostgreSQL</text>
+<path d="M1370 66 L1435 66" stroke="#91C0FF" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1435,66 1420.0,59.0 1420.0,73.0" fill="#91C0FF"/>
+<text x="1450" y="74" font-family="Arial,sans-serif" text-anchor="start" font-size="23" font-weight="700" fill="#FFFFFF">Request</text>
+<path d="M1610 66 L1675 66" stroke="#77E3CF" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1675,66 1660.0,59.0 1660.0,73.0" fill="#77E3CF"/>
+<text x="1690" y="74" font-family="Arial,sans-serif" text-anchor="start" font-size="23" font-weight="700" fill="#FFFFFF">Data access</text>
+<path d="M1890 66 L1955 66" stroke="#DFB9FF" stroke-width="3" stroke-dasharray="11 8"/>
+<polygon points="1955,66 1940.0,59.0 1940.0,73.0" fill="#DFB9FF"/>
+<text x="1970" y="74" font-family="Arial,sans-serif" text-anchor="start" font-size="23" font-weight="700" fill="#FFFFFF">Async event</text>
+<rect x="45" y="160" width="345" height="100" rx="14" fill="#FFFFFF" stroke="#142F49" stroke-width="1.5"/>
+<text x="217.5" y="199" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#142F49">Phone network</text>
+<text x="217.5" y="234" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Caller via telephony provider</text>
+<rect x="465" y="160" width="470" height="100" rx="14" fill="#FFFFFF" stroke="#142F49" stroke-width="1.5"/>
+<text x="700.0" y="199" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#142F49">Customer web app</text>
+<text x="700.0" y="234" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Microphone, text and approvals</text>
+<rect x="1015" y="160" width="510" height="100" rx="14" fill="#FFFFFF" stroke="#142F49" stroke-width="1.5"/>
+<text x="1270.0" y="199" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#142F49">Operations consoles</text>
+<text x="1270.0" y="234" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Garage staff and support agents</text>
+<rect x="1665" y="160" width="530" height="100" rx="14" fill="#FFFFFF" stroke="#142F49" stroke-width="1.5"/>
+<text x="1930.0" y="199" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#142F49">Provider webhooks</text>
+<text x="1930.0" y="234" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Booking, delivery and call events</text>
+<path d="M218 260 L218 341" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="218,341 225.0,326.0 211.0,326.0" fill="#2059B1"/>
+<polygon points="218,260 211.0,275.0 225.0,275.0" fill="#2059B1"/>
+<text x="235" y="309" font-family="Arial,sans-serif" text-anchor="start" font-size="20" font-weight="400" fill="#2059B1">Media stream</text>
+<path d="M700 260 L700 341" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="700,341 707.0,326.0 693.0,326.0" fill="#2059B1"/>
+<polygon points="700,260 693.0,275.0 707.0,275.0" fill="#2059B1"/>
+<text x="717" y="309" font-family="Arial,sans-serif" text-anchor="start" font-size="20" font-weight="400" fill="#2059B1">HTTPS + WSS</text>
+<path d="M1270 260 L1270 341" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1270,341 1277.0,326.0 1263.0,326.0" fill="#2059B1"/>
+<text x="1287" y="309" font-family="Arial,sans-serif" text-anchor="start" font-size="20" font-weight="400" fill="#2059B1">HTTPS</text>
+<path d="M1930 260 L1930 341" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1930,341 1937.0,326.0 1923.0,326.0" fill="#2059B1"/>
+<text x="1947" y="309" font-family="Arial,sans-serif" text-anchor="start" font-size="20" font-weight="400" fill="#2059B1">Signed HTTPS</text>
+<rect x="45" y="342" width="2150" height="93" rx="14" fill="#DFEBFD" stroke="#8BAFE4" stroke-width="1.5"/>
+<text x="1120" y="380" font-family="Arial,sans-serif" text-anchor="middle" font-size="28" font-weight="700" fill="#2059B1">Public edge   /   TLS termination and routing</text>
+<text x="1120" y="414" font-family="Arial,sans-serif" text-anchor="middle" font-size="23" font-weight="400" fill="#142F49">Request limits     •     WebSocket upgrade     •     Route API requests, audio streams and external callbacks</text>
+<rect x="438" y="510" width="1138" height="727" rx="22" fill="#E8F0FD" stroke="#99B7E4" stroke-width="1.5"/>
+<text x="470" y="551" font-family="Arial,sans-serif" text-anchor="start" font-size="22" font-weight="700" fill="#2059B1">PRIVATE APPLICATION   /   NODE.JS</text>
+<text x="1220" y="551" font-family="Arial,sans-serif" text-anchor="start" font-size="21" font-weight="400" fill="#435E77">Modules in one process</text>
+<path d="M1007 435 L1007 582" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1007,582 1014.0,567.0 1000.0,567.0" fill="#2059B1"/>
+<polygon points="1007,435 1000.0,450.0 1014.0,450.0" fill="#2059B1"/>
+<text x="1026" y="480" font-family="Arial,sans-serif" text-anchor="start" font-size="21" font-weight="400" fill="#2059B1">HTTP + WebSocket</text>
+<rect x="470" y="583" width="1074" height="98" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="1007.0" y="622" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Session and API gateway</text>
+<text x="1007.0" y="657" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Session identity   •   Role checks   •   Webhook verification   •   Request deduplication</text>
+<path d="M675 681 L675 757" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="675,757 682.0,742.0 668.0,742.0" fill="#2059B1"/>
+<path d="M1340 681 L1340 757" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1340,757 1347.0,742.0 1333.0,742.0" fill="#2059B1"/>
+<rect x="470" y="758" width="410" height="154" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="675.0" y="797" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Media adapter</text>
+<text x="675.0" y="832" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Audio frames and playback</text>
+<text x="675.0" y="862" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Final transcript only</text>
+<text x="675.0" y="892" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Text fallback on speech failure</text>
+<rect x="1134" y="758" width="410" height="154" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="1339.0" y="797" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Booking and dispatch</text>
+<text x="1339.0" y="832" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Garage search and pricing</text>
+<text x="1339.0" y="862" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Slot holds and partner status</text>
+<text x="1339.0" y="892" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Quote revisions and consent</text>
+<rect x="470" y="1001" width="410" height="156" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="675.0" y="1040" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Dialogue coordinator</text>
+<text x="675.0" y="1075" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Urgency rules before model</text>
+<text x="675.0" y="1105" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Language and intent checks</text>
+<text x="675.0" y="1135" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Approved response templates</text>
+<rect x="1134" y="1001" width="410" height="156" rx="14" fill="#FFFFFF" stroke="#2059B1" stroke-width="1.5"/>
+<text x="1339.0" y="1040" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#2059B1">Support and recovery</text>
+<text x="1339.0" y="1075" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Agent leases and live bridge</text>
+<text x="1339.0" y="1105" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Callback consent and deadline</text>
+<text x="1339.0" y="1135" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Escalation ownership</text>
+<path d="M675 912 L675 1001" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="675,1001 682.0,986.0 668.0,986.0" fill="#2059B1"/>
+<polygon points="675,912 668.0,927.0 682.0,927.0" fill="#2059B1"/>
+<text x="693" y="961" font-family="Arial,sans-serif" text-anchor="start" font-size="20" font-weight="400" fill="#2059B1">Turn / reply</text>
+<path d="M1340 912 L1340 1001" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1340,1001 1347.0,986.0 1333.0,986.0" fill="#2059B1"/>
+<text x="1358" y="961" font-family="Arial,sans-serif" text-anchor="start" font-size="20" font-weight="400" fill="#2059B1">Exceptions</text>
+<path d="M880 1060 L1134 1060" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1134,1060 1119.0,1053.0 1119.0,1067.0" fill="#2059B1"/>
+<text x="1007" y="1041" font-family="Arial,sans-serif" text-anchor="middle" font-size="20" font-weight="400" fill="#2059B1">Urgent / unsure</text>
+<path d="M880 1015 L1134 868" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1134,868 1117.5111257987755,869.4550008852909 1124.5237530164072,881.5720574382055" fill="#2059B1"/>
+<text x="1000" y="905" font-family="Arial,sans-serif" text-anchor="middle" font-size="20" font-weight="400" fill="#2059B1">Visit intent</text>
+<text x="1007" y="1208" font-family="Arial,sans-serif" text-anchor="middle" font-size="23" font-weight="700" fill="#007669">Shared repository layer   •   Atomic state transitions and outbox writes</text>
+<path d="M1007 1237 L1007 1330" stroke="#007669" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="1007,1330 1014.0,1315.0 1000.0,1315.0" fill="#007669"/>
+<polygon points="1007,1237 1000.0,1252.0 1014.0,1252.0" fill="#007669"/>
+<text x="1028" y="1292" font-family="Arial,sans-serif" text-anchor="start" font-size="21" font-weight="400" fill="#007669">SQL transaction</text>
+<text x="180" y="725" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="700" fill="#435E77">AI PROVIDERS</text>
+<rect x="45" y="758" width="280" height="154" rx="14" fill="#FFFFFF" stroke="#142F49" stroke-width="1.5"/>
+<text x="185.0" y="797" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#142F49">Sarvam</text>
+<text x="185.0" y="832" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Speech to text</text>
+<text x="185.0" y="862" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Text to speech</text>
+<text x="185.0" y="892" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Audio and language</text>
+<rect x="45" y="1001" width="280" height="156" rx="14" fill="#FFFFFF" stroke="#142F49" stroke-width="1.5"/>
+<text x="185.0" y="1040" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#142F49">Claude</text>
+<text x="185.0" y="1075" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Structured extraction</text>
+<text x="185.0" y="1105" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">No direct access</text>
+<text x="185.0" y="1135" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">to business records</text>
+<path d="M470 836 L325 836" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="325,836 340.0,843.0 340.0,829.0" fill="#2059B1"/>
+<polygon points="470,836 455.0,829.0 455.0,843.0" fill="#2059B1"/>
+<text x="397" y="817" font-family="Arial,sans-serif" text-anchor="middle" font-size="20" font-weight="400" fill="#2059B1">HTTPS</text>
+<path d="M470 1079 L325 1079" stroke="#2059B1" stroke-width="3" stroke-dasharray="none"/>
+<polygon points="325,1079 340.0,1086.0 340.0,1072.0" fill="#2059B1"/>
+<polygon points="470,1079 455.0,1072.0 455.0,1086.0" fill="#2059B1"/>
+<text x="397" y="1060" font-family="Arial,sans-serif" text-anchor="middle" font-size="20" font-weight="400" fill="#2059B1">HTTPS</text>
+<rect x="1650" y="510" width="545" height="392" rx="22" fill="#F1EBFA" stroke="#C5ACDE" stroke-width="1.5"/>
+<text x="1922" y="552" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="700" fill="#7444AA">EXTERNAL INTEGRATIONS</text>
+<rect x="1675" y="577" width="495" height="90" rx="14" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="1922" y="612" font-family="Arial,sans-serif" text-anchor="middle" font-size="25" font-weight="700" fill="#142F49">Partner garage API</text>
+<text x="1922" y="643" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Reserve, query or cancel</text>
+<rect x="1675" y="681" width="495" height="90" rx="14" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="1922" y="716" font-family="Arial,sans-serif" text-anchor="middle" font-size="25" font-weight="700" fill="#142F49">Messaging provider</text>
+<text x="1922" y="747" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">SMS or WhatsApp receipts</text>
+<rect x="1675" y="785" width="495" height="90" rx="14" fill="#FFFFFF" stroke="none" stroke-width="1.5"/>
+<text x="1922" y="820" font-family="Arial,sans-serif" text-anchor="middle" font-size="25" font-weight="700" fill="#142F49">Telephony provider</text>
+<text x="1922" y="851" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Bridge calls and place callbacks</text>
+<path d="M1922 1001 L1922 903" stroke="#7444AA" stroke-width="3" stroke-dasharray="11 8"/>
+<polygon points="1922,903 1915.0,918.0 1929.0,918.0" fill="#7444AA"/>
+<text x="1942" y="960" font-family="Arial,sans-serif" text-anchor="start" font-size="21" font-weight="400" fill="#7444AA">Provider API calls</text>
+<rect x="1650" y="1001" width="545" height="236" rx="14" fill="#FFFFFF" stroke="#7444AA" stroke-width="1.5"/>
+<text x="1922.5" y="1040" font-family="Arial,sans-serif" text-anchor="middle" font-size="26" font-weight="700" fill="#7444AA">Background worker</text>
+<text x="1922.5" y="1075" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Claim due events and timers</text>
+<text x="1922.5" y="1105" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Dispatch with stable operation IDs</text>
+<text x="1922.5" y="1135" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Reconcile unknown partner outcomes</text>
+<text x="1922.5" y="1165" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Retry transient failures with backoff</text>
+<text x="1922.5" y="1195" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#435E77">Route exhausted retries to staff</text>
+<path d="M1922 1330 L1922 1237" stroke="#7444AA" stroke-width="3" stroke-dasharray="11 8"/>
+<polygon points="1922,1237 1915.0,1252.0 1929.0,1252.0" fill="#7444AA"/>
+<polygon points="1922,1330 1929.0,1315.0 1915.0,1315.0" fill="#7444AA"/>
+<text x="1942" y="1290" font-family="Arial,sans-serif" text-anchor="start" font-size="20" font-weight="400" fill="#7444AA">Poll / acknowledge</text>
+<rect x="45" y="1331" width="2150" height="165" rx="18" fill="#DDF3EF" stroke="#76BDB2" stroke-width="1.5"/>
+<text x="80" y="1378" font-family="Arial,sans-serif" text-anchor="start" font-size="32" font-weight="700" fill="#007669">PostgreSQL</text>
+<text x="80" y="1420" font-family="Arial,sans-serif" text-anchor="start" font-size="23" font-weight="400" fill="#142F49">Private data store</text>
+<text x="80" y="1455" font-family="Arial,sans-serif" text-anchor="start" font-size="22" font-weight="400" fill="#435E77">Source of truth</text>
+<text x="590" y="1380" font-family="Arial,sans-serif" text-anchor="middle" font-size="25" font-weight="700" fill="#007669">Conversation</text>
+<text x="590" y="1420" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#142F49">Cases, sessions, turns</text>
+<text x="590" y="1455" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#142F49">Consent and contact details</text>
+<text x="1065" y="1380" font-family="Arial,sans-serif" text-anchor="middle" font-size="25" font-weight="700" fill="#007669">Service and capacity</text>
+<text x="1065" y="1420" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#142F49">Rates, garages, slot holds</text>
+<text x="1065" y="1455" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#142F49">Bookings and work orders</text>
+<text x="1510" y="1380" font-family="Arial,sans-serif" text-anchor="middle" font-size="25" font-weight="700" fill="#007669">Accountability</text>
+<text x="1510" y="1420" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#142F49">Quote revisions, decisions</text>
+<text x="1510" y="1455" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#142F49">Tickets and audit events</text>
+<text x="1930" y="1380" font-family="Arial,sans-serif" text-anchor="middle" font-size="25" font-weight="700" fill="#007669">Transactional outbox</text>
+<text x="1930" y="1420" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#142F49">Jobs, leases and retries</text>
+<text x="1930" y="1455" font-family="Arial,sans-serif" text-anchor="middle" font-size="22" font-weight="400" fill="#142F49">Provider event receipts</text>
+<text x="48" y="1527" font-family="Arial,sans-serif" text-anchor="start" font-size="20" font-weight="400" fill="#435E77">Arrows indicate the initiating component or two-way exchange. Provider responses enter through the public edge as signed webhooks when asynchronous.</text></svg>

@@ -14,7 +14,10 @@
  *
  * At any point the call can go to a person ("handoff"): an emergency, a
  * complaint, the caller asking for someone, or the assistant failing to
- * understand. The team then sees everything collected so far.
+ * understand. The team then sees everything collected so far. Silence is
+ * never a reason to hand over: after three, the call says goodbye and ends.
+ * Danger, a complaint or a request for a person is heard even after the
+ * turn limit.
  *
  * A reminder call (kind 'reminder') is a short call about one booking:
  * keep it, change the time, or cancel.
@@ -31,7 +34,7 @@ const budget = require('./budget');
 const bookings = require('./bookings');
 
 const MAX_MISSES = 2; // failed attempts at one question before a person takes over
-const MAX_SILENCES = 3;
+const MAX_SILENCES = 3; // then a goodbye; the call ends as abandoned (a reminder: nothing changes)
 const MAX_FOLLOW_UPS = 2;
 const MAX_TURNS = config.maxTurns; // a public demo call cannot run on and on
 const MAX_LISTEN_SEC = config.maxListenSec; // Sarvam listening per call; then the browser's own voice
@@ -510,13 +513,34 @@ function followLanguage(call, detected, text) {
   call.lang = detected;
 }
 
+// "Wash vendaam", "no need for AC": a turned-down job means the sentence carries more than one job.
+const TURNED_DOWN = /\b(vendaam|vendam|venaam|venda|beda|vaddu|chahiye|don ?t want|do not want|no need|not needed|not required)\b|नहीं चाहिए|வேண்டாம்|வேணாம்|ಬೇಡ|వద్దు/;
+const MAX_SURE_WORDS = 12; // a longer sentence may carry more than the rules saw
+
+/**
+ * CARFIX_FAST_RULES: the problem is clear from the rules alone, so Claude is
+ * not asked. True only for one specific repair job (not an inspection, where
+ * Claude would ask a follow-up question), with nothing else in the sentence:
+ * no second problem, question, correction, price or FAQ question, turned-down
+ * job, unsure car, or long story.
+ */
+function rulesAreSure(r, text) {
+  if (r.jobCodes.length !== 1 || r.problems.length > 1) return false;
+  if (pricing.getJob(r.jobCodes[0]).kind !== 'fixed') return false;
+  if (r.question || r.asksPrice || r.faq || r.change || r.changeWhat || r.addProblem || r.goBack || r.repeat) return false;
+  if (r.offTopic || r.attack || r.frustrated || r.languageAsked || (r.car && r.car.unsure)) return false;
+  if (TURNED_DOWN.test(r.norm)) return false;
+  return String(text).trim().split(/\s+/).length <= MAX_SURE_WORDS;
+}
+
 /**
  * The rules are enough when they are sure: a car or area they recognise, a
  * clear yes, no or garage choice, or danger. That saves about 3 seconds a turn.
  * Describing the problem always goes to Claude.
  */
-function needsClaude(step, r) {
+function needsClaude(step, r, text = '') {
   if (r.emergency || r.complaint || r.wantsHuman) return false;
+  if (config.fastRules && step === 'problem' && rulesAreSure(r, text)) return false;
   if (step === 'car') return !r.car || Boolean(r.car.unsure);
   if (step === 'area') return !r.area;
   if (step === 'lastArea') return !(r.yesNo || r.area);
@@ -687,6 +711,19 @@ function sideTurn(call, u, text) {
   return null;
 }
 
+/**
+ * A turn past MAX_TURNS. Danger, a complaint or a request for a person still
+ * reach the right person; anything else ends the call as before. The rules
+ * decide alone: no model call on a call that has run out of turns.
+ */
+function pastTurnLimit(call, text) {
+  const r = text ? rules.ruleUnderstand(text, DECIDING.has(call.step) ? 'choose' : call.step) : null;
+  if (r && r.emergency) return handoff(call, 'emergency');
+  if (r && r.complaint) return handoff(call, 'complaint');
+  if (r && r.wantsHuman) return handoff(call, 'caller_asked');
+  return handoff(call, 'turn_limit');
+}
+
 async function handleTurn(callId, rawText, heardLang = null) {
   const call = getCall(callId);
   if (!call) return null;
@@ -694,26 +731,32 @@ async function handleTurn(callId, rawText, heardLang = null) {
 
   const text = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 500);
   call.turns += 1;
-  if (call.turns > MAX_TURNS) return handoff(call, 'turn_limit');
+  // The caller's words are kept before any limit, so the team always sees them.
+  const history = [...call.transcript];
+  if (text) call.transcript.push({ who: 'caller', text, at: Date.now() });
+  if (call.turns > MAX_TURNS) return pastTurnLimit(call, text);
 
   if (!text) {
     call.silences += 1;
     if (call.silences >= MAX_SILENCES) {
       // A silent reminder call never changes the booking and never needs a person.
-      if (call.kind === 'reminder') return finishReminder(call, 'none', 'remindKept');
-      return handoff(call, 'unsure');
+      if (call.kind === 'reminder') {
+        const b = bookings.getBooking(call.reminderFor);
+        return finishReminder(call, 'none', 'remindKept', { slot: b ? label(call, b.slot) : '' });
+      }
+      // Silence is never a reason to hand a call to a person: say goodbye and end it.
+      end(call, 'abandoned');
+      return payload(call, say(call.lang, 'noInputBye'));
     }
     return payload(call, say(call.lang, 'noInput'));
   }
   call.silences = 0;
 
-  const history = [...call.transcript];
-  call.transcript.push({ who: 'caller', text, at: Date.now() });
   if (call.step === 'problem') call.problemText = `${call.problemText} ${text}`.trim().slice(0, 400);
 
   // The rules know yes, no and times on the steps that ask for them.
   const r = rules.ruleUnderstand(text, DECIDING.has(call.step) ? 'choose' : call.step);
-  const ai = call.useClaude && needsClaude(call.step, r)
+  const ai = call.useClaude && needsClaude(call.step, r, text)
     ? await brain.understand({
         text,
         step: call.step === 'lastArea' ? 'area' : call.step,

@@ -1,0 +1,1594 @@
+'use strict';
+
+/**
+ * The voice socket, protocol version 1. contracts/voice-socket.md is the exact
+ * protocol; this file implements it.
+ *
+ *   attach(httpServer, deps)    answers WebSocket upgrades on /v1/session and runs one
+ *                               session per socket: a caller's call, or a desk page
+ *   createSession(claims)       a session and its token (POST /api/voice/sessions calls this
+ *                               after the app's own sign-in checks)
+ *   devTokensEnabled()          whether the dev-only inputs of that route are allowed
+ *   wsUrlFor(req, wsPath)       ws:// or wss:// on the host a request came to
+ *
+ * deps (all optional, so tests can fake them):
+ *   createConductor(opts)   the dialogue (see stub-conductor.js for the interface); default the stub.
+ *                           server/index.js passes call-conductor.js (V1's call.js) by default.
+ *   createEars(opts)        streaming speech to text, or null when there is none. Default:
+ *                           ./ears-sarvam.js when that file exists and SARVAM_API_KEY is set.
+ *                             createEars({ lang, onPartial({text, lang}), onFinal({text, lang}),
+ *                                          onSpeechStart(), onSpeechEnd(), onError(err) })
+ *                             -> { push(pcm16Buffer, {seq, captureMs}), close() }
+ *                           onFinal gives one piece of speech; turn.js merges pieces into turns.
+ *                           err.fatal = true means the ears are gone for the rest of the call.
+ *   mouth                   { speak({text, lang, promptId, cache}) -> Promise<{audio, mime} | null>,
+ *                             mimes?: ['audio/mpeg'], available?() } or null for no text to speech.
+ *                           speak() resolving null means "unavailable now"; throwing is one failure.
+ *                           Default: V1's Sarvam voice (speech.js) when SARVAM_API_KEY is set.
+ *   queue                   the desk queue (queue.js); default a new one
+ *   clock                   { now, setTimeout, clearTimeout }
+ *   log                     { info, warn, error }; default console
+ *   onCallEvent(callId, {name, data})   every call event (the conductor's and call.timing)
+ *   visitorOf(req)          the caller's address, for the dialogue's per-visitor limits;
+ *                           default the socket's remote address
+ *   budget                  { markSarvamUsedUp() }; default ../budget.js. Ears errors with
+ *                           err.creditUsedUp === true mark the speech credit used up for the day.
+ *
+ * Server listening is capped per call at call.MAX_LISTEN_SEC (as /api/call/stt): the ears
+ * close and lane { listen: 'client', reason: 'call_limit' } goes out; the call goes on.
+ *   options                 limits and timings; see DEFAULTS
+ *
+ * Who owns what:
+ *   - The conductor sends listening / processing / speaking. The session sends holding,
+ *     with_person and ended, which follow the desk queue and the socket.
+ *   - Turns reach conductor.onFinal one at a time, in order.
+ *   - The conductor gets session.visitor (the caller's address) and desksOnline() (how many
+ *     desk users are signed in now) besides the pinned fields.
+ *   - Hold: the queue's callback_offer event means "tell the caller we will call back, then
+ *     end the call" (no question). handoff_cancel { reason: 'callback' } keeps the ticket
+ *     for the desk as a callback; { reason: 'no_desk' } keeps it as missed.
+ *   - A `lane` action can only turn things down: browser-voice (or speak: 'client') stops the
+ *     server's voice, typing (or listen: 'client') stops its ears, for the rest of the call.
+ *   - A second `handoff` while the call already has a ticket updates that ticket (an
+ *     urgent one moves up); it never makes a second ticket.
+ *   - When a desk accepts, the conductor's onQueue({type:'connected'}) runs first and its
+ *     line ("You're connected") is sent; only then does the live line open (with_person).
+ *     While a person is on the call, the session drops the conductor's `say` (the person has
+ *     the floor) and does not pass the caller's turns to it; the desk gets the transcript.
+ *   - Callers' words are never logged here.
+ */
+
+const crypto = require('node:crypto');
+const { STATUS_CODES } = require('node:http');
+const { WebSocketServer } = require('ws');
+
+const config = require('../config');
+const { LANGUAGE_IDS } = require('../phrases');
+const token = require('./token');
+const { createTurnMerger } = require('./turn');
+const { createQueue, holdTimingsFromEnv } = require('./queue');
+const { createBridge } = require('./bridge');
+const { createCallTiming } = require('./timing');
+const stubConductor = require('./stub-conductor');
+
+const PROTOCOL_VERSION = 1;
+const INPUT_FORMAT = 'pcm16/16000';
+const SESSION_TTL_SECONDS = 5 * 60; // the token only has to be good until the socket opens
+const OPEN = 1;
+const CONNECTING = 0;
+
+const DEFAULTS = {
+  path: '/v1/session',
+  helloTimeoutMs: 10_000,
+  heartbeatMs: 15_000, // the server pings; a socket silent for a whole beat is closed at the next
+  clientPingMs: 10_000, // how often clients should send ping {}
+  maxSessions: 200,
+  maxPayloadBytes: 64 * 1024, // anything bigger closes the socket (1009)
+  maxJsonBytes: 4096,
+  maxUpAudioBytes: 3200, // 100 ms of PCM16 mono at 16 kHz, after the 8-byte header
+  maxTextChars: 500,
+  maxClauseChars: 600,
+  maxListenSec: undefined, // seconds of server listening per call; default call.MAX_LISTEN_SEC (MAX_LISTEN_SEC_PER_CALL)
+  rateWindowMs: 5000,
+  maxMessagesPerWindow: 600, // 120 a second on average: 50 audio frames a second plus room
+  maxProtocolErrors: 20,
+  audioChunkBytes: 16 * 1024,
+  ttsLookahead: 2, // clauses being made at once: the one being sent and the next
+  ttsTimeoutMs: 10_000,
+  ttsFailuresBeforeSwitch: 2,
+  conductorTimeoutMs: 20_000,
+  silenceMs: [5000, 12000, 25000],
+  mediaGapMs: 3000, // no microphone frames for this long: the line is down, not quiet
+  endDrainMs: 8000, // after the conductor ends the call, time allowed to finish sending its last words
+  connectLineMs: 4000, // after a desk accepts, time allowed for "You're connected" before the line opens
+  bridgeMaxBufferedBytes: 32 * 1024,
+  holds: undefined, // turn.js defaults
+};
+
+const CLOSE = {
+  normal: 1000,
+  goingAway: 1001,
+  internal: 1011,
+  busy: 1013,
+  badMessage: 4400,
+  badToken: 4401,
+  timeout: 4408,
+  inUse: 4409,
+  ended: 4410,
+  version: 4426,
+  tooMany: 4429,
+};
+
+const CLIENTS = ['web', 'ios', 'android', 'phone'];
+const STATES = new Set(['listening', 'processing', 'speaking', 'holding', 'with_person', 'ended']);
+const SESSION_STATES = new Set(['holding', 'with_person', 'ended']);
+const LANES = new Set(['cascade', 'native-audio', 'browser-voice', 'typing']);
+const SAY_LANES = new Set(['template', 'model', 'native-audio']);
+const CUSTOMER_ONLY = new Set(['text', 'played', 'barge_in', 'dtmf', 'hangup']);
+const DESK_ONLY = new Set(['accept', 'end']);
+
+const realClock = { now: () => Date.now(), setTimeout, clearTimeout };
+
+const isU32 = (n) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+const isU16 = (n) => Number.isInteger(n) && n >= 0 && n <= 0xffff;
+const nonNegative = (n) => (Number.isFinite(n) && n >= 0 ? Math.round(n) : 0);
+const tag = (s) => String(s.callId).slice(0, 10);
+
+/* ---------- the gateway ---------- */
+
+function attach(httpServer, deps = {}) {
+  const clock = deps.clock || realClock;
+  const g = {
+    opts: { ...DEFAULTS, ...(deps.options || {}) },
+    clock,
+    log: deps.log || console,
+    // The hold limit (CARFIX_HOLD_MAX_MIN, 20) and the waiting line (CARFIX_HOLD_TICK_SEC, 20).
+    queue: deps.queue || createQueue({ clock, timings: holdTimingsFromEnv() }),
+    ownQueue: !deps.queue,
+    createConductor: deps.createConductor || stubConductor.createConductor,
+    createEars: deps.createEars || defaultEars(deps.log || console),
+    mouth: deps.mouth === undefined ? defaultMouth() : deps.mouth,
+    onCallEvent: deps.onCallEvent || null,
+    visitorOf: deps.visitorOf || ((req) => (req.socket && req.socket.remoteAddress) || 'unknown'),
+    budget: deps.budget || require('../budget'), // marks the speech credit used up for the day
+    // Speed settings (CARFIX_STT_SILENCE_MS, CARFIX_TURN_HOLD_*, CARFIX_TURN_FAST_ANSWERS,
+    // CARFIX_TTS_WARMUP*), read once here.
+    speed: deps.speed || speedSettings(process.env, deps.log || console),
+  };
+  if (!g.opts.holds) g.opts.holds = { short: g.speed.holdShortMs, long: g.speed.holdLongMs };
+  // Server listening per call, as /api/call/stt allows (call.MAX_LISTEN_SEC); then the client's own.
+  g.opts.maxListenSec = Number.isFinite(g.opts.maxListenSec) ? g.opts.maxListenSec : require('../call').MAX_LISTEN_SEC;
+  Object.assign(g, {
+    live: new Map(), // callId -> caller session
+    ended: new Map(), // callId -> when its token expires (ms): a used token cannot start a second call
+    desks: new Map(), // desk user -> desk connection
+    heartbeat: null,
+    closed: false,
+  });
+  g.wss = new WebSocketServer({ noServer: true, maxPayload: g.opts.maxPayloadBytes, perMessageDeflate: false });
+
+  const onUpgrade = (req, socket, head) => {
+    let url = null;
+    try {
+      url = new URL(req.url, 'http://localhost');
+    } catch {
+      /* refused below */
+    }
+    if (!url || url.pathname !== g.opts.path) {
+      // Another handler may own this path; refuse only when nobody else listens.
+      if (httpServer.listenerCount('upgrade') === 1) refuse(socket, url ? 404 : 400);
+      return;
+    }
+    g.wss.handleUpgrade(req, socket, head, (ws) => admit(g, ws, url.searchParams.get('token'), req));
+  };
+  httpServer.on('upgrade', onUpgrade);
+  const unsubscribe = g.queue.subscribe(() => refreshDesks(g));
+  startHeartbeat(g);
+  // Voice warm-up: never awaited, never fatal, so start-up is not delayed by it.
+  if (g.speed.ttsWarmup && g.mouth) {
+    warmUp({ mouth: g.mouth, langs: g.speed.warmupLangs, maxChars: g.speed.warmupMaxChars, log: g.log }).catch((err) =>
+      g.log.warn(`[voice] voice warm-up failed: ${err.message}`),
+    );
+  }
+
+  function close() {
+    if (g.closed) return;
+    g.closed = true;
+    g.clock.clearTimeout(g.heartbeat);
+    httpServer.off('upgrade', onUpgrade);
+    unsubscribe();
+    for (const s of [...g.live.values()]) endCall(g, s, 'server_shutdown', { code: CLOSE.goingAway });
+    for (const ws of g.wss.clients) ws.close(CLOSE.goingAway, 'server_shutdown');
+    if (g.ownQueue) g.queue.close();
+    g.wss.close();
+  }
+
+  return { close, queue: g.queue, sessions: g.live, desks: g.desks, path: g.opts.path, options: { ...g.opts } };
+}
+
+function refuse(socket, status) {
+  socket.on('error', () => {});
+  if (socket.writable) socket.write(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  socket.destroy();
+}
+
+/** Check the token, then start a caller's call or a desk page. */
+function admit(g, ws, raw, req) {
+  const conn = wrap(g, ws);
+  let claims;
+  try {
+    claims = token.verify(raw);
+  } catch (err) {
+    const why = err.code === 'expired' ? 'token_expired' : 'bad_token';
+    conn.send({ type: 'error', code: why, retry: false });
+    return conn.close(CLOSE.badToken, why);
+  }
+  if (claims.role === 'desk') return startDesk(g, conn, claims);
+  const turnAway = (code, why) => {
+    conn.send({ type: 'error', code: why, retry: why === 'server_busy' });
+    conn.close(code, why);
+  };
+  if (g.live.has(claims.sid)) return turnAway(CLOSE.inUse, 'session_in_use');
+  if (g.ended.has(claims.sid)) return turnAway(CLOSE.ended, 'session_ended');
+  if (g.live.size >= g.opts.maxSessions) return turnAway(CLOSE.busy, 'server_busy');
+  let visitor = 'unknown';
+  try {
+    visitor = String(g.visitorOf(req) || 'unknown').slice(0, 64);
+  } catch (err) {
+    g.log.warn(`[voice] visitorOf failed: ${err.message}`);
+  }
+  startCaller(g, conn, claims, visitor);
+}
+
+function wrap(g, ws) {
+  const conn = {
+    ws,
+    alive: true,
+    errors: 0,
+    windowStart: g.clock.now(),
+    windowCount: 0,
+    get open() {
+      return ws.readyState === OPEN;
+    },
+    send(msg) {
+      if (ws.readyState === OPEN) ws.send(JSON.stringify(msg));
+    },
+    sendBinary(buf) {
+      if (ws.readyState === OPEN) ws.send(buf, { binary: true });
+    },
+    close(code, reason) {
+      if (ws.readyState === OPEN || ws.readyState === CONNECTING) ws.close(code, reason);
+    },
+  };
+  ws.carfix = conn;
+  ws.on('pong', () => {
+    conn.alive = true;
+  });
+  ws.on('error', (err) => g.log.warn(`[voice] socket error: ${err.message}`));
+  return conn;
+}
+
+/** Every message from either kind of socket passes through here, so no handler can throw out. */
+function receive(g, owner, data, isBinary, handlers) {
+  const { conn } = owner;
+  conn.alive = true;
+  if (!withinRate(g, conn)) return conn.close(CLOSE.tooMany, 'too_many_messages');
+  try {
+    if (isBinary) return handlers.binary(g, owner, data);
+    const msg = parse(g, conn, data);
+    if (msg) handlers.json(g, owner, msg);
+  } catch (err) {
+    g.log.error(`[voice] a message handler failed: ${err.stack || err}`);
+    conn.send({ type: 'error', code: 'internal', retry: true });
+  }
+}
+
+function withinRate(g, conn) {
+  const now = g.clock.now();
+  if (now - conn.windowStart >= g.opts.rateWindowMs) {
+    conn.windowStart = now;
+    conn.windowCount = 0;
+  }
+  conn.windowCount += 1;
+  return conn.windowCount <= g.opts.maxMessagesPerWindow;
+}
+
+function parse(g, conn, data) {
+  if (data.length > g.opts.maxJsonBytes) return protocolError(g, conn, 'too_large');
+  let msg;
+  try {
+    msg = JSON.parse(data.toString('utf8'));
+  } catch {
+    return protocolError(g, conn, 'bad_json');
+  }
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.type !== 'string') return protocolError(g, conn, 'bad_message');
+  return msg;
+}
+
+/** Tell the client what was wrong; too many mistakes close the socket. */
+function protocolError(g, conn, code) {
+  conn.errors += 1;
+  conn.send({ type: 'error', code, retry: false });
+  if (conn.errors > g.opts.maxProtocolErrors) conn.close(CLOSE.badMessage, 'protocol_error');
+  return null;
+}
+
+/** [seq u32][captureMs u32][PCM16], little-endian; null if it is not that. */
+function readUpFrame(buf, maxPcmBytes) {
+  if (!Buffer.isBuffer(buf) || buf.length < 10 || buf.length > 8 + maxPcmBytes || (buf.length - 8) % 2) return null;
+  return { seq: buf.readUInt32LE(0), captureMs: buf.readUInt32LE(4), pcm: buf.subarray(8) };
+}
+
+const limitsFor = (g) => ({
+  maxAudioFrameBytes: 8 + g.opts.maxUpAudioBytes,
+  maxMessageBytes: g.opts.maxJsonBytes,
+  maxTextChars: g.opts.maxTextChars,
+  audioChunkBytes: g.opts.audioChunkBytes,
+  pingEveryMs: g.opts.clientPingMs,
+});
+
+function startHeartbeat(g) {
+  const beat = () => {
+    for (const ws of g.wss.clients) {
+      const conn = ws.carfix;
+      if (!conn) continue;
+      if (!conn.alive) {
+        ws.terminate(); // its close handler ends the call
+        continue;
+      }
+      conn.alive = false;
+      try {
+        ws.ping();
+      } catch {
+        /* closing anyway */
+      }
+    }
+    schedule();
+  };
+  const schedule = () => {
+    if (g.closed) return;
+    g.heartbeat = g.clock.setTimeout(beat, g.opts.heartbeatMs);
+    if (g.heartbeat && typeof g.heartbeat.unref === 'function') g.heartbeat.unref();
+  };
+  schedule();
+}
+
+/** Promise.race against the injected clock. ms = 0 means no limit. */
+function withTimeout(clock, promise, ms) {
+  if (!ms) return promise;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = clock.setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clock.clearTimeout(timer));
+}
+
+/* ---------- a caller's call ---------- */
+
+const CALLER_HANDLERS = { json: onCallerMessage, binary: onCallerAudio };
+
+function startCaller(g, conn, claims, visitor = 'unknown') {
+  const s = {
+    conn,
+    claims,
+    visitor,
+    callId: claims.sid,
+    lang: claims.lang,
+    phase: 'hello', // hello -> agent -> holding -> connecting -> with_person -> ... -> ended
+    closing: false,
+    hangingUp: false,
+    hello: null,
+    state: null,
+    lane: { listen: 'client', speak: 'client' },
+    conductor: null,
+    started: false,
+    conductorEnded: false,
+    endInfo: null,
+    ears: null,
+    merger: null,
+    timing: null,
+    turnSeq: 1, // the turn being heard now
+    turns: Promise.resolve(),
+    processing: 0,
+    turnGenFloor: 0, // the newest genId when the latest turn was handed on
+    gen: 0, // the newest genId sent
+    stoppedGen: 0, // nothing at or below this genId is sent
+    speech: null,
+    unplayed: new Set(), // clauses of the newest genId not yet played to the end
+    ttsFailures: 0,
+    userSpeaking: false,
+    lastVoiceAt: null,
+    lastAudioAt: 0,
+    lastSeq: -1,
+    listenedSec: 0, // audio sent to the paid speech to text on this call
+    silence: null,
+    silenceLevel: 0,
+    mediaWarned: false,
+    ticket: null,
+    holdState: null,
+    desk: null,
+    bridge: null,
+    helloTimer: null,
+  };
+  g.live.set(s.callId, s);
+  s.helloTimer = g.clock.setTimeout(() => {
+    if (s.phase === 'hello') endCall(g, s, 'no_hello', { code: CLOSE.timeout, closeReason: 'hello_timeout' });
+  }, g.opts.helloTimeoutMs);
+  conn.ws.on('message', (data, isBinary) => receive(g, s, data, isBinary, CALLER_HANDLERS));
+  conn.ws.on('close', (code) => {
+    const reason = s.hangingUp || code === CLOSE.normal || code === CLOSE.goingAway ? 'hangup' : 'connection_lost';
+    endCall(g, s, reason, { closed: true });
+  });
+}
+
+function onCallerMessage(g, s, msg) {
+  if (msg.type === 'ping') return s.conn.send({ type: 'pong' });
+  if (s.phase === 'ended') return null;
+  if (msg.type === 'hello') return onCallerHello(g, s, msg);
+  if (s.phase === 'hello') return protocolError(g, s.conn, 'hello_required');
+  if (msg.type === 'hangup') return void hangUp(g, s).catch((err) => g.log.error(`[voice] ${tag(s)} hang up failed: ${err.stack || err}`));
+  if (msg.type === 'played') return onPlayed(g, s, msg);
+  if (s.closing) return null; // the last words are being sent; nothing new starts
+  if (msg.type === 'text') return onText(g, s, msg);
+  if (msg.type === 'barge_in') return onBargeIn(g, s, msg);
+  if (msg.type === 'dtmf') return onDtmf(g, s, msg);
+  return protocolError(g, s.conn, DESK_ONLY.has(msg.type) ? 'wrong_role' : 'unknown_type');
+}
+
+function onCallerHello(g, s, msg) {
+  if (s.phase !== 'hello') return protocolError(g, s.conn, 'already_started');
+  g.clock.clearTimeout(s.helloTimer);
+  if (msg.v !== PROTOCOL_VERSION) {
+    s.conn.send({ type: 'error', code: 'unsupported_version', retry: false });
+    return endCall(g, s, 'unsupported_version', { code: CLOSE.version });
+  }
+  s.hello = {
+    client: CLIENTS.includes(msg.client) ? msg.client : 'web',
+    in: typeof msg.in === 'string' ? msg.in.trim().toLowerCase() : INPUT_FORMAT,
+    out: playable(msg.out),
+    echoCancel: msg.echoCancel !== false,
+  };
+  s.phase = 'agent';
+  s.merger = createTurnMerger({ clock: g.clock, holds: g.opts.holds, fastAnswers: g.speed.fastAnswers, onTurn: (turn) => onMergedTurn(g, s, turn) });
+  s.timing = createCallTiming({ callId: s.callId, clock: g.clock, emit: (data) => callEvent(g, s, 'call.timing', data) });
+  if (s.hello.in === INPUT_FORMAT) s.ears = openEars(g, s);
+  s.lane.listen = s.ears ? 'server' : 'client';
+  s.lane.speak = mouthFits(g.mouth, s.hello.out) ? 'server' : 'client';
+  s.conn.send({
+    type: 'ready',
+    v: PROTOCOL_VERSION,
+    sessionId: s.callId,
+    callId: s.callId,
+    role: 'customer',
+    lang: s.lang,
+    direction: s.claims.direction,
+    limits: limitsFor(g),
+  });
+  sendLane(s, startReason(g, s));
+  if (s.hello.in !== INPUT_FORMAT) s.conn.send({ type: 'error', code: 'unsupported_input', retry: false });
+  return startConductor(g, s);
+}
+
+/** The mime types a client says it can play, tidied; MP3 if it says nothing. */
+function playable(out) {
+  const list = (Array.isArray(out) ? out : [])
+    .filter((m) => typeof m === 'string')
+    .map((m) => m.toLowerCase().replace(/\s+/g, ''))
+    .map((m) => (m === 'audio/mp3' || m === 'mp3' ? 'audio/mpeg' : m));
+  return list.length ? list : ['audio/mpeg'];
+}
+
+function mouthFits(mouth, out) {
+  if (!mouth || typeof mouth.speak !== 'function') return false;
+  if (typeof mouth.available === 'function' && !mouth.available()) return false;
+  return !Array.isArray(mouth.mimes) || mouth.mimes.some((m) => out.includes(m.toLowerCase()));
+}
+
+function startReason(g, s) {
+  if (s.lane.speak === 'client') {
+    if (!g.mouth) return 'no_tts';
+    return typeof g.mouth.available === 'function' && !g.mouth.available() ? 'tts_unavailable' : 'client_cannot_play';
+  }
+  if (s.lane.listen === 'client') return s.hello.in === INPUT_FORMAT ? 'no_stt' : 'unsupported_input';
+  return 'ok';
+}
+
+const laneValue = (lane) => (lane.speak === 'client' ? 'browser-voice' : lane.listen === 'client' ? 'typing' : 'cascade');
+
+function sendLane(s, reason, value = laneValue(s.lane)) {
+  s.conn.send({ type: 'lane', value, reason: reason || null, listen: s.lane.listen, speak: s.lane.speak });
+}
+
+function startConductor(g, s) {
+  try {
+    s.conductor = g.createConductor({
+      callId: s.callId,
+      session: {
+        role: 'customer',
+        customerId: s.claims.sub,
+        phone: s.claims.phone || null,
+        lang: s.lang,
+        direction: s.claims.direction,
+        visitId: s.claims.visitId || null,
+        visitor: s.visitor,
+      },
+      clock: g.clock,
+      emit: (action) => onAction(g, s, action),
+      desksOnline: () => g.queue.desksOnline(), // so nobody is told "connecting you" when nobody is there
+    });
+  } catch (err) {
+    g.log.error(`[voice] ${tag(s)} the conductor did not start: ${err.stack || err}`);
+    s.conn.send({ type: 'error', code: 'conductor_unavailable', retry: true });
+    return endCall(g, s, 'conductor_unavailable', { code: CLOSE.internal });
+  }
+  return run(g, s, 'start', [], g.opts.conductorTimeoutMs).then(() => {
+    s.started = true;
+    updateSilence(g, s);
+  });
+}
+
+/** Call a conductor method; a failure is logged and reported, never thrown. */
+async function run(g, s, method, args = [], timeoutMs = 0) {
+  const c = s.conductor;
+  if (!c || typeof c[method] !== 'function') return;
+  try {
+    await withTimeout(g.clock, (async () => c[method](...args))(), timeoutMs);
+  } catch (err) {
+    g.log.error(`[voice] ${tag(s)} conductor.${method} failed: ${err.message}`);
+    if (s.phase !== 'ended') s.conn.send({ type: 'error', code: 'conductor_error', retry: true });
+  }
+}
+
+/* ---------- hearing the caller ---------- */
+
+function openEars(g, s) {
+  // Callbacks never run after the call ends, and never throw back into the ears.
+  const live = (fn) => (...args) => {
+    if (s.phase === 'ended') return;
+    try {
+      fn(...args);
+    } catch (err) {
+      g.log.error(`[voice] ${tag(s)} speech to text callback failed: ${err.stack || err}`);
+    }
+  };
+  try {
+    return (
+      g.createEars({
+        lang: s.lang,
+        silenceMs: g.speed.sttSilenceMs, // the end-of-speech silence the ears ask the provider for
+        onPartial: live((x) => onEarsPartial(g, s, x)),
+        onFinal: live((x) => onEarsFinal(g, s, x)),
+        onSpeechStart: live(() => onSpeechStart(g, s)),
+        onSpeechEnd: live(() => onSpeechEnd(g, s)),
+        onError: live((err) => onEarsError(g, s, err)),
+      }) || null
+    );
+  } catch (err) {
+    g.log.warn(`[voice] ${tag(s)} speech to text did not start: ${err.message}`);
+    return null;
+  }
+}
+
+function closeEars(g, s) {
+  if (!s.ears) return;
+  try {
+    s.ears.close();
+  } catch (err) {
+    g.log.warn(`[voice] ${tag(s)} closing speech to text failed: ${err.message}`);
+  }
+  s.ears = null;
+}
+
+const heard = (x, lang) =>
+  typeof x === 'string' ? { text: x.trim(), lang } : { text: String((x && x.text) || '').trim(), lang: (x && x.lang) || lang };
+
+function onCallerAudio(g, s, data) {
+  if (s.phase === 'hello' || s.phase === 'ended') return null; // audio before hello is dropped
+  const frame = readUpFrame(data, g.opts.maxUpAudioBytes);
+  if (!frame) return protocolError(g, s.conn, 'bad_frame');
+  // A late or repeated frame is dropped; a big jump back is a client that restarted its count.
+  if (frame.seq <= s.lastSeq && s.lastSeq - frame.seq < 50) return null;
+  s.lastSeq = frame.seq;
+  s.lastAudioAt = g.clock.now();
+  if (s.bridge) s.bridge.fromCustomer(data);
+  if (s.ears) {
+    try {
+      s.ears.push(frame.pcm, { seq: frame.seq, captureMs: frame.captureMs });
+    } catch (err) {
+      onEarsError(g, s, err);
+    }
+    countListening(g, s, frame.pcm.length);
+  }
+  return null;
+}
+
+/**
+ * Server listening is paid by the second, so each call gets what /api/call/stt
+ * allows (call.MAX_LISTEN_SEC). Then the ears close and the client listens with its
+ * own recognition, or the caller types; the call (and a place in the queue) goes on.
+ */
+function countListening(g, s, pcmBytes) {
+  s.listenedSec += pcmBytes / 32000; // 16 kHz, 16-bit mono
+  if (s.listenedSec < g.opts.maxListenSec || !s.ears) return;
+  g.log.info(`[voice] ${tag(s)} listened ${Math.round(s.listenedSec)} s: the server stops listening for this call`);
+  closeEars(g, s);
+  s.lane.listen = 'client';
+  sendLane(s, 'call_limit');
+}
+
+function onEarsPartial(g, s, x) {
+  const { text, lang } = heard(x, s.lang);
+  if (!text) return;
+  const held = s.merger.peek();
+  const msg = { type: 'partial', text: held ? `${held.text} ${text}` : text, lang, turnSeq: s.turnSeq };
+  s.conn.send(msg);
+  toDesk(s, msg);
+  callerActive(g, s);
+  if (!personHasFloor(s)) run(g, s, 'onPartial', [{ text: msg.text, lang, turnSeq: msg.turnSeq }]);
+}
+
+function onEarsFinal(g, s, x) {
+  const { text, lang } = heard(x, s.lang);
+  s.merger.segment(text, lang);
+  if (!text) return;
+  const held = s.merger.peek();
+  const msg = { type: 'final', text: held ? held.text : text, lang, turnSeq: s.turnSeq, source: 'stt' };
+  s.conn.send(msg);
+  toDesk(s, msg);
+  callerActive(g, s);
+}
+
+function onSpeechStart(g, s) {
+  s.userSpeaking = true;
+  s.merger.speechStart();
+  callerActive(g, s);
+}
+
+function onSpeechEnd(g, s) {
+  s.userSpeaking = false;
+  s.lastVoiceAt = g.clock.now();
+  s.merger.speechEnd();
+  callerActive(g, s);
+}
+
+function onEarsError(g, s, err) {
+  g.log.warn(`[voice] ${tag(s)} speech to text: ${(err && err.message) || err}`);
+  // The provider's credit ran out: no paid speech for anyone today, as the V1 routes do.
+  const usedUp = Boolean(err && err.creditUsedUp === true);
+  if (usedUp) {
+    try {
+      g.budget.markSarvamUsedUp();
+    } catch (e) {
+      g.log.error(`[voice] marking the speech credit used up failed: ${e.message}`);
+    }
+  }
+  if (!(err && (err.fatal || usedUp))) return s.conn.send({ type: 'error', code: 'stt_error', retry: true });
+  if (!s.ears && s.lane.listen === 'client') return null; // already off
+  closeEars(g, s);
+  s.lane.listen = 'client';
+  s.conn.send({ type: 'error', code: 'stt_unavailable', retry: false });
+  return sendLane(s, usedUp ? 'credits_used' : 'stt_failed');
+}
+
+/* ---------- turns ---------- */
+
+/** A person from the desk is joining or on the line: the agent stays out. */
+const personHasFloor = (s) => s.phase === 'connecting' || s.phase === 'with_person';
+
+function onMergedTurn(g, s, turn) {
+  const turnSeq = s.turnSeq++;
+  if (personHasFloor(s) || s.phase === 'ended' || s.closing) return; // the person is listening, or the call is over
+  handOn(g, s, { text: turn.text, lang: turn.lang || s.lang, turnSeq, source: 'stt' }, s.lastVoiceAt);
+}
+
+function onText(g, s, msg) {
+  const text = typeof msg.text === 'string' ? msg.text.replace(/\s+/g, ' ').trim().slice(0, g.opts.maxTextChars) : '';
+  if (!text) return protocolError(g, s.conn, 'bad_text');
+  s.merger.flush(); // a spoken turn still on hold goes first
+  const turnSeq = s.turnSeq++;
+  const final = { type: 'final', text, lang: s.lang, turnSeq, source: 'typed' };
+  s.conn.send(final);
+  toDesk(s, final);
+  callerActive(g, s);
+  if (!personHasFloor(s)) handOn(g, s, { text, lang: s.lang, turnSeq, source: 'typed' }, null);
+  return null;
+}
+
+function onDtmf(g, s, msg) {
+  const digit = String(msg.digit == null ? '' : msg.digit);
+  if (!/^[0-9*#]$/.test(digit)) return protocolError(g, s.conn, 'bad_dtmf');
+  callerActive(g, s);
+  if (personHasFloor(s)) return null;
+  if (s.conductor && typeof s.conductor.onDtmf === 'function') return run(g, s, 'onDtmf', [{ digit }]);
+  s.merger.flush();
+  const turnSeq = s.turnSeq++;
+  return handOn(g, s, { text: digit, lang: s.lang, turnSeq, source: 'typed', dtmf: true }, null);
+}
+
+/** Give a finished turn to the conductor, after any turn still being handled. */
+function handOn(g, s, turn, lastVoiceAt) {
+  s.lastVoiceAt = null;
+  s.timing.startTurn(turn.turnSeq, { lastVoiceAt, finalAt: g.clock.now() });
+  s.turnGenFloor = s.gen;
+  s.processing += 1;
+  updateSilence(g, s);
+  s.turns = s.turns.then(async () => {
+    if (s.phase !== 'ended') {
+      await run(g, s, 'onFinal', [turn], g.opts.conductorTimeoutMs);
+      if (s.timing.open === turn.turnSeq) s.timing.mark('conductorDone');
+    }
+    s.processing -= 1;
+    updateSilence(g, s);
+  });
+}
+
+/* ---------- playback reports ---------- */
+
+function onPlayed(g, s, msg) {
+  if (!isU32(msg.genId) || !isU16(msg.clauseId) || !['started', 'ended'].includes(msg.state)) {
+    return protocolError(g, s.conn, 'bad_played');
+  }
+  if (msg.state === 'started' && msg.genId > s.turnGenFloor) s.timing.mark('playedStarted');
+  if (msg.state === 'ended' && msg.genId === s.gen) {
+    s.unplayed.delete(msg.clauseId);
+    updateSilence(g, s);
+  }
+  return run(g, s, 'onPlayback', [{ genId: msg.genId, clauseId: msg.clauseId, state: msg.state, playedMs: nonNegative(msg.playedMs) }]);
+}
+
+function onBargeIn(g, s, msg) {
+  if (!isU32(msg.genId) || !isU16(msg.clauseId)) return protocolError(g, s.conn, 'bad_barge_in');
+  stopSpeech(s, Math.min(msg.genId, s.gen)); // the client already stopped: send nothing more of it
+  callerActive(g, s);
+  return run(g, s, 'onPlayback', [{ genId: msg.genId, clauseId: msg.clauseId, state: 'interrupted', playedMs: nonNegative(msg.playedMs) }]);
+}
+
+function stopSpeech(s, genId) {
+  if (genId > s.stoppedGen) s.stoppedGen = genId;
+  if (genId >= s.gen) s.unplayed.clear();
+}
+
+/* ---------- silence ---------- */
+// Levels 1, 2, 3 come at about 5, 12 and 25 s of nobody speaking after the agent
+// finished. The agent's own "are you there?" pauses the count but does not reset it;
+// only the caller does.
+
+const silenceOpen = (s) =>
+  s.phase === 'agent' && s.started && !s.closing && !s.userSpeaking && s.processing === 0 && s.unplayed.size === 0;
+
+function updateSilence(g, s) {
+  if (!silenceOpen(s)) return stopSilence(g, s);
+  const levels = g.opts.silenceMs;
+  if (s.silence || s.silenceLevel >= levels.length) return null;
+  const next = s.silenceLevel;
+  const wait = levels[next] - (next ? levels[next - 1] : 0);
+  s.silence = g.clock.setTimeout(() => {
+    s.silence = null;
+    onSilence(g, s, next + 1);
+  }, wait);
+  return null;
+}
+
+function stopSilence(g, s) {
+  if (s.silence) g.clock.clearTimeout(s.silence);
+  s.silence = null;
+  return null;
+}
+
+function callerActive(g, s) {
+  s.silenceLevel = 0;
+  s.mediaWarned = false;
+  stopSilence(g, s);
+  updateSilence(g, s);
+}
+
+function onSilence(g, s, level) {
+  if (!silenceOpen(s)) return;
+  if (s.lane.listen === 'server' && g.clock.now() - s.lastAudioAt > g.opts.mediaGapMs) {
+    // No microphone frames: the line is down or muted, which is not the caller staying quiet.
+    if (!s.mediaWarned) s.conn.send({ type: 'error', code: 'no_audio', retry: true });
+    s.mediaWarned = true;
+    updateSilence(g, s); // look again later, at the same level
+    return;
+  }
+  s.silenceLevel = level;
+  run(g, s, 'onSilence', [level]);
+  updateSilence(g, s); // if the conductor said nothing, keep counting
+}
+
+/* ---------- the conductor's actions ---------- */
+
+function onAction(g, s, a) {
+  if (!a || typeof a !== 'object') return;
+  if (s.phase === 'ended' && a.type !== 'event') return;
+  try {
+    switch (a.type) {
+      case 'say':
+        return onSay(g, s, a);
+      case 'clear':
+        return onClear(g, s, a.genId);
+      case 'state':
+        return onConductorState(g, s, a.value);
+      case 'lane':
+        return onConductorLane(g, s, a);
+      case 'handoff':
+        return onHandoff(g, s, a.ticket || {});
+      case 'handoff_cancel':
+        return onHandoffCancel(g, s, a.reason);
+      case 'event':
+        return callEvent(g, s, a.name, a.data);
+      case 'ended':
+        return onConductorEnded(g, s, a);
+      default:
+        return g.log.warn(`[voice] ${tag(s)} unknown conductor action: ${String(a.type).slice(0, 40)}`);
+    }
+  } catch (err) {
+    g.log.error(`[voice] ${tag(s)} conductor action ${a.type} failed: ${err.stack || err}`);
+  }
+}
+
+/**
+ * The conductor can turn the server's voice or ears off for the rest of the call
+ * (for example the dialogue's daily limit says this call may not use the paid
+ * voice), never on. The label sent is what is really in use, except native-audio.
+ */
+function onConductorLane(g, s, a) {
+  if (!LANES.has(a.value)) return g.log.warn(`[voice] ${tag(s)} unknown lane from the conductor`);
+  if (a.value === 'browser-voice' || a.speak === 'client') s.lane.speak = 'client';
+  if (a.value === 'typing' || a.listen === 'client') {
+    s.lane.listen = 'client';
+    closeEars(g, s);
+  }
+  const reason = a.reason == null ? null : String(a.reason).slice(0, 64);
+  return sendLane(s, reason, a.value === 'native-audio' ? a.value : laneValue(s.lane));
+}
+
+function setState(s, value) {
+  if (s.state === value) return;
+  s.state = value;
+  s.conn.send({ type: 'state', value });
+}
+
+function onConductorState(g, s, value) {
+  if (!STATES.has(value)) return g.log.warn(`[voice] ${tag(s)} unknown state from the conductor`);
+  if (s.phase === 'holding') {
+    // While the caller waits the session owns the state. "holding" from the conductor
+    // means the caller chose to keep waiting after a callback offer: music again.
+    if (value === 'holding' && s.ticket) sendHold(s, 'waiting');
+    return null;
+  }
+  if (s.phase !== 'agent' || SESSION_STATES.has(value)) return null;
+  return setState(s, value);
+}
+
+/* ---------- speaking ---------- */
+
+function onSay(g, s, a) {
+  if (!isU32(a.genId) || a.genId < 1 || !Array.isArray(a.clauses)) {
+    return g.log.warn(`[voice] ${tag(s)} a say action needs a genId of 1 or more and clauses`);
+  }
+  if (s.phase === 'with_person') return null; // the person has the floor
+  if (a.genId < s.gen || a.genId <= s.stoppedGen) return null; // superseded: never sent
+  const clauses = a.clauses
+    .filter((c) => c && isU16(c.clauseId) && typeof c.text === 'string' && c.text.trim())
+    .map((c) => ({ clauseId: c.clauseId, text: c.text.trim().slice(0, g.opts.maxClauseChars) }));
+  if (!clauses.length) return null;
+
+  if (a.genId > s.gen) {
+    // A newer generation replaces everything older.
+    s.gen = a.genId;
+    s.unplayed.clear();
+    s.speech = { genId: a.genId, clauses: [], next: 0, busy: false, done: Promise.resolve() };
+  }
+  const lang = LANGUAGE_IDS.includes(a.lang) ? a.lang : s.lang;
+  const promptId = a.promptId == null ? null : String(a.promptId).slice(0, 64);
+  s.conn.send({ type: 'say', genId: a.genId, promptId, lang, lane: SAY_LANES.has(a.lane) ? a.lane : 'template', clauses });
+  for (const c of clauses) s.unplayed.add(c.clauseId);
+  updateSilence(g, s);
+  if (s.lane.speak !== 'server') return null; // the client speaks it with its own voice
+  for (const c of clauses) s.speech.clauses.push({ ...c, lang, promptId, cache: Boolean(a.cache), job: null });
+  return pump(g, s, s.speech);
+}
+
+const stale = (s, genId) =>
+  s.phase === 'ended' || s.phase === 'with_person' || genId !== s.gen || genId <= s.stoppedGen || !s.conn.open;
+
+/** Send a generation's clauses in order, making the next one while this one goes out. */
+function pump(g, s, sp) {
+  if (sp.busy) return;
+  sp.busy = true;
+  sp.done = speakClauses(g, s, sp)
+    .catch((err) => g.log.error(`[voice] ${tag(s)} speaking failed: ${err.stack || err}`))
+    .finally(() => {
+      sp.busy = false;
+      if (sp.next < sp.clauses.length && !stale(s, sp.genId)) pump(g, s, sp); // more arrived at the very end
+    });
+}
+
+async function speakClauses(g, s, sp) {
+  while (sp.next < sp.clauses.length && !stale(s, sp.genId)) {
+    const c = sp.clauses[sp.next];
+    if (s.lane.speak !== 'server') {
+      // The lane changed to the client's voice: it speaks the rest itself.
+      s.conn.send({ type: 'audio_end', genId: sp.genId, clauseId: c.clauseId, chunks: 0, bytes: 0, failed: true });
+      sp.next += 1;
+      continue;
+    }
+    const ahead = Math.min(sp.clauses.length, sp.next + g.opts.ttsLookahead);
+    for (let i = sp.next; i < ahead; i++) if (!sp.clauses[i].job) sp.clauses[i].job = synthesize(g, s, sp.clauses[i]);
+    const result = await c.job;
+    if (stale(s, sp.genId)) return;
+    sendClause(g, s, sp.genId, c, result);
+    sp.next += 1;
+  }
+}
+
+/** Text to speech for one clause. Always resolves: { audio, mime } | { failed } | { unavailable }. */
+async function synthesize(g, s, c) {
+  try {
+    const out = await withTimeout(
+      g.clock,
+      (async () => g.mouth.speak({ text: c.text, lang: c.lang, promptId: c.promptId, cache: c.cache }))(),
+      g.opts.ttsTimeoutMs,
+    );
+    if (!out) return { unavailable: true };
+    const audio = Buffer.isBuffer(out.audio) ? out.audio : out.audio ? Buffer.from(out.audio) : null;
+    if (!audio || !audio.length) return { failed: true };
+    return { audio, mime: String(out.mime || 'audio/mpeg') };
+  } catch (err) {
+    g.log.warn(`[voice] ${tag(s)} text to speech failed: ${err.message}`);
+    return { failed: true };
+  }
+}
+
+function audioHeader(genId, clauseId, chunk) {
+  const header = Buffer.alloc(8);
+  header.writeUInt32LE(genId, 0);
+  header.writeUInt16LE(clauseId, 4);
+  header.writeUInt16LE(chunk, 6);
+  return header;
+}
+
+function sendClause(g, s, genId, c, result) {
+  const size = g.opts.audioChunkBytes;
+  const chunks = result.audio ? Math.ceil(result.audio.length / size) : 0;
+  if (!result.audio || chunks > 0xffff) {
+    s.conn.send({ type: 'audio_end', genId, clauseId: c.clauseId, chunks: 0, bytes: 0, failed: true });
+    s.ttsFailures += 1;
+    if (result.unavailable || s.ttsFailures >= g.opts.ttsFailuresBeforeSwitch) {
+      switchToClientVoice(s, result.unavailable ? 'tts_unavailable' : 'tts_failed');
+    }
+    return;
+  }
+  s.ttsFailures = 0;
+  const bytes = result.audio.length;
+  s.conn.send({ type: 'audio_start', genId, clauseId: c.clauseId, mime: result.mime, chunks, bytes });
+  if (genId > s.turnGenFloor) s.timing.mark('firstAudio');
+  for (let i = 0; i < chunks; i++) {
+    s.conn.sendBinary(Buffer.concat([audioHeader(genId, c.clauseId, i), result.audio.subarray(i * size, (i + 1) * size)]));
+  }
+  s.conn.send({ type: 'audio_end', genId, clauseId: c.clauseId, chunks, bytes });
+}
+
+function switchToClientVoice(s, reason) {
+  if (s.lane.speak === 'client') return;
+  s.lane.speak = 'client';
+  s.conn.send({ type: 'error', code: reason, retry: false });
+  sendLane(s, reason);
+}
+
+function onClear(g, s, genId) {
+  if (!isU32(genId) || genId < 1) return;
+  stopSpeech(s, genId);
+  s.conn.send({ type: 'clear', genId });
+  updateSilence(g, s);
+}
+
+/* ---------- the desk queue, as the caller sees it ---------- */
+
+function sendHold(s, state) {
+  s.holdState = state;
+  const position = state === 'connected' || !s.ticket ? null : s.ticket.position;
+  s.conn.send({ type: 'hold', state, position });
+}
+
+function onHandoff(g, s, t) {
+  const fields = {
+    kind: typeof t.kind === 'string' && t.kind ? t.kind : 'unsure',
+    urgent: Boolean(t.urgent),
+    packet: t.packet && typeof t.packet === 'object' ? t.packet : null,
+  };
+  if (s.ticket) {
+    // The same call handed over again (an emergency heard while waiting): one ticket, updated.
+    const r = g.queue.update(s.ticket.ticketId, fields);
+    if (!r.ok) g.log.warn(`[voice] ${tag(s)} handoff update refused: ${r.error}`);
+    return null;
+  }
+  if (s.phase !== 'agent' || s.closing) return g.log.warn(`[voice] ${tag(s)} handoff ignored: the call is ending`);
+  // The caller is told about the hold a moment later, so a ticket the dialogue turns
+  // into a callback in the same step (nobody at the desk) never shows "holding" or the
+  // music at all. Queued before enqueue, so it comes before the queue's own no-desk event.
+  let announce = null;
+  queueMicrotask(() => announce && announce());
+  const r = g.queue.enqueue(
+    { ...fields, packet: fields.packet || {}, lang: LANGUAGE_IDS.includes(t.lang) ? t.lang : s.lang, callId: s.callId },
+    (evt) => onQueueEvent(g, s, evt),
+  );
+  const ticket = { ticketId: r.ticketId, position: r.position };
+  s.ticket = ticket;
+  s.phase = 'holding';
+  stopSilence(g, s);
+  announce = () => announceHold(s, ticket, r.desksOnline);
+  return null;
+}
+
+function announceHold(s, ticket, desksOnline) {
+  if (s.phase !== 'holding' || s.ticket !== ticket) return;
+  setState(s, 'holding');
+  // With no desk online, the queue's no-desk event follows at once: no music.
+  if (desksOnline > 0) sendHold(s, 'waiting');
+}
+
+/**
+ * The dialogue takes the call out of the queue. reason 'callback': the desk keeps
+ * the ticket as a callback (we told the caller we would ring back); 'no_desk': we
+ * could not promise that (no number), so the desk sees it as missed; anything else:
+ * cancelled.
+ */
+function onHandoffCancel(g, s, reason) {
+  if (!s.ticket || s.phase !== 'holding') return;
+  const { ticketId } = s.ticket;
+  if (reason === 'no_desk') g.queue.abandon(ticketId);
+  else g.queue.cancel(ticketId, reason === 'callback' ? 'callback' : String(reason || 'cancelled').slice(0, 32));
+  s.ticket = null;
+  s.holdState = null;
+  s.phase = 'agent';
+  updateSilence(g, s);
+  // Leave "holding" only if the dialogue does not say something at once (it usually does).
+  queueMicrotask(() => {
+    if (s.phase === 'agent' && s.state === 'holding') setState(s, 'listening');
+  });
+}
+
+function onQueueEvent(g, s, evt) {
+  if (s.phase === 'ended' || !s.ticket) return;
+  if (evt.type === 'position') {
+    s.ticket.position = evt.position;
+    sendHold(s, s.holdState === 'callback_offered' ? 'callback_offered' : 'waiting');
+  } else if (evt.type === 'waiting') {
+    s.ticket.position = evt.position;
+    if (evt.reason === 'desk_lost') leavePerson(g, s, 'holding');
+    sendHold(s, 'waiting');
+  } else if (evt.type === 'callback_offer') {
+    sendHold(s, 'callback_offered');
+  } else if (evt.type === 'connected') {
+    return joinPerson(g, s, evt); // it tells the conductor itself, before the line opens
+  } else if (evt.type === 'desk_ended') {
+    s.ticket = null;
+    s.holdState = null;
+    leavePerson(g, s, 'agent');
+  }
+  return run(g, s, 'onQueue', [evt]);
+}
+
+/**
+ * A person accepted. The agent's own speech stops and the music stops; the
+ * conductor says its line ("You're connected"), and once that has gone out
+ * (or after connectLineMs) the live line opens.
+ */
+function joinPerson(g, s, evt) {
+  const desk = g.desks.get(evt.deskUser);
+  if (s.gen > s.stoppedGen) s.conn.send({ type: 'clear', genId: s.gen });
+  stopSpeech(s, s.gen);
+  s.phase = 'connecting';
+  stopSilence(g, s);
+  sendHold(s, 'connected');
+  if (desk) {
+    s.desk = desk;
+    desk.call = s;
+  } else {
+    g.log.error(`[voice] ${tag(s)} accepted by a desk that is not connected`);
+  }
+  return connectLine(g, s, evt).catch((err) => g.log.error(`[voice] ${tag(s)} opening the line failed: ${err.stack || err}`));
+}
+
+async function connectLine(g, s, evt) {
+  const until = g.clock.now() + g.opts.connectLineMs;
+  await run(g, s, 'onQueue', [evt], g.opts.connectLineMs);
+  await finishSpeaking(g, s, Math.max(1, until - g.clock.now()));
+  if (s.phase !== 'connecting') return; // the caller left, or the desk dropped or ended, meanwhile
+  s.phase = 'with_person';
+  setState(s, 'with_person');
+  const desk = s.desk;
+  if (!desk) return;
+  s.bridge = createBridge({ customer: s.conn.ws, desk: desk.conn.ws, maxBufferedBytes: g.opts.bridgeMaxBufferedBytes });
+  desk.bridge = s.bridge;
+  const ticket = g.queue.get(s.ticket.ticketId) || {};
+  desk.conn.send({
+    type: 'connected',
+    ticketId: s.ticket.ticketId,
+    callId: s.callId,
+    kind: ticket.kind,
+    urgent: ticket.urgent,
+    lang: ticket.lang,
+    packet: ticket.packet,
+  });
+}
+
+function unlinkDesk(s) {
+  if (s.bridge) s.bridge.stop();
+  if (s.desk) {
+    s.desk.call = null;
+    s.desk.bridge = null;
+  }
+  s.bridge = null;
+  s.desk = null;
+}
+
+function leavePerson(g, s, phase) {
+  unlinkDesk(s);
+  s.phase = phase;
+  setState(s, phase === 'holding' ? 'holding' : 'listening');
+  updateSilence(g, s);
+}
+
+/** Live transcript and call events go to the desk on this call, once its line is open. */
+function toDesk(s, msg) {
+  if (s.desk && s.phase === 'with_person') s.desk.conn.send({ ...msg, ticketId: s.ticket ? s.ticket.ticketId : null });
+}
+
+function callEvent(g, s, name, data) {
+  if (typeof name !== 'string' || !name) return;
+  toDesk(s, { type: 'event', name: name.slice(0, 64), data: data === undefined ? null : data });
+  if (!g.onCallEvent) return;
+  try {
+    g.onCallEvent(s.callId, { name, data });
+  } catch (err) {
+    g.log.error(`[voice] onCallEvent failed: ${err.message}`);
+  }
+}
+
+/* ---------- ending ---------- */
+
+function onConductorEnded(g, s, a) {
+  if (s.endInfo) return;
+  s.endInfo = {
+    reason: String(a.reason || 'ended').slice(0, 64),
+    caseRef: a.caseRef == null ? null : String(a.caseRef).slice(0, 64),
+  };
+  s.conductorEnded = true;
+  s.closing = true;
+  stopSilence(g, s);
+  finishSpeaking(g, s)
+    .then(() => endCall(g, s, s.endInfo.reason))
+    .catch((err) => g.log.error(`[voice] ${tag(s)} ending the call failed: ${err.stack || err}`));
+}
+
+/** Let the last words (a goodbye, "You're connected") finish going out, for a while at most. */
+async function finishSpeaking(g, s, ms = g.opts.endDrainMs) {
+  const until = g.clock.now() + ms;
+  while (s.speech && s.speech.busy && g.clock.now() < until && s.phase !== 'ended') {
+    await withTimeout(g.clock, s.speech.done, Math.max(1, until - g.clock.now())).catch(() => {});
+  }
+}
+
+async function hangUp(g, s) {
+  if (s.phase === 'ended' || s.hangingUp) return;
+  s.hangingUp = true;
+  s.closing = true;
+  s.merger.cancel();
+  stopSpeech(s, s.gen);
+  stopSilence(g, s);
+  if (!s.conductorEnded) {
+    s.conductorEnded = true;
+    await run(g, s, 'end', ['hangup'], g.opts.conductorTimeoutMs);
+  }
+  endCall(g, s, 'hangup');
+}
+
+function endCall(g, s, reason, { code = CLOSE.normal, closeReason, closed = false } = {}) {
+  if (s.phase === 'ended') return;
+  const info = s.endInfo || { reason, caseRef: null };
+  s.phase = 'ended';
+  s.closing = true;
+  g.clock.clearTimeout(s.helloTimer);
+  stopSilence(g, s);
+  g.live.delete(s.callId);
+  rememberEnded(g, s.claims);
+  if (s.desk) {
+    s.desk.conn.send({ type: 'call_ended', ticketId: s.ticket ? s.ticket.ticketId : null, reason: 'caller_left' });
+    unlinkDesk(s);
+  }
+  if (s.ticket) {
+    g.queue.abandon(s.ticket.ticketId); // a waiting ticket stays on the desk's list as missed
+    s.ticket = null;
+  }
+  if (s.merger) s.merger.cancel();
+  closeEars(g, s);
+  if (s.timing) s.timing.finish();
+  if (!closed && s.conn.open) {
+    s.conn.send({ type: 'state', value: 'ended' });
+    s.conn.send({ type: 'ended', reason: info.reason, caseRef: info.caseRef });
+    s.conn.close(code, String(closeReason || info.reason).slice(0, 100));
+  }
+  if (s.conductor && !s.conductorEnded) {
+    s.conductorEnded = true;
+    run(g, s, 'end', [reason], g.opts.conductorTimeoutMs);
+  }
+}
+
+function rememberEnded(g, claims) {
+  const now = g.clock.now();
+  if (g.ended.size > 2000) for (const [sid, exp] of g.ended) if (exp <= now) g.ended.delete(sid);
+  g.ended.set(claims.sid, claims.exp * 1000);
+}
+
+/* ---------- a desk page ---------- */
+
+const DESK_HANDLERS = { json: onDeskMessage, binary: onDeskAudio };
+
+function startDesk(g, conn, claims) {
+  const d = { conn, claims, deskId: claims.sub, phase: 'hello', call: null, bridge: null, offered: null, replaced: false };
+  d.helloTimer = g.clock.setTimeout(() => {
+    if (d.phase === 'hello') conn.close(CLOSE.timeout, 'hello_timeout');
+  }, g.opts.helloTimeoutMs);
+  conn.ws.on('message', (data, isBinary) => receive(g, d, data, isBinary, DESK_HANDLERS));
+  conn.ws.on('close', () => onDeskClosed(g, d));
+}
+
+function onDeskMessage(g, d, msg) {
+  if (msg.type === 'ping') return d.conn.send({ type: 'pong' });
+  if (msg.type === 'hello') return onDeskHello(g, d, msg);
+  if (d.phase !== 'ready') return protocolError(g, d.conn, 'hello_required');
+  if (msg.type === 'accept') return onAccept(g, d, msg);
+  if (msg.type === 'end') return onDeskEnd(g, d, msg);
+  return protocolError(g, d.conn, CUSTOMER_ONLY.has(msg.type) ? 'wrong_role' : 'unknown_type');
+}
+
+function onDeskHello(g, d, msg) {
+  if (d.phase !== 'hello') return protocolError(g, d.conn, 'already_started');
+  g.clock.clearTimeout(d.helloTimer);
+  if (msg.v !== PROTOCOL_VERSION) {
+    d.conn.send({ type: 'error', code: 'unsupported_version', retry: false });
+    return d.conn.close(CLOSE.version, 'unsupported_version');
+  }
+  // One socket per desk user: a newer one (a reload, a second tab) replaces the older.
+  const old = g.desks.get(d.deskId);
+  if (old) {
+    old.replaced = true;
+    old.phase = 'closed';
+    dropDesk(g, old, true);
+    old.conn.close(CLOSE.inUse, 'replaced');
+  }
+  g.desks.set(d.deskId, d);
+  g.queue.deskOnline(d.deskId);
+  d.phase = 'ready';
+  d.conn.send({ type: 'ready', v: PROTOCOL_VERSION, sessionId: d.claims.sid, role: 'desk', deskUser: d.deskId, limits: limitsFor(g) });
+  return refreshDesk(g, d);
+}
+
+function refreshDesk(g, d) {
+  if (d.phase !== 'ready') return;
+  d.conn.send({ type: 'queue', tickets: g.queue.list() });
+  const offer = g.queue.offerFor(d.deskId);
+  if (!offer) {
+    d.offered = null;
+    return;
+  }
+  // Offered again when the head of the queue changes, or when the same ticket changed
+  // (an emergency heard while waiting: urgent, a new kind and packet).
+  const offered = `${offer.ticketId}#${offer.version}`;
+  if (offered === d.offered) return;
+  d.offered = offered;
+  d.conn.send({
+    type: 'offer',
+    ticketId: offer.ticketId,
+    kind: offer.kind,
+    urgent: offer.urgent,
+    lang: offer.lang,
+    waitedMs: offer.waitedMs,
+    packet: offer.packet,
+  });
+}
+
+function refreshDesks(g) {
+  for (const d of g.desks.values()) refreshDesk(g, d);
+}
+
+function onAccept(g, d, msg) {
+  const ticket = typeof msg.ticketId === 'string' ? g.queue.get(msg.ticketId) : null;
+  if (!ticket) return d.conn.send({ type: 'error', code: 'no_such_ticket', retry: false });
+  if (!g.live.has(ticket.callId)) return d.conn.send({ type: 'error', code: 'caller_gone', retry: false });
+  // The caller starts joining inside this, on the 'connected' event; the desk gets
+  // `connected` when the live line opens, after the caller heard "You're connected".
+  const r = g.queue.accept(ticket.ticketId, d.deskId);
+  if (!r.ok) return d.conn.send({ type: 'error', code: r.error, retry: false });
+  d.offered = null;
+  return null;
+}
+
+function onDeskEnd(g, d, msg) {
+  const caller = d.call;
+  if (!caller || !caller.ticket || caller.ticket.ticketId !== msg.ticketId) {
+    return d.conn.send({ type: 'error', code: 'not_on_call', retry: false });
+  }
+  const { ticketId } = caller.ticket;
+  g.queue.end(ticketId); // the caller hears the agent again, on the 'desk_ended' event
+  return d.conn.send({ type: 'call_ended', ticketId, reason: 'desk_ended' });
+}
+
+function onDeskAudio(g, d, data) {
+  if (d.phase !== 'ready') return null;
+  if (!readUpFrame(data, g.opts.maxUpAudioBytes)) return protocolError(g, d.conn, 'bad_frame');
+  if (d.bridge) d.bridge.fromDesk(data);
+  return null;
+}
+
+/** The desk's socket is gone (or replaced): a call it was on goes back to the queue. */
+function dropDesk(g, d, replaced = false) {
+  const caller = d.call;
+  if (caller && caller.ticket) g.queue.requeue(caller.ticket.ticketId);
+  if (!replaced && g.desks.get(d.deskId) === d) {
+    g.desks.delete(d.deskId);
+    g.queue.deskOffline(d.deskId);
+  }
+}
+
+function onDeskClosed(g, d) {
+  g.clock.clearTimeout(d.helloTimer);
+  if (d.replaced) return;
+  d.phase = 'closed';
+  dropDesk(g, d);
+}
+
+/* ---------- the default mouth: V1's Sarvam text to speech ---------- */
+
+/**
+ * Wraps speech.synthesize as a mouth. Template lines marked cacheable are kept
+ * in memory (up to maxCacheBytes, least recently used first out), so the
+ * greeting and waiting lines cost nothing after the first call.
+ */
+function createSarvamMouth({ synthesize, available, onUsedUp, maxCacheBytes = 8 * 1024 * 1024 } = {}) {
+  const speech = synthesize ? null : require('../speech');
+  const budget = available && onUsedUp ? null : require('../budget');
+  const make = synthesize || speech.synthesize;
+  const isAvailable = available || budget.sarvamAvailable;
+  const usedUp = onUsedUp || budget.markSarvamUsedUp;
+  const cache = new Map();
+  let cachedBytes = 0;
+
+  function remember(key, value) {
+    if (value.audio.length > maxCacheBytes / 8) return; // one clip never fills the cache
+    cache.set(key, value);
+    cachedBytes += value.audio.length;
+    for (const [k, v] of cache) {
+      if (cachedBytes <= maxCacheBytes) break;
+      cache.delete(k);
+      cachedBytes -= v.audio.length;
+    }
+  }
+
+  return {
+    mimes: ['audio/mpeg'],
+    available: () => Boolean(isAvailable()),
+    async speak({ text, lang, cache: cacheable }) {
+      const key = `${lang}|${text}`;
+      // Always looked up (a warmed sentence helps any line); only cacheable lines are stored.
+      const hit = cache.get(key);
+      if (hit) {
+        cache.delete(key); // most recently used goes last
+        cache.set(key, hit);
+        return hit;
+      }
+      if (!isAvailable()) return null;
+      let out;
+      try {
+        out = await make(text, lang);
+      } catch (err) {
+        if (err.creditUsedUp) {
+          usedUp();
+          return null;
+        }
+        throw err;
+      }
+      const result = { audio: out.data, mime: out.mime };
+      if (cacheable) remember(key, result);
+      return result;
+    },
+    get cachedBytes() {
+      return cachedBytes;
+    },
+  };
+}
+
+const defaultMouth = () => (config.sarvamEnabled ? createSarvamMouth() : null);
+
+/* ---------- speed settings and the voice warm-up ---------- */
+
+const SPEED_DEFAULTS = {
+  sttSilenceMs: 500, // ears-sarvam.js's own default
+  holdShortMs: 350, // turn.js's own defaults
+  holdLongMs: 1400,
+  fastAnswers: false,
+  ttsWarmup: false,
+  warmupLangs: ['en'],
+  warmupMaxChars: 1500, // per language, so a start spends a bounded amount of credit
+};
+
+/**
+ * The speed settings, from the environment, each with today's value as default.
+ * A value that is not a whole number in range keeps the default, with a warning.
+ *   CARFIX_STT_SILENCE_MS      end-of-speech silence asked of speech to text   100..5000   (500)
+ *   CARFIX_TURN_HOLD_SHORT_MS  turn.js's hold after a finished-sounding piece   0..5000     (350)
+ *   CARFIX_TURN_HOLD_LONG_MS   after "and", "um" or a one-word fragment         0..10000    (1400, never below the short hold)
+ *   CARFIX_TURN_FAST_ANSWERS   a lone yes/no or number is handed on at once      true|false  (false)
+ *   CARFIX_TTS_WARMUP          make the most-said fixed sentences once at start  true|false  (false)
+ *   CARFIX_TTS_WARMUP_LANGS    for these languages                               en,hi,kn,ta,te (en)
+ */
+function speedSettings(env = process.env, log = console) {
+  const out = { ...SPEED_DEFAULTS };
+  const whole = (name, key, min, max) => {
+    const raw = String(env[name] ?? '').trim();
+    if (!raw) return;
+    const n = Number(raw);
+    if (Number.isInteger(n) && n >= min && n <= max) out[key] = n;
+    else log.warn(`[voice] ${name}="${raw.slice(0, 20)}" is not a whole number from ${min} to ${max}; using ${out[key]}.`);
+  };
+  const flag = (name, key) => {
+    const raw = String(env[name] ?? '').trim();
+    if (!raw) return;
+    if (/^(1|true|yes|on)$/i.test(raw)) out[key] = true;
+    else if (/^(0|false|no|off)$/i.test(raw)) out[key] = false;
+    else log.warn(`[voice] ${name}="${raw.slice(0, 20)}" is not true or false; using ${out[key]}.`);
+  };
+  whole('CARFIX_STT_SILENCE_MS', 'sttSilenceMs', 100, 5000);
+  whole('CARFIX_TURN_HOLD_SHORT_MS', 'holdShortMs', 0, 5000);
+  whole('CARFIX_TURN_HOLD_LONG_MS', 'holdLongMs', 0, 10000);
+  if (out.holdLongMs < out.holdShortMs) {
+    log.warn(`[voice] CARFIX_TURN_HOLD_LONG_MS is below the short hold; using ${out.holdShortMs}.`);
+    out.holdLongMs = out.holdShortMs;
+  }
+  flag('CARFIX_TURN_FAST_ANSWERS', 'fastAnswers');
+  flag('CARFIX_TTS_WARMUP', 'ttsWarmup');
+  const langs = String(env.CARFIX_TTS_WARMUP_LANGS ?? '')
+    .split(',')
+    .map((l) => l.trim().toLowerCase())
+    .filter((l) => LANGUAGE_IDS.includes(l));
+  if (langs.length) out.warmupLangs = [...new Set(langs)];
+  return out;
+}
+
+// The fixed sentences a call says most, in the order they are warmed (most used first):
+// call.js's lines (server/phrases.js) and the hold lines (server/voice/prompts.js).
+// Only sentences with no placeholder (other than the brand) are fixed.
+const WARM_PHRASES = ['greetAny', 'greet', 'askCar', 'askArea', 'askAreaBoth', 'offer', 'costFixed', 'visitNeeded', 'booked', 'noInput', 'handoffHuman'];
+const WARM_PROMPTS = ['still_waiting_next', 'hold_reassure', 'connected', 'callback_later', 'callback_later_busy', 'no_desk_sorry', 'goodbye'];
+
+/** The fixed sentences to warm for one language, split as the session speaks them (one clause each). */
+function warmUpSentences(lang) {
+  const { PHRASES } = require('../phrases');
+  const { splitSentences } = require('../speech');
+  const P = require('./prompts');
+  const out = [];
+  const add = (sentence) => {
+    const t = sentence.trim();
+    if (t && !/\{\w+\}/.test(t) && !out.includes(t)) out.push(t);
+  };
+  const table = PHRASES[lang] || PHRASES.en;
+  for (const key of WARM_PHRASES) {
+    const template = table[key] || PHRASES.en[key];
+    if (!template) continue;
+    for (const sentence of splitSentences(template)) {
+      const filled = sentence.replace(/\{brand\}/g, config.brand);
+      add(filled.charAt(0).toUpperCase() + filled.slice(1));
+    }
+  }
+  for (const id of WARM_PROMPTS) {
+    if (!P.PROMPTS[id] || P.placeholdersOf(P.PROMPTS[id].en).length) continue;
+    for (const clause of P.splitClauses(P.text(id, lang))) add(clause);
+  }
+  return out;
+}
+
+/**
+ * Make the most-said fixed sentences once, so their first use in a call costs no
+ * synthesis time (they land in the mouth's cache and speech.js's). One at a time,
+ * at most maxChars per language; failures are counted, never thrown.
+ * Returns { sentences, chars, failed }.
+ */
+async function warmUp({ mouth, langs = ['en'], maxChars = SPEED_DEFAULTS.warmupMaxChars, log = console, sentencesFor = warmUpSentences } = {}) {
+  const plan = [];
+  for (const lang of langs) {
+    let chars = 0;
+    for (const text of sentencesFor(lang)) {
+      if (chars + text.length > maxChars) break;
+      chars += text.length;
+      plan.push({ lang, text });
+    }
+  }
+  const chars = plan.reduce((n, p) => n + p.text.length, 0);
+  let failed = 0;
+  for (const { lang, text } of plan) {
+    try {
+      const out = await mouth.speak({ text, lang, promptId: 'warmup', cache: true });
+      if (!out) failed += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  log.info(`[voice] voice warm-up (${langs.join(', ')}): sent ${plan.length} sentences, ${chars} characters${failed ? `, ${failed} failed` : ''}.`);
+  return { sentences: plan.length, chars, failed };
+}
+
+/**
+ * The default ears: ./ears-sarvam.js (Sarvam realtime speech to text) when that
+ * file exists and SARVAM_API_KEY is set; otherwise none, and callers type or use
+ * their device's own recognition. A file that fails to load is reported, not fatal.
+ */
+function defaultEars(log = console, { enabled = config.sarvamEnabled, load = () => require('./ears-sarvam') } = {}) {
+  const none = () => null;
+  if (!enabled) return none;
+  let mod;
+  try {
+    mod = load();
+  } catch (err) {
+    const missing = err && err.code === 'MODULE_NOT_FOUND' && String(err.message).includes('ears-sarvam');
+    if (!missing) log.warn(`[voice] ears-sarvam.js did not load, so the server will not listen: ${err.message}`);
+    return none;
+  }
+  const make = mod && typeof mod.createEars === 'function' ? mod.createEars : typeof mod === 'function' ? mod : null;
+  if (!make) {
+    log.warn('[voice] ears-sarvam.js has no createEars(opts), so the server will not listen.');
+    return none;
+  }
+  return make;
+}
+
+/* ---------- making sessions ---------- */
+
+/**
+ * A new session and its token. The app's sign-in calls this with what it knows:
+ *   { role: 'customer', sub: customerId, phone, lang, direction, visitId? }
+ *   { role: 'desk', sub: deskUser, lang }
+ * Returns { sessionId, token, expiresAt, wsPath }. Throws a TokenError (code
+ * bad_claims) when the claims are not valid.
+ */
+function createSession(claims, { ttlSeconds = SESSION_TTL_SECONDS } = {}) {
+  const sessionId = `vs_${crypto.randomBytes(9).toString('base64url')}`;
+  const signed = token.mint({ ...claims, sid: sessionId }, ttlSeconds);
+  const { exp } = token.verify(signed);
+  return { sessionId, token: signed, expiresAt: new Date(exp * 1000).toISOString(), wsPath: `${DEFAULTS.path}?token=${signed}` };
+}
+
+/**
+ * Extra inputs on POST /api/voice/sessions that only make sense while building
+ * (a phone number for an anonymous caller, an outbound call to any visit id):
+ * allowed unless NODE_ENV=production, or when VOICE_DEV_TOKENS=1.
+ */
+const devTokensEnabled = () =>
+  process.env.NODE_ENV !== 'production' || /^(1|true|yes)$/i.test(String(process.env.VOICE_DEV_TOKENS || '').trim());
+
+/** ws:// or wss:// on the host the request came to. */
+function wsUrlFor(req, wsPath) {
+  const forwarded = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const secure = Boolean(req.socket && req.socket.encrypted) || (config.trustProxy && forwarded === 'https');
+  const host = String(req.headers.host || 'localhost').replace(/[^\w.:[\]-]/g, '');
+  return `${secure ? 'wss' : 'ws'}://${host}${wsPath}`;
+}
+
+module.exports = {
+  attach,
+  createSession,
+  devTokensEnabled,
+  wsUrlFor,
+  createSarvamMouth,
+  defaultEars,
+  speedSettings,
+  warmUp,
+  warmUpSentences,
+  SPEED_DEFAULTS,
+  readUpFrame,
+  PROTOCOL_VERSION,
+  CLOSE,
+  DEFAULTS,
+};

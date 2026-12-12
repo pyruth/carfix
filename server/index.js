@@ -40,6 +40,14 @@
  *   POST /api/mechanic/:id/jobs/:bookingId/status       {status: on_the_way | arrived | done}
  *   POST /api/mechanic/:id/jobs/:bookingId/final-quote  {items: [{label, amount}]}
  *
+ * Voice socket (server/voice/, protocol in contracts/voice-socket.md)
+ *   POST /api/voice/sessions         {role, lang, ringId?, deskUser?} -> {sessionId, wsUrl, token, expiresAt}
+ *                                    customer: x-customer-token or anonymous; desk: x-staff-pass
+ *   WS   /v1/session?token=          the voice socket, for a caller or a desk page.
+ *                                    CARFIX_VOICE_ENGINE: call (call.js, default) | conductor | stub
+ *                                    CARFIX_HOLD_MAX_MIN (20): then "we'll call you back"; CARFIX_HOLD_TICK_SEC (20)
+ *   GET  /api/voice/timing           staff: turn stage times, {summary: {span: {count, median, p95}}, turns: last 50}
+ *
  * API keys are only read on the server and are never sent to the browser.
  */
 
@@ -58,6 +66,7 @@ const bookings = require('./bookings');
 const live = require('./live');
 const { LANGUAGES } = require('./phrases');
 const { catalogue } = require('./pricing');
+const voice = require('./voice/session');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MAX_JSON_BYTES = 16 * 1024;
@@ -209,6 +218,55 @@ function ok(result) {
 function track(view) {
   if (view) bookings.saveCall(view, view.customer ? view.customer.id : null);
   return view;
+}
+
+/**
+ * Who may open a voice socket, decided by the app's own sign-in (same rules as
+ * /api/call/start and the staff routes). Returns the token's claims.
+ */
+function voiceClaims(req, url, body) {
+  const lang = body.lang == null ? 'en' : String(body.lang);
+  if (body.role === 'desk') {
+    needStaff(req, url);
+    return { role: 'desk', sub: String(body.deskUser || 'desk').slice(0, 128), lang };
+  }
+  if (body.role != null && body.role !== 'customer') throw new HttpError(400, 'role must be customer or desk');
+  const customer = customerOf(req, url);
+  if (body.ringId) {
+    // Answering a reminder ring: only the customer it rings may take it.
+    if (!customer) throw new HttpError(401, 'Please sign in again.', 'signed_out');
+    const ring = bookings.activeRing(customer.id);
+    if (!ring || ring.id !== String(body.ringId)) throw new HttpError(404, 'This call has ended.');
+    const booking = bookings.getBooking(ring.bookingId);
+    return { role: 'customer', sub: customer.id, phone: customer.phone || null, lang: (booking && booking.lang) || lang, direction: 'outbound', visitId: ring.id };
+  }
+  // Anonymous callers are allowed, as on /api/call/start. While building, a phone
+  // number or an outbound visit can be given directly (see voice.devTokensEnabled).
+  const dev = voice.devTokensEnabled();
+  const devPhone = dev && body.phone ? String(body.phone).replace(/[\s-]/g, '') : null;
+  return {
+    role: 'customer',
+    sub: customer ? customer.id : `anon-${crypto.randomBytes(8).toString('hex')}`,
+    phone: customer ? customer.phone || null : devPhone,
+    lang,
+    direction: dev && body.direction === 'outbound' ? 'outbound' : 'inbound',
+    visitId: dev && body.visitId != null ? String(body.visitId) : null,
+  };
+}
+
+/** The dialogue behind the voice socket: CARFIX_VOICE_ENGINE = call (default) | conductor | stub. */
+function voiceEngine(name = String(process.env.CARFIX_VOICE_ENGINE || 'call').trim().toLowerCase()) {
+  if (name === 'stub') return require('./voice/stub-conductor').createConductor;
+  if (name === 'conductor') {
+    const { createConductorFactory } = require('./voice/conductor');
+    const { createAppClient } = require('./voice/app-client');
+    const { createAppMock } = require('./voice/app-mock');
+    const { createExtractor } = require('./voice/extractor');
+    const extractor = createExtractor({ apiKey: config.anthropicKey });
+    return createConductorFactory({ app: createAppClient(createAppMock({ seed: 'demo' })), extractor, playbackAcks: true });
+  }
+  if (name !== 'call') console.warn(`[voice] CARFIX_VOICE_ENGINE="${name}" is not call, conductor or stub; using call.`);
+  return require('./voice/call-conductor').createCallConductorFactory();
 }
 
 const PAGES = { '/desk': 'desk.html', '/mechanic': 'mechanic.html' };
@@ -531,6 +589,29 @@ async function route(req, res) {
     return sendJson(res, 200, { job: bookings.mechanicView(ok(result).booking) });
   }
 
+  /* ---------- the voice socket ---------- */
+
+  if (is('GET', '/api/voice/timing')) {
+    // How long each stage of a turn takes over the socket: staff only, never callers' words.
+    limit(req, 'desk');
+    needStaff(req, url);
+    const timing = require('./voice/timing');
+    return sendJson(res, 200, { summary: timing.summary(), turns: timing.recentTurns(50) });
+  }
+
+  if (is('POST', '/api/voice/sessions')) {
+    limit(req, 'start');
+    const claims = voiceClaims(req, url, await readJson(req));
+    let session;
+    try {
+      session = voice.createSession(claims);
+    } catch (err) {
+      if (err.code === 'bad_claims') throw new HttpError(400, err.message);
+      throw err;
+    }
+    return sendJson(res, 200, { sessionId: session.sessionId, wsUrl: voice.wsUrlFor(req, session.wsPath), token: session.token, expiresAt: session.expiresAt });
+  }
+
   if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
   if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(req, res, pathname);
   return sendJson(res, 405, { error: 'Method not allowed' });
@@ -550,6 +631,10 @@ const server = http.createServer((req, res) => {
     }
   });
 });
+
+// WebSocket upgrades on /v1/session. Calls over the socket run the same dialogue
+// as /api/call/* (call.js) unless CARFIX_VOICE_ENGINE says otherwise.
+const voiceGateway = voice.attach(server, { createConductor: voiceEngine(), visitorOf: clientIp });
 
 // Every change reaches the screens that may see it.
 bookings.events.on('change', live.publish);
@@ -592,7 +677,12 @@ function start(port = config.port) {
 
 if (require.main === module) {
   start();
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close(() => process.exit(0)));
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+      voiceGateway.close(); // open voice sockets would otherwise hold server.close() open
+      server.close(() => process.exit(0));
+    });
+  }
 }
 
-module.exports = { server, start };
+module.exports = { server, start, voice: { createSession: voice.createSession, gateway: voiceGateway, engine: voiceEngine } };

@@ -186,6 +186,31 @@ function sanitize(raw) {
   };
 }
 
+// Models that accept the server-side refusal fallback ('default' routing).
+// Claude Haiku 5.5 has none, and rejects the beta.
+const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2']);
+const isHaiku = (model) => /^claude-haiku-/.test(model);
+
+/**
+ * The request for one turn, with only the parameters the model accepts.
+ *   Claude Haiku 5.5: thinking off at effort low (the quickest reply), no fallback.
+ *   Opus 5.5 and the others in FALLBACK_MODELS: the configured effort, plus the
+ *   server-side fallback, so a safety decline is retried on another model.
+ *   Any other model: the configured effort only.
+ */
+function buildRequest(turn, model = config.claudeModel) {
+  const haiku = isHaiku(model);
+  return {
+    model,
+    max_tokens: 4000,
+    ...(haiku ? { thinking: { type: 'disabled' } } : {}),
+    ...(FALLBACK_MODELS.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+    output_config: { effort: haiku ? 'low' : config.claudeEffort, format: { type: 'json_schema', schema: SCHEMA } },
+    system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: buildTurnMessage(turn) }],
+  };
+}
+
 /**
  * Ask Claude what the caller meant. Returns null when Claude is not
  * configured or the request fails in any way; the caller then gets the rules.
@@ -194,17 +219,7 @@ async function understand(turn) {
   if (!budget.claudeAvailable() || !turn.text) return null;
   const started = Date.now();
   try {
-    const response = await getClient().beta.messages.create({
-      model: config.claudeModel,
-      max_tokens: 4000,
-      // If a safety check declines the request, the API retries it on its
-      // recommended fallback model instead of returning a refusal.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: config.claudeEffort, format: { type: 'json_schema', schema: SCHEMA } },
-      system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-      messages: [{ role: 'user', content: buildTurnMessage(turn) }],
-    });
+    const response = await getClient().beta.messages.create(buildRequest(turn));
 
     if (response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens') {
       console.warn(`[claude] stopped with ${response.stop_reason}; using rules for this turn`);
@@ -258,4 +273,4 @@ async function checkKey() {
   }
 }
 
-module.exports = { understand, checkKey, setClient, sanitize, buildTurnMessage, SCHEMA, SYSTEM_PROMPT };
+module.exports = { understand, checkKey, setClient, sanitize, buildTurnMessage, buildRequest, SCHEMA, SYSTEM_PROMPT };

@@ -1,0 +1,39 @@
+{
+  "command": "quote",
+  "note": "Integer paise. totalPaise covers the fixed-price lines only and is null when no line has a fixed price.",
+  "request": {
+    "opId": "call-7f3a:quote:2",
+    "callId": "call-7f3a",
+    "caseId": "case-5",
+    "turnSeq": 4,
+    "expectedCaseVersion": 1
+  },
+  "response": {
+    "ok": true,
+    "quoteId": "quote-6",
+    "quoteVersion": 1,
+    "lines": [
+      {
+        "code": "BRK-SVC",
+        "kind": "fixed",
+        "partsPaise": 230000,
+        "labourPaise": 120000,
+        "pricePaise": 350000,
+        "lowPaise": 210000,
+        "highPaise": 490000
+      },
+      {
+        "code": "AC-SVC",
+        "kind": "fixed",
+        "partsPaise": 160000,
+        "labourPaise": 120000,
+        "pricePaise": 280000,
+        "lowPaise": 170000,
+        "highPaise": 370000
+      }
+    ],
+    "visitFeePaise": 20000,
+    "totalPaise": 630000,
+    "hasInspect": false
+  }
+}

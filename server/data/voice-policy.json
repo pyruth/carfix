@@ -1,0 +1,8 @@
+{
+  "_note": "Policy for the CarFix V2 voice agent (demo). Money is integer paise; times are UTC. The agent reads these through app.getPolicy() and never hard-codes them.",
+  "version": "2026-12-12.1",
+  "serviceArea": { "city": "bengaluru" },
+  "visitFeePaise": 20000,
+  "payment": "demo_upi",
+  "cutoffs": { "freeChangeHours": 3 }
+}
