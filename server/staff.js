@@ -11,9 +11,14 @@
  *
  * Without Supabase (tests, a laptop): STAFF_PASSCODE, as before. The same
  * email form works too: the passcode is the password for the built-in emails
- * (desk@carfix.demo, mechanic1..4@carfix.demo); tokens live in memory.
+ * (desk@carfix.demo, the six desk people meena@ sanjay@ anjali@ fatima@
+ * thomas@ lakshmi@carfix.demo, and mechanic1..4@carfix.demo); tokens live in memory.
  *
- *   -> staff: { email, role: 'desk' | 'mechanic', mechanicId, displayName }
+ *   -> staff: { email, role: 'desk' | 'mechanic', mechanicId, displayName, profile }
+ *
+ * `profile` (the staff row's jsonb column, supabase/migrations/20261213140000_staff_profile.sql)
+ * is a desk person's { speaks: ['ta', 'kn', 'en'], lead: true, shift: 'On till 9 pm' }:
+ * server/team.js uses it to offer callers to someone who speaks their language.
  */
 
 const crypto = require('node:crypto');
@@ -59,6 +64,7 @@ const publicStaff = (row) => ({
   role: row.role,
   mechanicId: row.role === 'mechanic' ? row.mechanic_id || null : null,
   displayName: row.display_name || null,
+  profile: row.profile && typeof row.profile === 'object' ? row.profile : null,
 });
 
 async function staffRow(email) {
@@ -71,9 +77,14 @@ async function staffRow(email) {
 
 /* ---------- without Supabase: the passcode, and the built-in emails ---------- */
 
+const { DEFAULT_ROSTER } = require('./team');
+
 const LOCAL_STAFF = {
-  'desk@carfix.demo': { role: 'desk', mechanicId: null, displayName: 'Service desk' },
-  ...Object.fromEntries([1, 2, 3, 4].map((n) => [`mechanic${n}@carfix.demo`, { role: 'mechanic', mechanicId: `m${n}`, displayName: null }])),
+  'desk@carfix.demo': { role: 'desk', mechanicId: null, displayName: 'Service desk', profile: null },
+  ...Object.fromEntries(
+    DEFAULT_ROSTER.map((p) => [p.email, { role: 'desk', mechanicId: null, displayName: p.name, profile: { speaks: p.speaks, lead: p.lead, shift: p.shift } }]),
+  ),
+  ...Object.fromEntries([1, 2, 3, 4].map((n) => [`mechanic${n}@carfix.demo`, { role: 'mechanic', mechanicId: `m${n}`, displayName: null, profile: null }])),
 };
 const localTokens = new Map(); // hash -> { staff, exp }
 

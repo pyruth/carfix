@@ -1,8 +1,10 @@
 /*
   CarFix mechanic app.
   A mechanic signs in with their own email and password (staff-session.js),
-  sees their own jobs and moves each one along: on my way, I've arrived, the
-  final price, done. Or "Can't make it": the job goes back to the desk.
+  sees their own jobs and moves each one along: accept it, on my way, I've
+  arrived (or the customer is not here), the final price, done. Or "I can't
+  make it": the job stays on this list and the desk gives it to someone else
+  (POST .../accept {accept: false, reason}).
   The server says "your jobs changed" over server-sent events; this screen then
   fetches the jobs again. It also refetches every 10 seconds as a fallback.
 
@@ -49,6 +51,9 @@ const freshUi = (jobId = null) => ({
   lines: null, // [{ label, amount }] while the price form is open; amount is the typed text
   talkOpen: false,
   reason: '', // "can't make it": why, typed before handing the job back
+  notHereNote: '', // "customer not here": what happened, typed before sending
+  priceReason: '', // why the final price is far above the range told on the call
+  needReason: false, // the server asked for a reason (400 reason_needed)
 });
 let ui = freshUi();
 
@@ -412,6 +417,7 @@ const STEPS = {
   approved: { text: 'Approved: start work', tone: 'green' },
   declined: { text: 'Price declined', tone: 'red' },
   done: { text: 'Done', tone: 'grey' },
+  missed: { text: 'Customer not here', tone: 'red' },
 };
 const stepOf = (job) => STEPS[job.status] || { text: job.statusText || job.status, tone: 'grey' };
 const IN_PROGRESS = ['on_the_way', 'arrived', 'quoted', 'approved', 'declined'];
@@ -424,7 +430,7 @@ function sortJobs(jobs) {
   const today = istToday();
   const groups = { today: [], upcoming: [], finished: [] };
   for (const j of jobs) {
-    if (j.status === 'done') groups.finished.push(j);
+    if (j.status === 'done' || j.status === 'missed') groups.finished.push(j);
     else if (IN_PROGRESS.includes(j.status) || (j.slot?.date || '') <= today) groups.today.push(j);
     else groups.upcoming.push(j);
   }
@@ -474,11 +480,11 @@ function renderJobs(force = false) {
 function jobCard(job) {
   const step = stepOf(job);
   const jobsText = (job.jobs || []).map(cap).join(', ');
-  const what = [job.car, jobsText].filter(Boolean).join(' · ');
+  const what = [carName(job), jobsText].filter(Boolean).join(' · ');
   let extra = null;
   if (job.status === 'quoted' && job.finalQuote) extra = h('p', { class: 'job-extra', text: `Price sent: ${rupees(job.finalQuote.total)}` });
   if (job.status === 'approved' && job.finalQuote) extra = h('p', { class: 'job-extra', text: `Approved: ${rupees(job.finalQuote.total)}` });
-  const open = job.status !== 'done';
+  const open = job.status !== 'done' && job.status !== 'missed';
   return h(
     'li',
     null,
@@ -489,6 +495,8 @@ function jobCard(job) {
       h('span', { class: 'job-where', text: [job.area, job.customer?.name].filter(Boolean).join(' · ') }),
       what && h('span', { class: 'job-what', text: what }),
       extra,
+      open && job.cantMake && h('span', { class: 'flag flag-warn' }, icon('alert'), job.cantMake.urgent ? 'Sent back to the desk: they are finding someone now' : 'Sent back to the desk'),
+      open && !job.cantMake && job.acceptedAt === null && h('span', { class: 'flag flag-new' }, icon('alert'), 'New job: accept it'),
       open && !job.spot && job.where !== 'workshop' && h('span', { class: 'flag flag-warn' }, icon('alert'), 'No exact spot yet'),
       open && !job.spot && job.where === 'workshop' && h('span', { class: 'flag flag-warn' }, icon('alert'), 'No pickup spot yet'),
       job.where === 'workshop' && h('span', { class: 'flag', text: 'Workshop job: pick up and drop back' }),
@@ -533,6 +541,7 @@ function renderJob(force = false) {
   fill(head, jobHead(job));
   fill(work, workCards(job)); // the step in hand comes first
   fill(body, customerCard(job), whereCard(job), carCard(job), saidCard(job), estimateCard(job));
+  if (job.status === 'missed' || job.cantMake) body.prepend(job.status === 'missed' ? missedCard(job) : cantMakeCard(job));
   fill(dock, dockFor(job));
   restoreFocus(focus);
 }
@@ -568,25 +577,35 @@ function progress(job) {
   return h('ol', { class: 'steps', 'aria-label': `Progress: ${stepOf(job).text}` }, items);
 }
 
+/** A phone number as a tel: link and as shown: { href, shown }, or nulls. */
+function dial(raw) {
+  const phone = String(raw || '').replace(/[^\d+]/g, '');
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length === 10) return { href: `tel:+91${digits}`, shown: `${digits.slice(0, 5)} ${digits.slice(5)}` };
+  if (digits.length >= 6) return { href: `tel:${phone.startsWith('+') ? '+' : ''}${digits}`, shown: phone };
+  return { href: null, shown: phone };
+}
+
 function customerCard(job) {
   const name = job.customer?.name || 'Customer';
-  const phone = String(job.customer?.phone || '').replace(/[^\d+]/g, '');
-  const digits = phone.replace(/\D/g, '');
-  let href = null;
-  let shown = phone;
-  if (digits.length === 10) {
-    href = `tel:+91${digits}`;
-    shown = `${digits.slice(0, 5)} ${digits.slice(5)}`;
-  } else if (digits.length >= 6) {
-    href = `tel:${phone.startsWith('+') ? '+' : ''}${digits}`;
-  }
+  const { href, shown } = dial(job.customer?.phone);
+  // The caller named someone else for you to call (a driver, family): their name and number first.
+  const c = job.contact;
+  const other = c && (c.name || c.phone) ? dial(c.phone) : null;
   return h(
     'section',
     { class: 'card', 'aria-label': 'Customer' },
     h('h2', { class: 'card-title', text: 'Customer' }),
     h('p', { class: 'big-line', text: name }),
+    other &&
+      h(
+        'div',
+        { class: 'contact' },
+        h('p', { class: 'note note-strong', text: `Call ${c.name || 'the person they named'}${other.shown ? ` on ${other.shown}` : ''} about this visit.` }),
+        other.href && h('a', { class: 'btn btn-call', href: other.href }, icon('phone'), `Call ${c.name || other.shown}`),
+      ),
     href
-      ? [h('p', { class: 'sub num', text: shown }), h('a', { class: 'btn btn-call', href }, icon('phone'), `Call ${job.customer?.name || 'the customer'}`)]
+      ? [h('p', { class: 'sub num', text: shown }), h('a', { class: other && other.href ? 'btn btn-ghost' : 'btn btn-call', href }, icon('phone'), `Call ${job.customer?.name || 'the customer'}`)]
       : h('p', { class: 'note', text: 'No number: the customer booked in the app.' }),
   );
 }
@@ -617,14 +636,45 @@ function whereCard(job) {
   );
 }
 
+/** "2019 Maruti Swift", or the car alone when no year was said. */
+const carName = (job) => (job.car ? (job.carYear ? `${job.carYear} ${job.car}` : job.car) : '');
+
 function carCard(job) {
+  const past = Array.isArray(job.carHistory) ? job.carHistory.filter((x) => x && x.text) : [];
   return h(
     'section',
     { class: 'card', 'aria-label': 'Car and job' },
     h('h2', { class: 'card-title', text: 'Car and job' }),
-    h('p', { class: 'big-line', text: job.car || 'Car not given' }),
+    h('p', { class: 'big-line', text: carName(job) || 'Car not given' }),
     (job.jobs || []).length > 0 && h('ul', { class: 'tags' }, job.jobs.map((name) => h('li', { text: cap(name) }))),
     job.kind === 'inspect' && h('p', { class: 'note', text: 'Inspection first: find the fault, then send the price.' }),
+    past.length > 0 &&
+      h('div', { class: 'history' }, h('p', { class: 'history-title', text: 'This car, last 12 months' }), h('ul', { class: 'history-list' }, past.map((x) => h('li', { text: cap(x.text) })))),
+  );
+}
+
+/** "I can't make it" was sent: the job waits on the desk's board. */
+function cantMakeCard(job) {
+  const c = job.cantMake;
+  return h(
+    'section',
+    { class: 'card card-tone', dataset: { tone: c.urgent ? 'red' : 'amber' }, 'aria-label': 'Sent back to the desk' },
+    h('h2', { class: 'card-title', text: 'Sent back to the desk' }),
+    h('p', { class: 'big-line', text: c.urgent ? 'The visit is within 3 hours: the desk is finding someone now.' : 'The desk is giving this job to another mechanic.' }),
+    c.reason && h('p', { class: 'sub', text: `You said: ${c.reason}` }),
+    h('p', { class: 'sub', text: `${cap(job.customer?.name || 'The customer')} keeps the same time.` }),
+  );
+}
+
+/** The customer was not there when you arrived. */
+function missedCard(job) {
+  const m = job.missed || {};
+  return h(
+    'section',
+    { class: 'card card-tone', dataset: { tone: 'red' }, 'aria-label': 'Customer not here' },
+    h('h2', { class: 'card-title', text: 'Customer not here' }),
+    h('p', { class: 'big-line', text: 'Marked as missed. The customer can pick a new time in the app.' }),
+    m.feeCharged && m.fee > 0 && h('p', { class: 'note', text: `Visit fee ${rupees(m.fee)} is due.` }),
   );
 }
 
@@ -656,6 +706,7 @@ function saidCard(job) {
     h('h2', { class: 'card-title', text: 'What the customer said' }),
     job.problem ? h('blockquote', { class: 'quote', text: `“${job.problem}”` }) : h('p', { class: 'sub', text: 'Nothing noted.' }),
     job.summary && job.summary !== job.problem && h('p', { class: 'sub', text: job.summary }),
+    job.note && h('p', { class: 'desk-note' }, h('b', { text: 'Note from the desk: ' }), job.note),
     details,
   );
 }
@@ -751,12 +802,42 @@ function dockFor(job) {
   const error = ui.error ? h('p', { class: 'error', role: 'alert', text: ui.error }) : null;
   const busy = ui.busy;
 
+  if (ui.confirming === 'notHere') {
+    return [
+      h(
+        'div',
+        { class: 'confirm', role: 'group', 'aria-label': 'Customer not here' },
+        h('p', { text: `${cap(who)} is not here?` }),
+        h('p', { class: 'sub', text: `Call ${who} first. If nobody comes, the visit is marked as missed and ${who} can pick a new time in the app.` }),
+        h('input', {
+          class: 'input',
+          type: 'text',
+          maxlength: '200',
+          placeholder: 'What happened? (optional)',
+          'aria-label': 'What happened (optional)',
+          value: ui.notHereNote,
+          dataset: { focusKey: 'not-here-note' },
+          oninput: (event) => {
+            ui.notHereNote = event.target.value;
+          },
+        }),
+        h(
+          'div',
+          { class: 'btn-row' },
+          h('button', { class: 'btn btn-ghost', type: 'button', disabled: busy, onclick: () => setUi({ confirming: null, error: '', notHereNote: '' }) }, 'Not now'),
+          h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => send(job, 'not-here', { note: ui.notHereNote.trim() }) }, busy ? 'Sending…' : 'Mark as missed'),
+        ),
+      ),
+      error,
+    ];
+  }
+
   if (ui.confirming === 'release') {
     return [
       h(
         'div',
         { class: 'confirm', role: 'group', 'aria-label': "Can't make it" },
-        h('p', { text: "Can't make it to this job?" }),
+        h('p', { text: 'Can’t make it to this job?' }),
         h('p', { class: 'sub', text: `It goes back to the desk, who gives it to another mechanic or calls ${who}. ${cap(who)} keeps the same time.` }),
         h('input', {
           class: 'input',
@@ -774,7 +855,7 @@ function dockFor(job) {
           'div',
           { class: 'btn-row' },
           h('button', { class: 'btn btn-ghost', type: 'button', disabled: busy, onclick: () => setUi({ confirming: null, error: '', reason: '' }) }, 'Not now'),
-          h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => release(job) }, busy ? 'Sending…' : 'Hand it back'),
+          h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => send(job, 'accept', { accept: false, reason: ui.reason.trim() }) }, busy ? 'Sending…' : 'Send it back to the desk'),
         ),
       ),
       error,
@@ -813,6 +894,23 @@ function dockFor(job) {
         busy ? 'Sending…' : sendLabel(total),
       ),
       ui.editing && h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => setUi({ editing: false, lines: null, error: '' }) }, 'Keep the old price'),
+      job.canMarkNotHere && !ui.editing && h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => setUi({ confirming: 'notHere', error: '' }) }, 'Customer not here'),
+      error,
+    ];
+  }
+
+  // A new job waits for a yes. "I can't make it" sends it back to the desk to give to someone else.
+  if (['booked', 'confirmed'].includes(job.status) && job.cantMake) {
+    return [
+      h('p', { class: 'sub', text: 'You said you can’t make it. The desk is giving it to someone else.' }),
+      h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => send(job, 'accept', { accept: true }) }, busy ? 'Sending…' : 'I can make it after all'),
+      error,
+    ];
+  }
+  if (['booked', 'confirmed'].includes(job.status) && job.acceptedAt === null) {
+    return [
+      h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => send(job, 'accept', { accept: true }) }, busy ? 'Sending…' : 'Accept the job'),
+      cantMake(busy),
       error,
     ];
   }
@@ -827,7 +925,7 @@ function dockFor(job) {
         error,
       ];
     case 'on_the_way':
-      return [h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => move(job, 'arrived') }, busy ? 'Sending…' : "I've arrived"), cantMake(busy), error];
+      return [h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => move(job, 'arrived') }, busy ? 'Sending…' : "I've arrived"), error];
     case 'quoted':
       return [
         h('div', { class: 'waiting', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), `Waiting for ${who} to approve ${rupees(job.finalQuote?.total)}`),
@@ -845,6 +943,7 @@ function dockFor(job) {
         error,
       ];
     case 'done':
+    case 'missed':
       return [h('a', { class: 'btn btn-ghost', href: '#' }, 'Back to my jobs')];
     default:
       return [error];
@@ -894,6 +993,32 @@ function priceForm(job) {
       ui.lines.length >= MAX_LINES ? `${MAX_LINES} lines at most` : 'Add a line',
     ),
     h('div', { class: 'total-row' }, h('span', { text: 'Total' }), h('output', { id: 'price-total', class: 'num', text: rupees(linesTotal()) })),
+    reasonField(job),
+  );
+}
+
+/** Above this total the customer is told why (the top of the range told on the call, plus 25%). */
+const needsReason = (job, total = linesTotal()) => ui.needReason || (Number.isFinite(job.priceReasonAbove) && job.priceReasonAbove > 0 && total > job.priceReasonAbove);
+
+function reasonField(job) {
+  const show = needsReason(job);
+  return h(
+    'label',
+    { class: 'field reason', id: 'price-reason', hidden: !show },
+    h('span', { class: 'field-label', text: 'Why is it higher?' }),
+    h('span', { class: 'sub', text: `Over ${rupees(job.priceReasonAbove)}, well above the price told on the call. The customer sees your reason.` }),
+    h('textarea', {
+      class: 'input',
+      rows: '2',
+      maxlength: '200',
+      placeholder: 'For example: the brake discs are worn too and need changing',
+      'aria-label': 'Why the price is higher',
+      dataset: { focusKey: 'price-reason' },
+      disabled: ui.busy,
+      oninput: (e) => {
+        ui.priceReason = e.target.value;
+      },
+    }, ui.priceReason),
   );
 }
 
@@ -982,6 +1107,9 @@ function updateTotal() {
   const total = linesTotal();
   const out = $('price-total');
   if (out) out.textContent = rupees(total);
+  const job = state.jobs && state.jobs.find((j) => j.id === ui.jobId);
+  const reason = $('price-reason');
+  if (reason && job) reason.hidden = !needsReason(job, total);
   const send = $('send-price');
   if (send && !ui.busy) send.textContent = sendLabel(total);
 }
@@ -1005,7 +1133,15 @@ function sendPrice(job) {
     items.push({ label, amount });
   }
   if (!items.length) return priceError('Add at least one line with a price.', 0, 'label');
-  send(job, 'final-quote', { items });
+  const total = items.reduce((sum, i) => sum + i.amount, 0);
+  const reason = ui.priceReason.replace(/\s+/g, ' ').trim();
+  if (needsReason(job, total) && !reason) {
+    setUi({ error: `Over ${rupees(job.priceReasonAbove)}: say why it is higher before you send it.`, needReason: true });
+    const el = document.querySelector('[data-focus-key="price-reason"]');
+    if (el) el.focus();
+    return;
+  }
+  send(job, 'final-quote', reason ? { items, reason } : { items });
 }
 
 function priceError(message, i, field) {
@@ -1020,31 +1156,17 @@ const DONE_TEXT = {
   arrived: (who) => `${cap(who)} can see you've arrived. Check the car, then send the price.`,
   done: (who, job) => (job.status === 'declined' ? 'Job closed.' : 'Job marked done.'),
   'final-quote': (who) => `Price sent. Waiting for ${who} to approve.`,
+  accept: () => 'Accepted. It’s on your list.',
+  decline: () => 'Sent back to the desk. They’ll give it to someone else.',
+  'not-here': (who) => `Marked as missed. ${cap(who)} can pick a new time in the app.`,
 };
 
 function move(job, status) {
   send(job, 'status', { status });
 }
 
-const cantMake = (busy) => h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => setUi({ confirming: 'release', error: '' }) }, "Can't make it");
-
-/** Hand the job back to the desk: it leaves this list. */
-async function release(job) {
-  if (ui.busy || !state.me) return;
-  setUi({ busy: true, error: '' });
-  try {
-    await api(`/api/mechanic/${enc(state.me.id)}/jobs/${enc(job.id)}/release`, { method: 'POST', body: { reason: ui.reason.trim() } });
-    discardBefore = fetchSeq + 1;
-    if (state.jobs) state.jobs = state.jobs.filter((j) => j.id !== job.id);
-    ui = freshUi();
-    toast('Handed back to the desk. They will find another mechanic or call the customer.');
-    location.hash = '';
-  } catch (err) {
-    if (handleAuth(err)) return;
-    setUi({ busy: false, error: err.message });
-  }
-  refreshJobs();
-}
+// "I can't make it": the job goes back to the desk (POST .../accept {accept: false, reason}).
+const cantMake = (busy) => h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => setUi({ confirming: 'release', error: '' }) }, 'I can’t make it');
 
 async function send(job, what, body) {
   if (ui.busy || !state.me) return;
@@ -1056,11 +1178,11 @@ async function send(job, what, body) {
     discardBefore = fetchSeq + 1; // anything already on its way back is older than this change
     applyJob(data.job);
     if (ui.jobId === jobId) ui = { ...freshUi(jobId), talkOpen: ui.talkOpen };
-    toast(DONE_TEXT[what === 'status' ? body.status : what](who, job));
+    toast(DONE_TEXT[what === 'status' ? body.status : what === 'accept' ? (body.accept ? 'accept' : 'decline') : what](who, job));
     if (state.screen === 'job' && ui.jobId === jobId) window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
     if (handleAuth(err)) return;
-    if (ui.jobId === jobId) Object.assign(ui, { busy: false, error: err.message });
+    if (ui.jobId === jobId) Object.assign(ui, { busy: false, error: err.message }, err.code === 'reason_needed' ? { needReason: true } : {});
     refreshJobs(); // the job may have moved on (the customer cancelled, approved…)
   } finally {
     if (ui.jobId === jobId) ui.busy = false;

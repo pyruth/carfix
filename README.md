@@ -20,7 +20,7 @@ npm install
 npm start
 ```
 
-Open **http://localhost:3000** in Chrome or Edge, enter a number and city once, press **Call CarFix**, allow the microphone and speak. The team's screens are at **/desk** and **/mechanic**. Without Supabase they sign in with the built-in emails (`desk@carfix.demo`, `mechanic1@carfix.demo` to `mechanic4@carfix.demo`) and `STAFF_PASSCODE` as the password; with Supabase, with the accounts `scripts/setup-staff.js` makes.
+Open **http://localhost:3000** in Chrome or Edge, enter your mobile number, press **Call CarFix**, allow the microphone and speak. The team's screens are at **/desk** and **/mechanic**. Without Supabase they sign in with the built-in emails (`desk@carfix.demo`; the desk team `meena@`, `sanjay@`, `anjali@`, `fatima@`, `thomas@`, `lakshmi@carfix.demo`; `mechanic1@carfix.demo` to `mechanic4@carfix.demo`) and `STAFF_PASSCODE` as the password; with Supabase, with the accounts `scripts/setup-staff.js` makes.
 
 With no keys, the whole call still works on the built-in rules and the browser's own voice. To switch on Claude and Sarvam, copy `.env.example` to `.env`, add your keys, and restart.
 
@@ -69,13 +69,13 @@ The AI never writes these answers itself: it only picks which approved answer fi
 | A city with no partner garages yet | Transferred to a person |
 | Off topic twice, or the call reaches 20 replies | Transferred to a person |
 
-During a transfer the call stays open and the phone shows what was shared. Someone on the service desk presses **Take this call**, and the phone shows they are on the line. If nobody takes it within 45 seconds, the caller is told the team will call back.
+During a transfer the caller hears hold music and a waiting line every 20 seconds, and the phone shows what was shared. The call is offered first to a free person on the desk who speaks the caller's language (after 45 seconds, or for an emergency, to everyone free); they press **Take this call** and talk to the caller on the line. If nobody is at the desk, or nobody has taken it after 20 minutes, the caller is told the team will call them back and the call ends; it waits in the desk's callbacks list.
 
 ## Three screens
 
-- **The customer app** (`/`). Sign up once with a number and city, then call. After the call: the booking with the mechanic's first name, the exact spot, a calendar to move the time, the price, the final price to approve, and incoming reminder calls. On a phone it fills the screen; on a laptop it sits in a phone frame.
-- **The service desk** (`/desk`, signed in). Live calls as they happen, calls handed to a person (with **Take this call**), every booking with its status, reminder calls ("Call now"), and the "not serviceable now" list of cities to open next.
-- **The mechanic app** (`/mechanic`, each mechanic signs in to their own jobs). See today's and upcoming jobs with the customer's spot and what they said, then **On my way**, **Arrived**, and the final price, which goes straight to the customer's app.
+- **The customer app** (`/`). Enter your mobile number first (no code yet: a demo); the same number on any phone shows the same bookings and past calls. Then press Call and talk. On the call: live captions and a "Book this visit?" card you can tap instead of saying yes, mute, type, and a hand-over to a person (hold music while you wait; if nobody is free, or after 20 minutes, "we'll call you back" and the call ends). If the line drops, "Call again" carries on the same call. After booking: the exact spot (one tap to share location), then the booking as it moves along (on the way, the final price against the usual price to approve, the bill), a sheet to move the time, cancel or decline, messages from the team with what to do next, and incoming reminder calls. On a phone it fills the screen; on a laptop it sits in a phone frame.
+- **The service desk** (`/desk`). Each person on the team signs in with their own email and password. Needs you (callers waiting on hold go first to a free person who speaks their language; callbacks to make; mechanics who can't make it), the call workspace to book a handed-over call, live calls, the bookings board (reassign, reschedule, cancel, reminder calls), not serviceable, all calls, analytics, AI and cost, the team, and the desk's settings (minimum notice).
+- **The mechanic app** (`/mechanic`, each mechanic signs in to their own jobs). Accept the job or say "I can't make it", see today's and upcoming jobs with the customer's spot, what they said and the car's history, then **On my way**, **Arrived** (or **Customer not here**), and the final price (a reason when it is far above the usual range), which goes straight to the customer's app.
 
 All three update live (server-sent events), with a slower refresh as a fallback.
 
@@ -213,7 +213,7 @@ SWEEP_MAX_USD=1 npm run sweep    # a lower spend limit
 - **A real phone number.** The call runs in a web page. A production version would sit behind a telephone line (for example Exotel or Twilio) using the same server.
 - **Real garages and prices.** Garages, ratings and prices are sample data. Real ones would come from partner garages' rate cards, and every mechanic's final price would make the next estimate more accurate.
 - **Real messages.** The booking lives in the CarFix app; "Send it on WhatsApp" is marked coming soon. WhatsApp needs Meta business verification, and Indian SMS needs DLT registration.
-- **Verifying the number.** Sign-up takes the number on trust (no OTP yet).
+- **Verifying the number.** The number is taken on trust (no OTP yet): typing a number on the first screen opens that number's bookings and past calls on this phone.
 - **Paying in the app.** The ₹299 visit fee and the repair are paid at the visit.
 - **Interrupting the assistant by voice.** Tap the circle to skip a reply, or type.
 - **Keeping the free host awake.** The free Render plan sleeps when nobody has visited for a while, so the first visit after that can take about 50 seconds to load. On finale day (13 Dec 2026), `.github/workflows/keep-awake.yml` pings the link every 10 minutes; set the `CARFIX_URL` repository variable to the live link. A ping fails, and GitHub emails the repo owner, if `/api/health` says Claude or Sarvam is not `on` (rejected key, used-up credit or the daily limit).

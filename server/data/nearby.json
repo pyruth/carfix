@@ -1,0 +1,17 @@
+{
+  "_note": "Places callers name that are not one of our areas, and the area whose garages cover them. The desk shows these when a search finds no area. Add only places you are sure of.",
+  "places": [
+    { "names": ["Halasuru", "Ulsoor", "ಹಲಸೂರು"], "area": "Indiranagar", "city": "bengaluru" },
+    { "names": ["Domlur", "ದೊಮ್ಮಲೂರು"], "area": "Indiranagar", "city": "bengaluru" },
+    { "names": ["Ejipura", "Viveknagar"], "area": "Koramangala", "city": "bengaluru" },
+    { "names": ["Madiwala"], "area": "BTM Layout", "city": "bengaluru" },
+    { "names": ["Bommanahalli"], "area": "HSR Layout", "city": "bengaluru" },
+    { "names": ["Kadugodi", "Hope Farm"], "area": "Whitefield", "city": "bengaluru" },
+    { "names": ["Sarjapur Road"], "area": "Bellandur", "city": "bengaluru" },
+    { "names": ["Basavanagudi"], "area": "Jayanagar", "city": "bengaluru" },
+    { "names": ["Kumaraswamy Layout"], "area": "Banashankari", "city": "bengaluru" },
+    { "names": ["Sahakara Nagar"], "area": "Hebbal", "city": "bengaluru" },
+    { "names": ["Sadashivanagar"], "area": "Malleshwaram", "city": "bengaluru" },
+    { "names": ["Vijayanagar"], "area": "Rajajinagar", "city": "bengaluru" }
+  ]
+}

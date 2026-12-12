@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 
 const SECRET = 'sb_secret_test_0123456789';
 const PUBLISHABLE = 'sb_publishable_test_0123456789';
-const KEYS = { customers: 'id', sessions: 'token_hash', bookings: 'id', calls: 'id', not_serviceable: 'id', staff: 'email', settings: 'key' };
+const KEYS = { customers: 'id', sessions: 'token_hash', bookings: 'id', calls: 'id', not_serviceable: 'id', staff: 'email', settings: 'key', area_aliases: 'key' };
 
 function fakeJwt(sub, email, expSec) {
   const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');

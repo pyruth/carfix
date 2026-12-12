@@ -11,9 +11,11 @@
  *   GET  /api/config                 brand, languages, cities, which brain and voice are on
  *
  * The customer (header x-customer-token, from sign-up)
- *   POST /api/me                     {phone?, name?, city, otherCity?} -> {customer, token}
+ *   POST /api/me                     {phone?, name?, city?, otherCity?} -> {customer, token}: the app asks for the
+ *                                    number first; the same number signs back in to the same account
  *   GET  /api/me                     the customer, their bookings and past calls (the same on every
  *                                    device signed in with the same number)
+ *   POST /api/me/details             {phone?, name?}: change the name (or add a number to an account made without one)
  *   GET  /api/me/events?token=       live updates (server-sent events), and reminder rings
  *   GET  /api/me/bookings/:id/times  free visit windows: ?from=YYYY-MM-DD&days=7
  *   POST /api/me/bookings/:id/spot   {address?, landmark?, lat?, lng?}
@@ -32,21 +34,44 @@
  *   POST /api/call/hangup            {callId}
  *   GET  /api/call/status?callId=    whether a person has joined a handed-over call
  *
- * Staff sign-in (server/staff.js): email and password through Supabase Auth. Then
- * header x-staff-token (or ?staff_token= for live updates). The desk sees everything;
- * a mechanic only their own jobs. Without Supabase, x-staff-pass (STAFF_PASSCODE) still works.
- *   POST /api/staff/login            {email, password}      -> {role, mechanicId, displayName, token, expiresAt, refreshToken}
+ * Staff sign-in (server/staff.js): email and password through Supabase Auth, for
+ * every desk person and every mechanic. Then header x-staff-token (or ?staff_token=
+ * for live updates). The desk sees everything; a mechanic only their own jobs.
+ * Without Supabase, the built-in emails take STAFF_PASSCODE as the password, and
+ * x-staff-pass (STAFF_PASSCODE) still works for screens that need no person.
+ *   POST /api/staff/login            {email, password}      -> {role, mechanicId, displayName, person?, token, expiresAt, refreshToken}
  *   POST /api/staff/refresh          {refreshToken}         -> the same, with a fresh token
  *   POST /api/staff/logout
- *   GET  /api/staff/me               who the token belongs to
+ *   GET  /api/staff/me               who the token belongs to (a desk person: person {id, name, lead, speaks})
+ *
+ * The desk team (server/team.js): each desk person is their own staff account.
+ *   GET  /api/desk/people            the team: names, languages, who is free
+ *   POST /api/desk/signin            {available}            on the desk now (after /api/staff/login)
+ *   POST /api/desk/status            {status: available | away, awayUntil?}
+ *   POST /api/desk/signout           off the desk (the sign-in stays)
  *
  * The desk
- *   GET  /api/desk                   calls, bookings, "not serviceable now", numbers
+ *   GET  /api/desk                   calls (each handed-over one with who it goes to), bookings, the team,
+ *                                    callbacks, settings, holds, numbers
  *   GET  /api/desk/events?staff_token=  live updates
- *   POST /api/desk/take              {callId}               a person takes a handed-over call
+ *   POST /api/desk/take              {callId}               take a handed-over call: you ring the caller
+ *   POST /api/desk/pass              {callId, to}           give it to a teammate instead
+ *   POST /api/desk/release           {callId}               put it back, untaken
+ *   POST /api/desk/close             {callId, outcome, note} finished without a booking
+ *   GET  /api/desk/areas?q=&city=    our areas matching what the caller said
+ *   GET  /api/desk/times?city=&area=&zone=&from=&days=   windows, and the mechanic the assistant would pick
+ *   GET  /api/desk/choices?city=&area=&zone=&date=&hour=&booking= every free mechanic for one window
+ *   GET  /api/desk/estimate?codes=&segment=&city=        the price range the caller hears
+ *   POST /api/desk/book              {callId, codes, car, city, area, spot, note, date, startHour, mechanicId, phone?}
+ *   POST /api/desk/teach             {alias, area, city}    a place name for the assistant; a lead approves it
+ *   POST /api/desk/aliases           {key, approve}         (desk leads)
+ *   POST /api/desk/reassign          {bookingId, mechanicId}  a mechanic can't make it: give it to another
+ *   POST /api/desk/reschedule        {bookingId, date, startHour}
+ *   GET  /api/desk/analytics?range=  today | week | month
+ *   GET  /api/desk/ai                spend and tokens today
+ *   GET  /api/desk/routing           who answers each step, and how long it takes
  *   POST /api/desk/remind            {bookingId}            ring the customer's app: the reminder call
  *   POST /api/desk/cancel            {bookingId}
- *   POST /api/desk/bookings/:id/assign {mechanicId}         give a job to a free mechanic
  *   POST /api/desk/bookings/:id/desk-request-done           the desk called back a customer who pressed "Talk to the desk"
  *   GET  /api/desk/settings          {settings: {minNoticeMinutes, updatedAt, updatedBy}}
  *   PUT  /api/desk/settings          {minNoticeMinutes} (0 to 1440): applies at once, announced live (POST works too)
@@ -58,11 +83,12 @@
  * A mechanic (their own id only)
  *   GET  /api/mechanic/:id/jobs      one mechanic's jobs (the desk may look too)
  *   GET  /api/mechanic/:id/events?staff_token=
+ *   POST /api/mechanic/:id/jobs/:bookingId/accept       {accept: true | false, reason?}  false: "I can't make it",
+ *                                    back to the desk to reassign (within 3 hours of the visit: urgent, customer told)
  *   POST /api/mechanic/:id/jobs/:bookingId/status       {status: on_the_way | arrived | done}
  *   POST /api/mechanic/:id/jobs/:bookingId/final-quote  {items: [{label, amount}], reason?}  over 25% above the range
  *                                    needs a reason: else 400 {code: 'reason_needed', limit}
  *   POST /api/mechanic/:id/jobs/:bookingId/not-here     {note?}  customer not there: the booking becomes "missed"
- *   POST /api/mechanic/:id/jobs/:bookingId/release      {reason?}  "can't make it": back to the desk
  *
  * Voice socket (server/voice/, protocol in contracts/voice-socket.md)
  *   POST /api/voice/sessions         {role, lang, ringId?, deskUser?} -> {sessionId, wsUrl, token, expiresAt}
@@ -93,12 +119,16 @@ const budget = require('./budget');
 const brain = require('./brain');
 const bookings = require('./bookings');
 const live = require('./live');
+const staff = require('./staff');
+const insights = require('./insights');
 const { LANGUAGES } = require('./phrases');
 const pricing = require('./pricing');
 const voice = require('./voice/session');
-const staff = require('./staff');
+const team = require('./team');
 const sync = require('./sync');
 const { createClient } = require('./supabase');
+
+const { catalogue } = pricing;
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MAX_JSON_BYTES = 16 * 1024;
@@ -268,6 +298,22 @@ async function needStaff(req, url, need = 'desk') {
   return { role: 'team' };
 }
 
+/**
+ * The desk person signed in on this screen (server/team.js), from their own
+ * staff account. Marks them as on the desk. The shared passcode (no Supabase)
+ * is not a person: routes that need one answer 401 sign_in.
+ */
+async function needPerson(req, url) {
+  const who = await needStaff(req, url, 'desk');
+  const person = team.personFor(who);
+  if (!person) throw new HttpError(401, 'Sign in to the desk with your own email.', 'sign_in');
+  team.seen(person.id);
+  return person;
+}
+
+/** A desk person as their own screen sees them. */
+const personCard = (p) => ({ id: p.id, name: p.name, lead: Boolean(p.lead), speaks: p.speaks, speaksNames: p.speaks.map((l) => team.LANGUAGE_NAMES[l] || l), shift: p.shift || null });
+
 /** A result from bookings.js: { error, status } becomes an error reply. */
 function ok(result) {
   if (result && result.error) throw new HttpError(result.status || 409, result.error);
@@ -376,6 +422,36 @@ function deskOverview() {
   for (const c of inMemory) byId.set(c.callId, c);
   const calls = [...byId.values()].sort((a, b) => b.startedAt - a.startedAt);
   const all = bookings.allBookings();
+
+  // Who is on the desk, and whose screen each handed-over call rings.
+  const now = Date.now();
+  const open = calls.filter((c) => c.status === 'handoff' && c.takenBy && !(c.desk && c.desk.outcome) && now - (c.takenBy.at || 0) < 2 * 3600 * 1000);
+  // A person on the live line with a caller (the voice queue) is on a call too.
+  const tickets = ticketsByCall();
+  const onLine = [];
+  for (const [callId, t] of tickets) {
+    const p = t.state === 'connected' && team.personByEmail(t.deskUser);
+    const c = p && calls.find((x) => x.callId === callId);
+    if (p && !open.some((o) => o.takenBy.id === p.id)) onLine.push({ takenBy: { id: p.id }, callId, takenAt: now - (t.waitedMs || 0), caller: (c && c.customer && c.customer.name) || 'Caller', job: c && c.job ? c.job.name : null });
+  }
+  const people = team.team(
+    [
+      ...open.map((c) => ({ takenBy: c.takenBy, callId: c.callId, takenAt: c.takenBy.at, caller: (c.customer && c.customer.name) || 'Caller', job: c.job ? c.job.name : null })),
+      ...onLine,
+    ],
+    now,
+  );
+  for (const c of calls) {
+    if (c.status !== 'handoff') continue;
+    // The caller may have added their number on the handover screen since.
+    if (c.customer && c.customer.id && !c.customer.phone) {
+      const fresh = bookings.getCustomer(c.customer.id);
+      if (fresh && fresh.phone) c.customer = { ...c.customer, phone: fresh.phone, name: c.customer.name || fresh.name || null };
+    }
+    const t = tickets.get(c.callId) || null;
+    c.ticket = t ? { ticketId: t.ticketId, state: t.state, waitedMs: t.waitedMs, deskUser: t.deskUser || null, position: t.position } : null;
+    c.route = team.route(c, people, now, { ticket: t, holdMaxMs: holdMaxMs() });
+  }
   const inbound = calls.filter((c) => c.kind !== 'reminder');
   const count = (status) => inbound.filter((c) => c.status === status).length;
   const finished = inbound.filter((c) => c.status !== 'in_progress' && c.status !== 'abandoned');
@@ -400,6 +476,16 @@ function deskOverview() {
     settings: bookings.getSettings(),
     ...callbackLists(),
     holds: bookings.activeHolds(),
+    people,
+    team: insights.team(people, calls, now),
+    today: insights.today(calls, now),
+    aliases: bookings.allAliases(),
+    jobs: catalogue.jobs.map((j) => ({ code: j.code, name: pricing.jobName(j.code, 'en'), kind: j.kind, where: j.where })),
+    cities: catalogue.cities.map((c) => ({ id: c.id, name: c.name.en })),
+    // Waiting for a person (voice-v2): hold music on the call; nobody on the desk, or this
+    // long on hold, and the caller is told we'll call back. The best person is offered it first.
+    holdMaxMinutes: holdMaxMs() / 60000,
+    offerFirstSeconds: team.OFFER_FIRST_MS / 1000,
   };
 }
 
@@ -414,16 +500,18 @@ function ticketRow(t, packet) {
   const customer = p.customer || null;
   return {
     ticketId: t.ticketId,
-    callId: t.callId || p.callId || null,
+    callId: (p && p.callId) || t.callId || null,
     state: t.state,
     kind: t.kind,
     urgent: t.urgent,
     lang: t.lang,
+    language: team.LANGUAGE_NAMES[t.lang] || t.lang || null,
     phone: (customer && customer.phone) || null,
     name: (customer && customer.name) || null,
     problem: p.summary || p.problem || (p.job && p.job.name) || null,
     calledAt: p.startedAt || null,
     waitedMs: t.waitedMs,
+    deskUser: t.deskUser || null,
     done: callbacksDone.get(t.ticketId) || null,
   };
 }
@@ -438,6 +526,44 @@ function callbackLists() {
   callbacks.sort((a, b) => Boolean(a.done) - Boolean(b.done) || b.urgent - a.urgent);
   return { callbacks, waiting: list.filter((t) => t.state === 'waiting').map(row) };
 }
+
+/** The voice queue's ticket for each call.js call (by the call id in its packet), newest first. */
+function ticketsByCall() {
+  const queue = voiceGateway && voiceGateway.queue;
+  const out = new Map();
+  if (!queue) return out;
+  for (const t of queue.list()) {
+    const full = queue.get(t.ticketId);
+    const callId = (full && full.packet && full.packet.callId) || null;
+    if (callId && !out.has(callId)) out.set(callId, t);
+  }
+  return out;
+}
+
+/** The hold limit the voice queue uses (CARFIX_HOLD_MAX_MIN, 20 minutes). */
+const holdMaxMs = () => (voiceGateway && voiceGateway.queue && voiceGateway.queue.timings.callbackAfterMs) || 20 * 60 * 1000;
+
+/**
+ * Change a handed-over call from the desk: the one in memory, or its saved
+ * copy after a restart. `move` returns an error message, or null.
+ */
+function onHandedCall(callId, move) {
+  const live = call.getCall(callId);
+  if (live) {
+    const err = move(live);
+    if (err) throw new HttpError(409, err);
+    return track(call.deskView(live));
+  }
+  const saved = bookings.savedCall(callId);
+  if (!saved) throw new HttpError(404, 'Call not found');
+  const view = saved.view;
+  const err = move(view);
+  if (err) throw new HttpError(409, err);
+  bookings.saveCall(view, saved.customerId);
+  return view;
+}
+
+const areaFrom = (q) => (q('area') ? { name: q('area').slice(0, 60), zone: q('zone').slice(0, 20) || null } : null);
 
 async function route(req, res) {
   const url = new URL(req.url, 'http://localhost');
@@ -489,6 +615,15 @@ async function route(req, res) {
       calls: bookings.callsForCustomer(c.id),
       ring: bookings.activeRing(c.id),
     });
+  }
+
+  if (is('POST', '/api/me/details')) {
+    limit(req, 'account');
+    const c = needCustomer(req, url);
+    const body = await readJson(req);
+    const result = ok(bookings.updateCustomer(c.id, { phone: body.phone, name: body.name }));
+    call.updateCaller(result.customer.id, { phone: result.customer.phone, name: result.customer.name });
+    return sendJson(res, 200, result);
   }
 
   if (is('GET', '/api/me/events')) {
@@ -568,7 +703,10 @@ async function route(req, res) {
     const audio = await readBody(req, MAX_AUDIO_BYTES);
     if (audio.length < 1000) return sendJson(res, 200, { text: '', lang: null });
     try {
+      const heardStart = Date.now();
       const heard = await speech.transcribe(audio);
+      c.hearMs.push(Date.now() - heardStart);
+      if (c.hearMs.length > 60) c.hearMs.shift();
       const lang = heard.probability == null || heard.probability >= 0.5 ? heard.language : null;
       c.lastHeard = { text: heard.text, lang };
       // 16 kHz, 16-bit mono: 32,000 bytes a second.
@@ -611,7 +749,18 @@ async function route(req, res) {
     const sentence = speech.splitSentences(reply.text)[Number(q('part') || 0)];
     if (!sentence) throw new HttpError(404, 'No such part of the reply.');
     try {
+      const spokeStart = Date.now();
       const audio = await speech.synthesize(sentence, reply.lang);
+      const spoken = call.getCall(q('callId'));
+      if (spoken) {
+        if (audio.cached) spoken.savedLetters += sentence.length;
+        else {
+          const model = speech.voiceFor(reply.lang).model;
+          spoken.spoken[model] = (spoken.spoken[model] || 0) + sentence.length;
+          spoken.speakMs.push(Date.now() - spokeStart);
+          if (spoken.speakMs.length > 60) spoken.speakMs.shift();
+        }
+      }
       return send(res, 200, audio.data, {
         'content-type': audio.mime,
         'content-length': audio.data.length,
@@ -647,14 +796,19 @@ async function route(req, res) {
     limit(req, 'login');
     const body = await readJson(req);
     const email = String(body.email || '').trim().toLowerCase().slice(0, 200);
-    if (email && !limits.allow(`email:${email}`, 'login')) throw new HttpError(429, 'Too many sign-in attempts. Wait a minute and try again.');
-    return sendJson(res, 200, await staffCall(() => staff.login(email, body.password)));
+    if (email && !limits.allow(`email:${email}`, 'loginEmail')) throw new HttpError(429, 'Too many sign-in attempts. Wait a minute and try again.');
+    const signedIn = await staffCall(() => staff.login(email, body.password));
+    const person = team.personFor({ ...signedIn, email: signedIn.email });
+    const { profile, ...rest } = signedIn; // eslint-disable-line no-unused-vars
+    return sendJson(res, 200, { ...rest, ...(person ? { person: personCard(person) } : {}) });
   }
 
   if (is('POST', '/api/staff/refresh')) {
     limit(req, 'login');
     const body = await readJson(req);
-    return sendJson(res, 200, await staffCall(() => staff.refresh(body.refreshToken)));
+    const { profile, ...rest } = await staffCall(() => staff.refresh(body.refreshToken)); // eslint-disable-line no-unused-vars
+    const person = team.personFor({ ...rest, profile });
+    return sendJson(res, 200, { ...rest, ...(person ? { person: personCard(person) } : {}) });
   }
 
   if (is('POST', '/api/staff/logout')) {
@@ -665,40 +819,228 @@ async function route(req, res) {
   if (is('GET', '/api/staff/me')) {
     limit(req, 'desk');
     const who = await needStaff(req, url, 'any');
-    return sendJson(res, 200, { role: who.role, mechanicId: who.mechanicId || null, displayName: who.displayName || null, email: who.email || null });
+    const person = team.personFor(who);
+    return sendJson(res, 200, { role: who.role, mechanicId: who.mechanicId || null, displayName: who.displayName || null, email: who.email || null, ...(person ? { person: personCard(person) } : {}) });
   }
 
   /* ---------- the service desk ---------- */
 
   if (is('GET', '/api/desk')) {
     limit(req, 'desk');
-    await needStaff(req, url, 'desk');
+    const who = await needStaff(req, url, 'desk');
+    const person = team.personFor(who);
+    if (person) team.seen(person.id); // a desk screen checking in keeps its person on the desk
     return sendJson(res, 200, deskOverview());
   }
 
   if (is('GET', '/api/desk/events')) {
     limit(req, 'desk');
-    await needStaff(req, url, 'desk');
+    const who = await needStaff(req, url, 'desk');
+    const person = team.personFor(who);
+    if (person) {
+      team.streamOpened(person.id);
+      req.on('close', () => team.streamClosed(person.id));
+    }
     return live.subscribe(req, res, { role: 'desk', headers: SECURITY_HEADERS });
   }
 
-  if (is('POST', '/api/desk/take')) {
+  /* ---------- the desk: people ---------- */
+
+  if (is('GET', '/api/desk/people')) {
     limit(req, 'desk');
     await needStaff(req, url, 'desk');
+    return sendJson(res, 200, { people: team.team([], Date.now()).map((p) => ({ id: p.id, name: p.name, lead: p.lead, speaks: p.speaksNames, state: p.state })) });
+  }
+
+  if (is('POST', '/api/desk/signin')) {
+    limit(req, 'desk');
+    const person = await needPerson(req, url);
     const body = await readJson(req);
-    const taken = call.takeCall(body.callId);
-    if (taken.status === 404) {
-      // No longer in memory (a restart): take the saved call, so it leaves "Needs a person".
-      const saved = bookings.savedCall(body.callId);
-      if (!saved) throw new HttpError(404, 'Call not found');
-      if (saved.view.status !== 'handoff') throw new HttpError(409, 'This call was not handed over');
-      const agent = { ...saved.view, agentJoinedAt: saved.view.agentJoinedAt || Date.now() };
-      bookings.saveCall(agent, saved.customerId);
-      return sendJson(res, 200, { agent });
+    team.signIn(person.id, body.available !== false);
+    bookings.events.emit('change', { type: 'people', at: Date.now() });
+    return sendJson(res, 200, { person: personCard(person) });
+  }
+
+  if (is('POST', '/api/desk/status')) {
+    limit(req, 'desk');
+    const person = await needPerson(req, url);
+    const body = await readJson(req);
+    team.setStatus(person.id, body.status === 'away' ? 'away' : 'available', Number(body.awayUntil) || null);
+    bookings.events.emit('change', { type: 'people', at: Date.now() });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (is('POST', '/api/desk/signout')) {
+    limit(req, 'desk');
+    const who = await needStaff(req, url, 'desk');
+    const person = team.personFor(who);
+    if (person) team.signOut(person.id);
+    bookings.events.emit('change', { type: 'people', at: Date.now() });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  /* ---------- the desk: handed-over calls ---------- */
+
+  if (is('POST', '/api/desk/take')) {
+    limit(req, 'desk');
+    const who = await needStaff(req, url, 'desk');
+    const person = team.personFor(who) || { id: 'desk', name: 'The desk' };
+    const body = await readJson(req);
+    const agent = onHandedCall(String(body.callId || ''), (rec) => call.deskMoves.take(rec, person));
+    return sendJson(res, 200, { agent });
+  }
+
+  if (is('POST', '/api/desk/pass')) {
+    limit(req, 'desk');
+    const person = await needPerson(req, url);
+    const body = await readJson(req);
+    const to = team.getPerson(body.to);
+    if (!to || to.id === person.id) throw new HttpError(400, 'Pick a teammate.');
+    const agent = onHandedCall(String(body.callId || ''), (rec) => call.deskMoves.pass(rec, person, to));
+    return sendJson(res, 200, { agent });
+  }
+
+  if (is('POST', '/api/desk/release')) {
+    limit(req, 'desk');
+    const person = await needPerson(req, url);
+    const body = await readJson(req);
+    const agent = onHandedCall(String(body.callId || ''), (rec) => call.deskMoves.release(rec, person));
+    return sendJson(res, 200, { agent });
+  }
+
+  if (is('POST', '/api/desk/close')) {
+    limit(req, 'desk');
+    const person = await needPerson(req, url);
+    const body = await readJson(req);
+    const OUTCOMES = ['no_booking', 'no_answer', 'not_car', 'duplicate', 'call_later'];
+    const outcome = OUTCOMES.includes(body.outcome) ? body.outcome : 'no_booking';
+    const agent = onHandedCall(String(body.callId || ''), (rec) => call.deskMoves.close(rec, person, outcome, body.note));
+    team.callFinished(person.id);
+    return sendJson(res, 200, { agent });
+  }
+
+  if (is('GET', '/api/desk/areas')) {
+    limit(req, 'desk');
+    await needPerson(req, url);
+    const city = q('city') || null;
+    if (!q('q')) return sendJson(res, 200, { areas: city ? bookings.cityAreas(city) : [], covers: null });
+    return sendJson(res, 200, bookings.searchAreas(q('q').slice(0, 60), city));
+  }
+
+  if (is('GET', '/api/desk/times')) {
+    limit(req, 'desk');
+    await needPerson(req, url);
+    return sendJson(res, 200, bookings.deskWindows({ city: q('city'), area: areaFrom(q), from: q('from') || null, days: Number(q('days')) || 2 }));
+  }
+
+  if (is('GET', '/api/desk/estimate')) {
+    limit(req, 'desk');
+    await needPerson(req, url);
+    const codes = q('codes').split(',').filter(Boolean).slice(0, 3);
+    return sendJson(res, 200, { estimate: bookings.estimate({ codes, segment: q('segment') || undefined, city: q('city') }) });
+  }
+
+  if (is('GET', '/api/desk/choices')) {
+    limit(req, 'desk');
+    await needPerson(req, url);
+    return sendJson(res, 200, { mechanics: bookings.mechanicChoices({ city: q('city'), area: areaFrom(q), date: q('date'), startHour: Number(q('hour')), exceptBookingId: q('booking') || null }) });
+  }
+
+  if (is('POST', '/api/desk/book')) {
+    limit(req, 'desk');
+    const person = await needPerson(req, url);
+    const body = await readJson(req);
+    const callId = String(body.callId || '');
+    const rec = call.getCall(callId) || (bookings.savedCall(callId) || {}).view;
+    if (!rec) throw new HttpError(404, 'Call not found');
+    if (rec.status !== 'handoff') throw new HttpError(409, 'This call was not handed over');
+    if (rec.booking) throw new HttpError(409, `Already booked: ${rec.booking.id}`);
+    if (rec.takenBy && rec.takenBy.id !== person.id) throw new HttpError(409, `${rec.takenBy.name} has this call`);
+    const codes = (Array.isArray(body.codes) ? body.codes : []).map(String).slice(0, 3);
+    // A number taken on the phone is saved to their account too, as if they typed it in the app.
+    let customerId = rec.customer ? rec.customer.id : null;
+    if (customerId && body.phone && !rec.customer.phone) {
+      const saved = bookings.updateCustomer(customerId, { phone: body.phone });
+      if (saved.error) throw new HttpError(saved.status || 400, saved.error);
+      customerId = saved.customer.id;
+      call.updateCaller(customerId, { phone: saved.customer.phone, name: saved.customer.name });
+      if (customerId !== rec.customer.id) call.updateCaller(rec.customer.id, { phone: saved.customer.phone, name: saved.customer.name });
     }
-    const result = ok(taken);
-    track(result.agent);
-    return sendJson(res, 200, result);
+    const result = bookings.createBooking({
+      source: 'desk',
+      by: person.name,
+      callId,
+      lang: rec.languageId || rec.lang || 'en',
+      customer: { id: customerId, name: body.name || (rec.customer && rec.customer.name), phone: body.phone || (rec.customer && rec.customer.phone) },
+      problem: rec.problem || rec.problemText || '',
+      summary: rec.summary || rec.problemSummary || null,
+      transcript: rec.transcript || [],
+      codes,
+      car: { name: String(body.car?.name || ''), segment: ['hatchback', 'sedan', 'suv'].includes(body.car?.segment) ? body.car.segment : undefined },
+      city: String(body.city || ''),
+      area: { name: String(body.area?.name || ''), zone: body.area?.zone || null },
+      spot: body.spot,
+      note: body.note,
+      slot: { date: String(body.date || ''), startHour: Number(body.startHour), mechanicId: body.mechanicId ? String(body.mechanicId) : undefined },
+    });
+    if (result.error === 'slot_taken') throw new HttpError(409, 'That time was just taken. Pick another.');
+    if (result.error === 'no_job') throw new HttpError(400, 'Pick what needs fixing.');
+    if (result.error === 'not_served') throw new HttpError(400, 'Pick one of our areas.');
+    if (result.error) throw new HttpError(400, 'Pick a time from the list.');
+    const b = result.booking;
+    const mechanic = bookings.getMechanic(b.mechanicId);
+    const agent = onHandedCall(callId, (r) => call.deskMoves.booked(r, person, b, mechanic));
+    team.callFinished(person.id);
+    return sendJson(res, 200, { booking: bookings.deskView(b), agent });
+  }
+
+  if (is('POST', '/api/desk/teach')) {
+    limit(req, 'desk');
+    const person = await needPerson(req, url);
+    const body = await readJson(req);
+    return sendJson(res, 200, ok(bookings.teachArea({ alias: body.alias, area: body.area, city: body.city, by: person.name })));
+  }
+
+  if (is('POST', '/api/desk/aliases')) {
+    limit(req, 'desk');
+    const person = await needPerson(req, url);
+    if (!person.lead) throw new HttpError(403, 'A desk lead approves these.');
+    const body = await readJson(req);
+    return sendJson(res, 200, ok(bookings.approveAlias(body.key, person.name, body.approve !== false)));
+  }
+
+  if (is('POST', '/api/desk/reassign')) {
+    limit(req, 'desk');
+    const person = await needPerson(req, url);
+    const body = await readJson(req);
+    return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.reassign(String(body.bookingId || ''), String(body.mechanicId || ''), person.name)).booking) });
+  }
+
+  if (is('POST', '/api/desk/reschedule')) {
+    limit(req, 'desk');
+    await needPerson(req, url);
+    const body = await readJson(req);
+    return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.reschedule(String(body.bookingId || ''), { date: body.date, startHour: Number(body.startHour) }, 'desk')).booking) });
+  }
+
+  /* ---------- the desk: numbers ---------- */
+
+  if (is('GET', '/api/desk/analytics')) {
+    limit(req, 'desk');
+    await needPerson(req, url);
+    return sendJson(res, 200, insights.analytics(['today', 'week', 'month'].includes(q('range')) ? q('range') : 'week'));
+  }
+
+  if (is('GET', '/api/desk/ai')) {
+    limit(req, 'desk');
+    await needPerson(req, url);
+    return sendJson(res, 200, insights.aiCost());
+  }
+
+  if (is('GET', '/api/desk/routing')) {
+    limit(req, 'desk');
+    await needPerson(req, url);
+    return sendJson(res, 200, insights.routing());
   }
 
   if (is('POST', '/api/desk/remind')) {
@@ -714,14 +1056,6 @@ async function route(req, res) {
     await needStaff(req, url, 'desk');
     const body = await readJson(req);
     return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.cancel(String(body.bookingId || ''), 'desk')).booking) });
-  }
-
-  m = /^\/api\/desk\/bookings\/(CF\d{4,8})\/assign$/.exec(pathname);
-  if (m && req.method === 'POST') {
-    limit(req, 'desk');
-    await needStaff(req, url, 'desk');
-    const body = await readJson(req);
-    return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.assignMechanic(m[1], String(body.mechanicId || ''), 'desk')).booking) });
   }
 
   m = /^\/api\/desk\/bookings\/(CF\d{4,8})\/desk-request-done$/.exec(pathname);
@@ -782,7 +1116,7 @@ async function route(req, res) {
     return sendJson(res, 200, { mechanic: card, jobs: bookings.bookingsForMechanic(mech.id) });
   }
 
-  m = /^\/api\/mechanic\/([\w-]{1,80})\/jobs\/(CF\d{4,8})\/(status|final-quote|release|not-here)$/.exec(pathname);
+  m = /^\/api\/mechanic\/([\w-]{1,80})\/jobs\/(CF\d{4,8})\/(status|final-quote|accept|not-here)$/.exec(pathname);
   if (m && req.method === 'POST') {
     limit(req, 'desk'); // staff actions have their own allowance, apart from callers' turns
     await needStaff(req, url, { mechanicId: m[1] });
@@ -791,8 +1125,8 @@ async function route(req, res) {
     const result =
       what === 'status'
         ? bookings.mechanicStatus(id, mechanicId, String(body.status || ''))
-        : what === 'release'
-          ? bookings.releaseJob(id, mechanicId, body.reason)
+        : what === 'accept'
+          ? bookings.acceptJob(id, mechanicId, body.accept !== false, body.reason)
           : what === 'not-here'
             ? bookings.customerNotHere(id, mechanicId, body.note)
             : bookings.sendFinalQuote(id, mechanicId, body.items, body.reason);
@@ -846,7 +1180,9 @@ const server = http.createServer((req, res) => {
 
 // WebSocket upgrades on /v1/session. Calls over the socket run the same dialogue
 // as /api/call/* (call.js) unless CARFIX_VOICE_ENGINE says otherwise.
-const voiceGateway = voice.attach(server, { createConductor: voiceEngine(), visitorOf: clientIp });
+// A caller waiting for a person is offered first to one free desk person who speaks
+// their language (server/team.js); after 45 seconds, or for an emergency, to everyone free.
+const voiceGateway = voice.attach(server, { createConductor: voiceEngine(), visitorOf: clientIp, preferDesks: (ticket, free) => team.preferDesks(ticket, free) });
 
 // Every change reaches the screens that may see it.
 bookings.events.on('change', live.publish);

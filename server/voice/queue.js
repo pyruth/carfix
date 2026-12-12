@@ -20,6 +20,12 @@
  *   q.list()                      tickets for the desk screen
  *   q.get(ticketId)               one ticket, with its packet, callId and version (bumped by update)
  *   q.offerFor(deskId)            the ticket to offer a free desk, or null
+ *
+ * Who is offered a waiting caller first: `prefer(ticketView, freeDeskIds)`
+ * returns the desk ids to offer it to (server/team.js: the free person who
+ * speaks the caller's language), or null for every free desk. Other free
+ * desks see it once `offerFirstMs` (45 s) has passed; a change is
+ * announced then, so their screens are offered it.
  *   q.subscribe(fn)               fn() after any change; returns an unsubscribe function
  *   q.close()                     stop every timer
  *
@@ -42,6 +48,7 @@ const realClock = { now: () => Date.now(), setTimeout, clearTimeout };
 
 // A waiting line every 20 s; after 20 minutes the caller is told we will call back.
 const DEFAULT_TIMINGS = { waitingTickMs: 20_000, callbackAfterMs: 20 * 60_000 };
+const OFFER_FIRST_MS = 45_000; // with `prefer`: how long the first choice has the caller to themselves
 const KEEP_CLOSED = 100; // missed and finished tickets kept for the desk screen
 
 /**
@@ -62,7 +69,7 @@ function holdTimingsFromEnv(env = process.env) {
   };
 }
 
-function createQueue({ clock = realClock, timings = {}, keepClosed = KEEP_CLOSED } = {}) {
+function createQueue({ clock = realClock, timings = {}, keepClosed = KEEP_CLOSED, prefer = null, offerFirstMs = OFFER_FIRST_MS } = {}) {
   const t = { ...DEFAULT_TIMINGS, ...timings };
   const tickets = new Map(); // ticketId -> ticket, open and recently closed
   const closedOrder = [];
@@ -123,6 +130,12 @@ function createQueue({ clock = realClock, timings = {}, keepClosed = KEEP_CLOSED
       emit(ticket, { type: 'waiting', position: positionOf(ticket) });
     };
     ticket.tickTimer = clock.setTimeout(tick, t.waitingTickMs);
+    // The first-choice window ends: the other free desks are offered it too.
+    const firstLeft = ticket.createdAt + offerFirstMs - now();
+    if (prefer && firstLeft > 0) ticket.firstTimer = clock.setTimeout(() => {
+      ticket.firstTimer = null;
+      changed();
+    }, firstLeft);
     if (!ticket.timeoutOffered) {
       const left = Math.max(0, ticket.createdAt + t.callbackAfterMs - now());
       ticket.offerTimer = clock.setTimeout(() => {
@@ -135,7 +148,8 @@ function createQueue({ clock = realClock, timings = {}, keepClosed = KEEP_CLOSED
   function stopTimers(ticket) {
     if (ticket.tickTimer) clock.clearTimeout(ticket.tickTimer);
     if (ticket.offerTimer) clock.clearTimeout(ticket.offerTimer);
-    ticket.tickTimer = ticket.offerTimer = null;
+    if (ticket.firstTimer) clock.clearTimeout(ticket.firstTimer);
+    ticket.tickTimer = ticket.offerTimer = ticket.firstTimer = null;
   }
 
   function freeDesk(ticket) {
@@ -318,8 +332,20 @@ function createQueue({ clock = realClock, timings = {}, keepClosed = KEEP_CLOSED
   function offerFor(deskId) {
     const desk = desks.get(deskId);
     if (!desk || desk.ticketId) return null;
-    const next = waiting()[0];
-    return next ? get(next.ticketId) : null;
+    const line = waiting();
+    if (!prefer) return line[0] ? get(line[0].ticketId) : null;
+    const free = [...desks].filter(([, d]) => !d.ticketId).map(([id]) => id);
+    for (const ticket of line) {
+      let first = null;
+      try {
+        first = prefer(view(ticket), free);
+      } catch (err) {
+        console.error('[queue] choosing a desk failed:', err);
+      }
+      // Offered here unless it goes first to someone else who is free right now.
+      if (!Array.isArray(first) || !first.length || first.includes(deskId) || !first.some((id) => free.includes(id))) return get(ticket.ticketId);
+    }
+    return null;
   }
 
   function subscribe(fn) {

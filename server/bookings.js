@@ -42,6 +42,7 @@ function useDatabase(file) {
   conn = db.open(file);
   rings.clear();
   holds.clear();
+  aliasCache = null;
 }
 /** A row changed: Supabase gets it too, in the background (a no-op without Supabase). */
 const changed = (table, key) => sync.changed(store(), table, key);
@@ -486,25 +487,27 @@ function publicCustomer(c) {
 
 /**
  * Sign up, or sign back in with the same number. No code is sent to the
- * phone yet ("no verification for now"). Without a number the customer
- * still gets an account on this device.
+ * phone yet ("no verification for now"). Nothing is required: a phone that
+ * just wants to call gets an account on this device, the call finds out
+ * where the car is, and the number is added after booking.
  *
- *   { phone?, name?, city, otherCity? } -> { customer, token, notServed }
+ *   { phone?, name?, city?, otherCity? } -> { customer, token, notServed }
  */
 function signUp({ phone, name, city, otherCity } = {}) {
   const number = phone ? normalizePhone(phone) : null;
   if (phone && String(phone).trim() && !number) return { error: 'Enter a 10-digit mobile number.', status: 400 };
   // A catalogue city we do not book in yet (CARFIX_SERVICE_CITIES) counts as "another city".
-  const served = pricing.isServed(city);
+  // The city is optional: the number comes first in the app, and the call finds the area.
+  const served = Boolean(city) && pricing.isServed(city);
   const other = served ? null : clean(otherCity, 40) || (CITIES.has(city) ? CITIES.get(city).name.en : null);
-  if (!served && !other) return { error: 'Pick your city.', status: 400 };
 
   let c = number ? customerByPhone(number) : null;
   const at = Date.now();
   if (!c) c = { id: `c_${crypto.randomUUID()}`, phone: number, name: null, city: null, otherCity: null, lastArea: null, createdAt: at };
   if (clean(name, 40)) c.name = clean(name, 40);
-  c.city = served ? city : null;
-  c.otherCity = other;
+  // Signing back in with just the number keeps the city we already know.
+  if (served) Object.assign(c, { city, otherCity: null });
+  else if (other) Object.assign(c, { city: null, otherCity: other });
   saveCustomer(c);
 
   // One session per device: a second phone with the same number gets its own
@@ -514,12 +517,65 @@ function signUp({ phone, name, city, otherCity } = {}) {
   changed('sessions', tokenHash(token));
 
   let notServed = false;
-  if (!served) {
+  if (other) {
     notServed = true;
     addNotServiceable({ source: 'signup', customerId: c.id, phone: c.phone, name: c.name, city: other });
   }
   emit({ type: 'customer', id: c.id, customerId: c.id });
   return { customer: publicCustomer(c), token, notServed };
+}
+
+/**
+ * Add the number (or a name) after the call, on an account made without one.
+ * If the number already has an account, this phone joins it: the bookings,
+ * calls and sign-ins made here move across, so nothing is lost.
+ *
+ *   (customerId, { phone?, name? }) -> { customer }
+ */
+function updateCustomer(customerId, { phone, name } = {}) {
+  let c = getCustomer(customerId);
+  if (!c) return fail('Please sign in again.', 401);
+  if (phone != null && String(phone).trim()) {
+    const number = normalizePhone(phone);
+    if (!number) return fail('Enter a 10-digit mobile number.', 400);
+    const owner = customerByPhone(number);
+    if (owner && owner.id !== c.id) c = mergeCustomer(c, owner);
+    else c.phone = number;
+  }
+  if (clean(name, 40)) c.name = clean(name, 40);
+  saveCustomer(c);
+
+  // The mechanic and the desk read the name and number off each booking.
+  for (const b of rows('SELECT data FROM bookings WHERE customer_id = ?', c.id)) {
+    b.customer = { ...b.customer, id: c.id, name: c.name, phone: c.phone };
+    saveBooking(b);
+  }
+  // "Message me when you start in my city" needs the number too.
+  const waiting = store().prepare('SELECT id, data FROM not_serviceable').all();
+  for (const row of waiting) {
+    const item = JSON.parse(row.data);
+    if (item.customerId !== c.id || item.phone === c.phone) continue;
+    item.phone = c.phone;
+    item.name = item.name || c.name;
+    store().prepare('UPDATE not_serviceable SET data = ? WHERE id = ?').run(JSON.stringify(item), row.id);
+  }
+  emit({ type: 'customer', id: c.id, customerId: c.id });
+  return { customer: publicCustomer(c) };
+}
+
+/** Move everything from one account into another, then remove the first. */
+function mergeCustomer(from, into) {
+  for (const b of rows('SELECT data FROM bookings WHERE customer_id = ?', from.id)) {
+    b.customer = { ...b.customer, id: into.id };
+    saveBooking(b);
+  }
+  store().prepare('UPDATE sessions SET customer_id = ? WHERE customer_id = ?').run(into.id, from.id);
+  store().prepare('UPDATE calls SET customer_id = ? WHERE customer_id = ?').run(into.id, from.id);
+  store().prepare('DELETE FROM customers WHERE id = ?').run(from.id);
+  into.name = into.name || from.name;
+  into.lastArea = into.lastArea || from.lastArea;
+  if (!into.city && !into.otherCity) Object.assign(into, { city: from.city, otherCity: from.otherCity });
+  return into;
 }
 
 function customerByToken(token) {
@@ -611,6 +667,9 @@ function createBooking(input) {
       name: customer?.name || clean(input.customer?.name, 40) || null,
       phone: customer?.phone || normalizePhone(input.customer?.phone) || null,
     },
+    bookedBy: input.source === 'desk' ? clean(input.by, 40) || 'The desk' : null,
+    note: clean(input.note, 300) || null,
+    acceptedAt: null, // the mechanic accepts the job in their app
     problem: clean(input.problem, 400),
     summary: clean(input.summary, 200) || null,
     transcript: (input.transcript || []).slice(-16).map((t) => ({ who: t.who === 'caller' ? 'caller' : 'assistant', text: clean(t.text, 300) })),
@@ -618,14 +677,20 @@ function createBooking(input) {
     kind: est.kind,
     where: est.where,
     car: { name: clean(input.car?.name, 40) || 'Not given', segment: input.car?.segment || catalogue.defaultSegment },
+    // The model year, when the caller said it ("2019 Swift").
+    carYear: Number.isInteger(Number(input.carYear)) && Number(input.carYear) > 1950 && Number(input.carYear) <= at.getFullYear() + 1 ? Number(input.carYear) : null,
+    // Whom the mechanic should call, when it is not the caller (a driver, a family member).
+    contact:
+      input.contact && (clean(input.contact.name, 40) || normalizePhone(input.contact.phone))
+        ? { name: clean(input.contact.name, 40) || null, phone: normalizePhone(input.contact.phone) || clean(input.contact.phone, 20) || null }
+        : null,
     city,
     area: { name: clean(area?.name, 60) || null, zone: area?.zone || null },
-    spot: null,
+    spot: clean(input.spot, 200) ? { address: clean(input.spot, 200), landmark: null, lat: null, lng: null, via: 'desk', at: Date.now() } : null,
     estimate: { low: est.low, high: est.high, visitFee: est.visitFee },
     slot: { date: slot.date, startHour: slot.startHour },
     garageId: m.garageId,
     mechanicId: m.id,
-    needsDesk: null, // { reason, by, byName, at, urgent } when the mechanic said they can't make it
     notice: null, // { key, vars, at }: the latest in-app message to the customer (server/messages.js)
     missed: null, // { at, by, byName, feeCharged, fee } when the customer was not there
     deskRequest: null, // { at, why, state: 'open' | 'done', doneAt, doneBy } the customer asked the desk to call
@@ -635,7 +700,8 @@ function createBooking(input) {
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
-  log(b, input.source === 'app' ? 'Booked in the app' : 'Booked on the call', 'assistant');
+  if (input.source === 'desk') log(b, `Booked on the phone by ${b.bookedBy}, and sent to ${m.firstName}`, 'desk');
+  else log(b, input.source === 'app' ? 'Booked in the app' : 'Booked on the call', 'assistant');
   saveBooking(b);
   if (customer && area?.name) rememberArea(customer.id, { ...area, city });
   return { booking: b };
@@ -710,6 +776,7 @@ function customerView(b) {
     kind: b.kind,
     where: b.where,
     car: b.car.name,
+    carYear: b.carYear || null,
     city: CITIES.get(b.city)?.name.en || b.city,
     area: b.area.name,
     spot: b.spot,
@@ -726,6 +793,16 @@ function customerView(b) {
     deskRequest: b.deskRequest ? { at: b.deskRequest.at, state: b.deskRequest.state } : null,
     missed: b.missed ? { at: b.missed.at, feeCharged: b.missed.feeCharged, fee: b.missed.fee } : null,
     createdAt: b.createdAt,
+    lang: b.lang || null,
+    callId: b.callId || null, // so the app can show a booking the desk made for the call it handed over
+    bookedBy: b.source === 'desk' ? 'team' : 'assistant',
+    // When each step happened, for the timeline on the customer's screen.
+    times: {
+      booked: b.createdAt,
+      ...(b.times || {}),
+      quoted: b.finalQuote ? b.finalQuote.sentAt : null,
+      decided: b.finalQuote ? b.finalQuote.decidedAt : null,
+    },
   };
 }
 
@@ -736,6 +813,7 @@ function deskView(b) {
   return {
     ...customerView(b),
     customer: b.customer,
+    contact: b.contact || null,
     callId: b.callId,
     lang: b.lang,
     summary: b.summary,
@@ -743,32 +821,20 @@ function deskView(b) {
     garage: g ? { id: g.id, name: g.name.en, base: g.base || null, rating: g.rating } : null,
     mechanic: m ? { id: m.id, firstName: m.firstName, years: m.years } : null,
     reminderDue: reminderDue(b),
-    needsDesk: b.needsDesk ? { ...b.needsDesk, urgent: needsDeskUrgent(b) } : null,
     // Flags for the desk: a late "can't make it", a price far above the range, a
     // customer who asked to talk, a visit the customer missed.
     flags: deskFlags(b),
     missed: b.missed || null,
     deskRequest: b.deskRequest || null,
     carHistory: historyFor(b),
-    // Who could take it instead, for the desk's "Assign".
-    mechanicChoices: b.needsDesk ? mechanicChoices(b) : undefined,
     history: b.history,
     transcript: b.transcript,
+    bookedBy: b.bookedBy || null,
+    note: b.note || null,
+    acceptedAt: b.acceptedAt === undefined ? b.createdAt : b.acceptedAt,
+    cantMake: b.cantMake || null,
+    needsMechanic: needsMechanic(b),
   };
-}
-
-/** The city's mechanics for a booking's window: free or not, and how busy. */
-function mechanicChoices(b) {
-  const busy = busyWindows(b.slot.date, b.slot.date, b.id);
-  return MECHANICS.filter((m) => m.city === b.city)
-    .map((m) => ({
-      id: m.id,
-      firstName: m.firstName,
-      free: !busy.has(`${m.id}|${b.slot.date}|${b.slot.startHour}`) && m.id !== b.needsDesk?.by,
-      jobsThatDay: busy.day.get(`${m.id}|${b.slot.date}`) || 0,
-      openJobs: busy.total.get(m.id) || 0,
-    }))
-    .sort((x, y) => y.free - x.free || x.jobsThatDay - y.jobsThatDay || x.openJobs - y.openJobs || x.id.localeCompare(y.id));
 }
 
 /** The mechanic's screen: where to go, who to call, what the caller said. */
@@ -777,6 +843,8 @@ function mechanicView(b) {
   return {
     ...customerView(b),
     customer: { name: b.customer.name, phone: b.customer.phone },
+    // Whom to call on the way, when the caller named someone else (a driver, family).
+    contact: b.contact || null,
     summary: b.summary,
     transcript: b.transcript,
     garage: g ? g.name.en : null,
@@ -786,15 +854,19 @@ function mechanicView(b) {
     // The final price needs a reason above this total (the top of the spoken range plus 25%).
     priceReasonAbove: priceLimit(b),
     canMarkNotHere: b.status === 'arrived',
+    note: b.note || null,
+    // Jobs from before the accept step count as accepted.
+    acceptedAt: b.acceptedAt === undefined ? b.createdAt : b.acceptedAt,
+    cantMake: b.cantMake || null,
   };
 }
 
-/** Still urgent: the mechanic gave it back within 3 hours of the visit, and nobody has it yet. */
-const needsDeskUrgent = (b) => Boolean(b.needsDesk && b.needsDesk.urgent && !b.mechanicId);
+/** Still urgent: the mechanic can't make it, the visit is within 3 hours, and nobody else has it yet. */
+const cantMakeUrgent = (b) => Boolean(b.cantMake && b.cantMake.urgent && needsMechanic(b));
 
 function deskFlags(b) {
   const flags = [];
-  if (b.needsDesk && !['done', 'cancelled', 'missed'].includes(b.status)) flags.push(needsDeskUrgent(b) ? 'urgent_reassign' : 'reassign');
+  if (needsMechanic(b)) flags.push(cantMakeUrgent(b) ? 'urgent_reassign' : 'reassign');
   if (overRangeView(b)) flags.push('price_above_range');
   if (b.deskRequest && b.deskRequest.state === 'open') flags.push('customer_wants_desk');
   if (b.status === 'missed') flags.push('customer_not_here');
@@ -901,7 +973,11 @@ function reschedule(id, { date, startHour }, by = 'customer', customerId = null,
   b.slot = { date, startHour: hour };
   b.mechanicId = m.id;
   b.garageId = m.garageId;
-  b.needsDesk = null; // a mechanic has it again
+  // Someone else has it now: the "can't make it" is settled, and they accept it afresh.
+  if (b.cantMake && m.id !== b.cantMake.mechanicId) {
+    b.cantMake = null;
+    b.acceptedAt = null;
+  }
   if (b.status === 'confirmed') b.status = 'booked';
   if (rebooking) {
     b.status = 'booked';
@@ -949,49 +1025,11 @@ function mechanicStatus(id, mechanicId, status) {
   if (b.status === status) return { booking: b };
   if (!MECHANIC_MOVES[status].includes(b.status)) return fail(`Not possible now: the job is "${STATUS_TEXT[b.status]}".`);
   b.status = status;
+  b.times = { ...(b.times || {}), [status]: Date.now() };
+  if (b.acceptedAt === null) b.acceptedAt = Date.now(); // on the way means yes
+  b.cantMake = null;
   log(b, `${getMechanic(mechanicId).firstName} ${MOVE_TEXT[status]}`, 'mechanic');
   return { booking: saveBooking(b) };
-}
-
-/**
- * "Can't make it": the job leaves this mechanic and waits at the top of the
- * desk's screen. The customer keeps their time unless the desk changes it.
- */
-function releaseJob(id, mechanicId, reason = '') {
-  const b = getBooking(id);
-  if (!b || b.mechanicId !== mechanicId) return fail('Job not found', 404);
-  if (!['booked', 'confirmed', 'on_the_way'].includes(b.status)) return fail(`Not possible now: the job is "${STATUS_TEXT[b.status]}". Call the desk.`);
-  const m = getMechanic(mechanicId);
-  const why = clean(reason, 200) || null;
-  b.mechanicId = null;
-  if (b.status === 'on_the_way') b.status = 'booked';
-  // Close to the visit: urgent at the top of the desk, and the customer is told at once.
-  const left = startsAt(b.slot.date, b.slot.startHour) - clock().getTime();
-  const urgent = left <= URGENT_WITHIN_MS;
-  b.needsDesk = { reason: why, by: mechanicId, byName: m ? m.firstName : null, at: Date.now(), urgent };
-  if (urgent) setNotice(b, 'mechanicChanged');
-  log(b, `${m ? m.firstName : 'The mechanic'} can't make it${why ? ` (${why})` : ''}; ${urgent ? 'URGENT, the visit is within 3 hours: ' : ''}waiting for the desk to reassign`, 'mechanic');
-  return { booking: saveBooking(b, mechanicId) };
-}
-
-/** The desk gives a job to a mechanic who is free at its time. */
-function assignMechanic(id, mechanicId, by = 'desk') {
-  const b = getBooking(id);
-  if (!b) return fail('Booking not found', 404);
-  if (!OPEN.includes(b.status)) return fail(`Not possible now: the booking is "${STATUS_TEXT[b.status]}".`);
-  const m = getMechanic(mechanicId);
-  if (!m || m.city !== b.city) return fail('Pick one of the mechanics in this city.', 400);
-  if (b.mechanicId === m.id && !b.needsDesk) return { booking: b };
-  const busy = busyWindows(b.slot.date, b.slot.date, b.id);
-  if (busy.has(`${m.id}|${b.slot.date}|${b.slot.startHour}`)) return fail(`${m.firstName} already has a visit at that time. Pick someone else, or change the time.`);
-  const before = b.mechanicId;
-  b.mechanicId = m.id;
-  b.garageId = m.garageId;
-  // The customer was told the mechanic changed: now tell them who is coming.
-  if (b.notice && b.notice.key === 'mechanicChanged') setNotice(b, 'mechanicConfirmed', { name: m.firstName });
-  b.needsDesk = null;
-  log(b, `Desk assigned it to ${m.firstName}`, by);
-  return { booking: saveBooking(b, before) };
 }
 
 const round50 = (n) => Math.round(n / 50) * 50;
@@ -1271,6 +1309,252 @@ function savedCall(id) {
   return row ? { view: JSON.parse(row.data), customerId: row.customer_id } : null;
 }
 
+/* ---------- the service desk: booking a handed-over call ---------- */
+
+const NEARBY = require('./data/nearby.json').places;
+const ACCEPT_MS = 15 * 60 * 1000; // a job not accepted in this time goes back to the desk
+
+/** "9–11 am", "11 am–1 pm": a window as the desk writes it. */
+function windowText(hour) {
+  const end = hour + policy.slotHours;
+  const n = (x) => x % 12 || 12;
+  const ap = (x) => (x < 12 ? 'am' : 'pm');
+  return ap(hour) === ap(end) ? `${n(hour)}–${n(end)} ${ap(end)}` : `${n(hour)} ${ap(hour)}–${n(end)} ${ap(end)}`;
+}
+
+function dayName(date, at = clock()) {
+  const offset = daysFrom(date, at);
+  if (offset === 0) return 'Today';
+  if (offset === 1) return 'Tomorrow';
+  return new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+}
+
+const isNear = (g, area) => {
+  const name = String(area?.name || '').toLowerCase();
+  return Boolean((area?.zone && g.zones.includes(area.zone)) || (name && g.base && name.includes(g.base.toLowerCase())));
+};
+
+function mechanicChoice(m, g, area) {
+  return { id: m.id, firstName: m.firstName, years: m.years, garage: g.name.en, base: g.base || null, rating: g.rating, leadHours: g.leadHours, near: isNear(g, area) };
+}
+
+/** Every free mechanic for one window, nearest garages first. `ignoreNotice` also lists those who need more notice. */
+function freeMechanics({ city, area, date, startHour, at, busy, ignoreNotice = false }) {
+  const when = startsAt(date, startHour);
+  const out = [];
+  for (const g of nearbyGarages(city, area)) {
+    const tooSoon = when < at.getTime() + g.leadHours * 3600 * 1000;
+    if (tooSoon && !ignoreNotice) continue;
+    for (const m of mechanicsAt(g.id)) if (!busy.has(`${m.id}|${date}|${startHour}`)) out.push(mechanicChoice(m, g, area));
+  }
+  return out;
+}
+
+/**
+ * The windows the desk can book, with who would come: the same mechanic the
+ * assistant would pick. A window is gone (already started), too soon (every
+ * free garage needs more notice), full, or free.
+ */
+function deskWindows({ city, area = null, from = null, days = 2, at = clock() }) {
+  if (!CITIES.has(city)) return { days: [], note: null };
+  const today = istDate(at);
+  const start = isDate(from) && from > today ? from : today;
+  const count = Math.max(1, Math.min(7, Number(days) || 2));
+  const busy = busyWindows(start, addDays(start, count));
+  const out = [];
+  for (let d = 0; d < count; d++) {
+    const date = addDays(start, d);
+    if (date > addDays(today, policy.daysAhead)) break;
+    const windows = policy.slotStarts.map((hour) => {
+      const text = windowText(hour);
+      if (startsAt(date, hour) <= at.getTime()) return { startHour: hour, text, state: 'gone' };
+      const free = freeMechanics({ city, area, date, startHour: hour, at, busy });
+      if (free.length) return { startHour: hour, text, state: 'free', free: free.length, mechanic: free[0] };
+      const later = freeMechanics({ city, area, date, startHour: hour, at, busy, ignoreNotice: true });
+      return { startHour: hour, text, state: later.length ? 'soon' : 'full' };
+    });
+    out.push({ date, label: dayName(date, at), windows });
+  }
+  return { days: out, note: nearNote({ city, area, at }) };
+}
+
+/** When the first pick is not near the car, say why: "Garages nearer Indiranagar need more notice: first free tomorrow, 9 am." */
+function nearNote({ city, area, at }) {
+  if (!area || !area.name) return null;
+  const first = findSlot({ city, area, at });
+  if (!first) return null;
+  const g = GARAGES.get(first.garageId);
+  if (!g || isNear(g, area)) return null;
+  const today = istDate(at);
+  const busy = busyWindows(today, addDays(today, policy.daysAhead));
+  for (let d = 0; d <= policy.daysAhead; d++) {
+    const date = addDays(today, d);
+    for (const hour of policy.slotStarts) {
+      const near = freeMechanics({ city, area, date, startHour: hour, at, busy }).find((m) => m.near);
+      if (near) return `Garages nearer ${area.name} need more notice: first free ${dayName(date, at).toLowerCase()}, ${hour % 12 || 12} ${hour < 12 ? 'am' : 'pm'}.`;
+    }
+  }
+  return null;
+}
+
+/** Who else could take one window, for "Change". */
+function mechanicChoices({ city, area = null, date, startHour, at = clock(), exceptBookingId = null }) {
+  if (!CITIES.has(city) || !isDate(date) || !policy.slotStarts.includes(Number(startHour))) return [];
+  const busy = busyWindows(date, date, exceptBookingId);
+  return freeMechanics({ city, area, date, startHour: Number(startHour), at, busy });
+}
+
+const plain = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const hasWords = (text, words) => ` ${plain(text)} `.includes(` ${plain(words)} `);
+
+function areaCard(a) {
+  const city = CITIES.get(a.city);
+  return { name: a.name, zone: a.zone || null, city: a.city, cityName: city ? city.name.en : a.city };
+}
+const findArea = (name, city) => catalogue.areas.find((a) => a.name === name && (!city || a.city === city)) || null;
+
+/**
+ * Search our areas for what the caller said. No match: the area that covers
+ * a place we know of ("Halasuru" -> Indiranagar), from data/nearby.json or
+ * from names the desk taught the assistant.
+ */
+function searchAreas(q, city = null) {
+  const said = plain(q);
+  if (said.length < 2) return { areas: [], covers: null };
+  // "Indira" finds Indiranagar; "near Halasuru lake" finds Halasuru.
+  const fits = (name) => {
+    const n = plain(name);
+    if (!n) return false;
+    return n.startsWith(said) || n.includes(` ${said}`) || (said.length >= 4 && n.includes(said)) || (n.length >= 4 && ` ${said} `.includes(` ${n} `));
+  };
+  const areas = catalogue.areas
+    .filter((a) => (!city || a.city === city) && [a.name, ...(a.aliases || [])].some(fits))
+    .slice(0, 6)
+    .map(areaCard);
+  if (areas.length) return { areas, covers: null };
+  const place = NEARBY.find((p) => (!city || p.city === city) && p.names.some(fits));
+  const taught = !place && approvedAliases().find((x) => (!city || x.city === city) && fits(x.alias));
+  const hit = place ? { said: place.names.find(fits) || place.names[0], area: findArea(place.area, place.city) } : taught ? { said: taught.alias, area: findArea(taught.area, taught.city) } : null;
+  return { areas: [], covers: hit && hit.area ? { said: hit.said, area: areaCard(hit.area) } : null };
+}
+
+/** Every area in a city, for picking by hand. */
+const cityAreas = (city) => catalogue.areas.filter((a) => a.city === city).map(areaCard);
+
+/* ---------- names the desk teaches the assistant ---------- */
+
+let aliasCache = null;
+// A name a lead turned down stays in the table (Supabase keeps every row; nothing is deleted)
+// marked rejectedAt, and is left out here. Teaching it again starts it afresh.
+const allAliases = () => (aliasCache ||= rows('SELECT data FROM area_aliases ORDER BY created_at DESC LIMIT 400').filter((a) => !a.rejectedAt).slice(0, 200));
+const approvedAliases = () => allAliases().filter((a) => a.approvedAt);
+
+/** "Halasuru is in Indiranagar": waits for a desk lead to approve it. */
+function teachArea({ alias, area, city, by }) {
+  const a = findArea(area, city);
+  const key = plain(alias);
+  if (!a || key.length < 3) return fail('Pick one of our areas, and say the name the caller used.', 400);
+  if (catalogue.areas.some((x) => [x.name, ...(x.aliases || [])].some((n) => plain(n) === key))) return { alias: null };
+  const item = { key, alias: clean(alias, 40), area: a.name, zone: a.zone, city: a.city, by: clean(by, 40), at: Date.now(), approvedBy: null, approvedAt: null };
+  store()
+    .prepare(
+      `INSERT INTO area_aliases (key, data, created_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET data = excluded.data, created_at = excluded.created_at
+       WHERE json_extract(area_aliases.data, '$.rejectedAt') IS NOT NULL`,
+    )
+    .run(key, JSON.stringify(item), item.at);
+  changed('area_aliases', key);
+  aliasCache = null;
+  emit({ type: 'alias' });
+  return { alias: item };
+}
+
+function approveAlias(key, by, approve = true) {
+  const row = store().prepare('SELECT data FROM area_aliases WHERE key = ?').get(String(key || ''));
+  if (!row) return fail('Not found', 404);
+  const item = JSON.parse(row.data);
+  if (!approve) Object.assign(item, { approvedBy: null, approvedAt: null, rejectedBy: clean(by, 40), rejectedAt: Date.now() });
+  else Object.assign(item, { approvedBy: clean(by, 40), approvedAt: Date.now(), rejectedBy: null, rejectedAt: null });
+  store().prepare('UPDATE area_aliases SET data = ? WHERE key = ?').run(JSON.stringify(item), item.key);
+  changed('area_aliases', item.key);
+  aliasCache = null;
+  emit({ type: 'alias' });
+  return { ok: true };
+}
+
+/** An area the desk taught, named in what the caller said, or null. */
+function aliasArea(text) {
+  const hit = approvedAliases().find((a) => hasWords(text, a.alias));
+  return hit ? { name: hit.area, zone: hit.zone, city: hit.city, known: true, taught: hit.alias } : null;
+}
+
+/* ---------- the mechanic accepts the job ---------- */
+
+/** Gave back by the mechanic, or not accepted in 15 minutes: the desk finds someone else. */
+function needsMechanic(b, at = clock()) {
+  if (!OPEN.includes(b.status)) return null;
+  if (b.cantMake) return 'cant_make';
+  if (b.acceptedAt === null && at.getTime() - b.createdAt > ACCEPT_MS && startsAt(b.slot.date, b.slot.startHour) > at.getTime()) return 'not_accepted';
+  return null;
+}
+
+/**
+ * The mechanic accepts the job, or says "I can't make it": it stays on the
+ * board for the desk to give to someone else (reassign). Within 3 hours of the
+ * visit it is urgent at the top of the desk, and the customer is told at once
+ * that their mechanic changed.
+ */
+function acceptJob(id, mechanicId, accept, reason = '') {
+  const b = getBooking(id);
+  if (!b || b.mechanicId !== mechanicId) return fail('Job not found', 404);
+  if (!OPEN.includes(b.status)) return fail('This job has already started.');
+  const m = getMechanic(mechanicId);
+  if (accept) {
+    if (b.acceptedAt) return { booking: b };
+    b.acceptedAt = Date.now();
+    b.cantMake = null;
+    log(b, `${m.firstName} accepted the job`, 'mechanic');
+  } else {
+    const why = clean(reason, 200) || null;
+    const urgent = startsAt(b.slot.date, b.slot.startHour) - clock().getTime() <= URGENT_WITHIN_MS;
+    b.cantMake = { at: Date.now(), mechanicId, name: m.firstName, reason: why, urgent };
+    b.acceptedAt = null;
+    if (urgent) setNotice(b, 'mechanicChanged');
+    log(b, `${m.firstName} can't make it${why ? ` (${why})` : ''}, so it went back to the desk${urgent ? '; URGENT, the visit is within 3 hours' : ''}`, 'mechanic');
+  }
+  return { booking: saveBooking(b) };
+}
+
+/** The desk gives a visit to another mechanic, same time. */
+function reassign(id, mechanicId, by) {
+  const b = getBooking(id);
+  if (!b) return fail('Booking not found', 404);
+  if (!canChangeTime(b)) return fail('This visit is already under way.');
+  const m = getMechanic(mechanicId);
+  const g = m && GARAGES.get(m.garageId);
+  if (!m || !g || m.city !== b.city) return fail('Pick one of the mechanics shown.', 400);
+  if (m.id === b.mechanicId && !b.cantMake) return { booking: b };
+  const at = clock();
+  const busy = busyWindows(b.slot.date, b.slot.date, b.id);
+  if (busy.has(`${m.id}|${b.slot.date}|${b.slot.startHour}`)) return fail(`${m.firstName} already has a job then.`);
+  if (startsAt(b.slot.date, b.slot.startHour) < at.getTime() + g.leadHours * 3600 * 1000) return fail(`${g.name.en} needs ${g.leadHours} hours' notice.`);
+  const before = b.mechanicId;
+  b.mechanicId = m.id;
+  b.garageId = m.garageId;
+  b.acceptedAt = null;
+  b.cantMake = null;
+  // The customer was told the mechanic changed: now tell them who is coming.
+  if (b.notice && b.notice.key === 'mechanicChanged') setNotice(b, 'mechanicConfirmed', { name: m.firstName });
+  log(b, `${clean(by, 40) || 'The desk'} gave the job to ${m.firstName}`, 'desk');
+  return { booking: saveBooking(b, before) };
+}
+
+/* ---------- history for the numbers pages ---------- */
+
+const callsSince = (from, to = Date.now() + DAY_MS) => rows('SELECT data FROM calls WHERE created_at >= ? AND created_at < ? ORDER BY created_at', from, to);
+const bookingsSince = (from) => rows('SELECT data FROM bookings WHERE created_at >= ? ORDER BY created_at', from);
+const visitsBetween = (fromDate, toDate) => rows('SELECT data FROM bookings WHERE slot_date >= ? AND slot_date <= ?', fromDate, toDate);
+
 /* ---------- events ---------- */
 
 function emit(event) {
@@ -1278,6 +1562,23 @@ function emit(event) {
 }
 
 module.exports = {
+  windowText,
+  dayName,
+  deskWindows,
+  mechanicChoices,
+  searchAreas,
+  cityAreas,
+  teachArea,
+  approveAlias,
+  allAliases: () => allAliases(),
+  aliasArea,
+  acceptJob,
+  reassign,
+  callsSince,
+  bookingsSince,
+  visitsBetween,
+  istDate: (at) => istDate(at || clock()),
+  addDays,
   policy,
   events,
   useDatabase,
@@ -1306,6 +1607,7 @@ module.exports = {
   reminderOutcome,
   // the screens
   signUp,
+  updateCustomer,
   publicCustomer,
   normalizePhone,
   freeWindows,
@@ -1321,8 +1623,6 @@ module.exports = {
   getMechanic,
   mechanicStatus,
   sendFinalQuote,
-  releaseJob,
-  assignMechanic,
   mechanicChoices,
   callsForCustomer,
   CITY_TEAMS,

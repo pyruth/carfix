@@ -16,7 +16,8 @@ const BASE = {
   audio: { capacity: 120, perMinute: 30 }, // speech to text and text to speech
   desk: { capacity: 240, perMinute: 120 }, // screen refreshes
   account: { capacity: 10, perMinute: 2 }, // sign-ups
-  login: { capacity: 8, perMinute: 4 }, // staff sign-ins, per IP and per email (guessing passwords)
+  login: { capacity: 20, perMinute: 6 }, // staff sign-ins per IP: 11 staff (6 desk, 4 mechanics, the desk account) may share one office Wi-Fi
+  loginEmail: { capacity: 8, perMinute: 4 }, // staff sign-ins per email (guessing one account's password)
 };
 const GROUPS = Object.fromEntries(
   Object.entries(BASE).map(([name, r]) => [name, { capacity: r.capacity * config.rateLimitScale, perMinute: r.perMinute * config.rateLimitScale }]),

@@ -298,26 +298,29 @@ test("A mechanic says they can't make it; the desk sees it first and reassigns i
   const other = await login(`mechanic${otherN}@carfix.demo`, PASSWORDS[`mechanic${otherN}@carfix.demo`]);
   const desk = await login('desk@carfix.demo', PASSWORDS['desk@carfix.demo']);
 
-  assert.equal((await post(`/api/mechanic/${job.mechanicId}/jobs/${job.id}/release`, {}, T(other))).status, 403);
-  const released = await post(`/api/mechanic/${job.mechanicId}/jobs/${job.id}/release`, { reason: 'Flat tyre on the bike' }, T(mine));
+  // One path (the owner's rule): "I can't make it" in the mechanic app, then the desk's reassign.
+  assert.equal((await post(`/api/mechanic/${job.mechanicId}/jobs/${job.id}/accept`, { accept: false }, T(other))).status, 403);
+  const released = await post(`/api/mechanic/${job.mechanicId}/jobs/${job.id}/accept`, { accept: false, reason: 'Flat tyre on the bike' }, T(mine));
   assert.equal(released.status, 200);
-  const jobs = await (await get(`/api/mechanic/${job.mechanicId}/jobs`, T(mine))).json();
-  assert.ok(!jobs.jobs.some((j) => j.id === job.id), 'gone from their list');
+  assert.equal((await released.json()).job.cantMake.reason, 'Flat tyre on the bike');
 
   const overview = await (await get('/api/desk', T(desk))).json();
   const waiting = overview.bookings.find((b) => b.id === job.id);
-  assert.equal(waiting.needsDesk.reason, 'Flat tyre on the bike');
-  assert.equal(waiting.mechanic, null);
-  assert.ok(waiting.mechanicChoices.some((c) => c.free));
+  assert.equal(waiting.needsMechanic, 'cant_make');
+  assert.equal(waiting.cantMake.reason, 'Flat tyre on the bike');
+  assert.ok(waiting.flags.includes('reassign'));
   const customerSees = (await (await get('/api/me', H)).json()).bookings.find((b) => b.id === job.id);
   assert.deepEqual([customerSees.slot.date, customerSees.slot.startHour], [date, 13], 'the customer keeps their time');
 
-  assert.equal((await post(`/api/desk/bookings/${job.id}/assign`, { mechanicId: busyOther.mechanicId }, T(desk))).status, 409, 'busy then');
-  assert.equal((await post(`/api/desk/bookings/${job.id}/assign`, { mechanicId: 'm1' }, T(mine))).status, 403, 'only the desk assigns');
-  const pick = waiting.mechanicChoices.find((c) => c.free);
-  const assigned = await (await post(`/api/desk/bookings/${job.id}/assign`, { mechanicId: pick.id }, T(desk))).json();
+  const choices = (await (await get(`/api/desk/choices?city=bengaluru&area=Jayanagar&zone=south&date=${date}&hour=13&booking=${job.id}`, T(desk))).json()).mechanics;
+  assert.ok(!choices.some((c) => c.id === busyOther.mechanicId), 'busy then');
+  assert.equal((await post('/api/desk/reassign', { bookingId: job.id, mechanicId: busyOther.mechanicId }, T(desk))).status, 409, 'busy then');
+  assert.equal((await post('/api/desk/reassign', { bookingId: job.id, mechanicId: 'm1' }, T(mine))).status, 403, 'only the desk reassigns');
+  const pick = choices.find((c) => c.id !== job.mechanicId);
+  const assigned = await (await post('/api/desk/reassign', { bookingId: job.id, mechanicId: pick.id }, T(desk))).json();
   assert.equal(assigned.booking.mechanic.id, pick.id);
-  assert.equal(assigned.booking.needsDesk, null);
+  assert.equal(assigned.booking.needsMechanic, null);
+  assert.ok(!(await (await get(`/api/mechanic/${job.mechanicId}/jobs`, T(mine))).json()).jobs.some((j) => j.id === job.id), 'gone from their list');
   const pickN = pick.id.slice(1);
   const newcomer = await login(`mechanic${pickN}@carfix.demo`, PASSWORDS[`mechanic${pickN}@carfix.demo`]);
   assert.ok((await (await get(`/api/mechanic/${pick.id}/jobs`, T(newcomer))).json()).jobs.some((j) => j.id === job.id));

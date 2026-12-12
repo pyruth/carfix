@@ -1162,3 +1162,17 @@ button:disabled {
     transition: none !important;
   }
 }
+
+/* A new job waiting for a yes, and the desk's note. */
+.flag-new { color: var(--green-dark, #0B5E45); background: var(--tint, #DDF0E8); }
+.desk-note { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: #FCEBC4; color: #3d2a00; font-size: 15px; line-height: 1.45; }
+
+/* The car's past visits, the person the caller named, and the reason for a higher price. */
+.history { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: #EEF2F6; }
+.history-title { margin: 0 0 4px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #4a5560; }
+.history-list { margin: 0; padding-left: 18px; font-size: 15px; line-height: 1.45; }
+.contact { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 10px; }
+.contact .note { margin: 0; }
+.field.reason { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.field.reason[hidden] { display: none; }
+.field.reason textarea { min-height: 64px; resize: vertical; font: inherit; }

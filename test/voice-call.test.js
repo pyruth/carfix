@@ -219,7 +219,13 @@ test('No desk at handoff: no "connecting you", the callback statement, the end; 
     assert.equal(textOf(line), "Our team isn't available right now. We'll call you back on this number as soon as someone is free. Thank you for calling CarFix. Goodbye.");
     assert.deepEqual(await c.json('ended'), { type: 'ended', reason: 'callback', caseRef: null });
     // Exactly what the caller got after their words: no "connecting you", no hold, no question.
-    assert.deepEqual(wire(c).slice(wire(c).indexOf('state:processing')), ['state:processing', 'state:speaking', 'say:callback_later+goodbye', 'state:ended', 'ended:callback']);
+    // (The app's view of the call, `call` messages, may come between: they carry no words.)
+    const heard = wire(c).filter((x) => !x.startsWith('call:'));
+    assert.deepEqual(heard.slice(heard.indexOf('state:processing')), ['state:processing', 'state:speaking', 'say:callback_later+goodbye', 'state:ended', 'ended:callback']);
+    const view = c.all('call').pop().view;
+    assert.equal(view.status, 'handoff');
+    assert.equal(view.handoffReason, 'caller_asked');
+    assert.ok(!('customer' in view) && !('transcript' in view) && !('notes' in view), 'nothing private on the caller view');
     assert.equal(c.all('say').filter((m) => m.promptId === 'v1.handoff').length, 0);
 
     const ticket = srv.gateway.queue.list().find((t) => t.callId === callId);

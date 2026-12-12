@@ -134,7 +134,7 @@ async function synthesize(text, lang) {
   const locale = getLanguage(lang).locale;
   const voice = voiceFor(lang);
   const key = `${voice.model}|${voice.speaker}|${locale}|${text}`;
-  if (cache.has(key)) return cache.get(key);
+  if (cache.has(key)) return { ...cache.get(key), cached: true };
 
   const data = await sarvamFetch('/text-to-speech', {
     method: 'POST',

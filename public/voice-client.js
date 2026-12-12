@@ -646,6 +646,9 @@
         case 'resumed':
           // The call picked up where it dropped: from 'connection_lost', 'other_device' or 'server_restart'.
           return emit('resumed', m);
+        case 'call':
+          // What the customer app shows of the call: { view: { callId, status, step, offer, booking, … } }.
+          return emit('call', m);
         case 'ended':
           c.endInfo = { reason: m.reason || 'ended', caseRef: m.caseRef == null ? null : m.caseRef };
           hold.stop();

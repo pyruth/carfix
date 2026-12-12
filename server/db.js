@@ -55,6 +55,12 @@ const SCHEMA = `
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
+  CREATE INDEX IF NOT EXISTS calls_by_time ON calls (created_at);
+  CREATE TABLE IF NOT EXISTS area_aliases (
+    key TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS not_serviceable (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     data TEXT NOT NULL,

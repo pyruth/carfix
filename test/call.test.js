@@ -125,6 +125,11 @@ test('Complaints and requests for a person hand over with what was said', async 
   const human = await play('ta', ['ஏசி கூலிங் இல்லை', 'ஸ்விஃப்ட்', 'ஏஜென்ட் கிட்ட பேசணும்']);
   assert.equal(human.agent.handoffReason, 'caller_asked');
   assert.equal(human.agent.car.name, 'Maruti Swift');
+
+  for (const line of ['I want to talk to a person', 'can I speak to someone', 'please transfer me']) {
+    const asked = await play('en', ['AC is not cooling', 'Honda City', line]);
+    assert.equal(asked.agent.handoffReason, 'caller_asked', line);
+  }
 });
 
 test('Saying no twice ends the call without a booking', async () => {

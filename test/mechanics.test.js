@@ -68,43 +68,63 @@ test('With four mechanics and five windows, a day holds 20 visits; then the next
   assert.ok(week[1].windows.every((w) => w.free), 'the next day is open');
 });
 
-test("A mechanic who can't make it hands the job to the desk; the desk gives it to a free mechanic", () => {
+// One path for "can't make it" (the owner's rule): the mechanic's "I can't make it" in the app
+// (acceptJob false) puts it back on the desk's board, and the desk's reassign gives it to someone else.
+test("A mechanic who can't make it sends the job back to the desk; the desk gives it to a free mechanic", () => {
   const who = customer();
   const date = '2026-12-14';
   const job = book(who, { date, startHour: 11 }).booking;
   const other = book(who, { date, startHour: 11 }).booking; // a second mechanic is busy then
   const mine = job.mechanicId;
 
-  assert.equal(bookings.releaseJob(job.id, other.mechanicId, 'not mine').status, 404, 'only the mechanic on the job');
-  const released = bookings.releaseJob(job.id, mine, 'Bike broke down').booking;
-  assert.equal(released.mechanicId, null);
-  assert.deepEqual(released.slot, { date, startHour: 11 }, 'the customer keeps their time');
-  assert.equal(released.needsDesk.reason, 'Bike broke down');
-  assert.ok(!bookings.bookingsForMechanic(mine).some((j) => j.id === job.id), 'gone from their list');
-  assert.equal(bookings.customerView(released).mechanic, null);
+  assert.equal(bookings.acceptJob(job.id, other.mechanicId, false).status, 404, 'only the mechanic on the job');
+  const back = bookings.acceptJob(job.id, mine, false, 'Bike broke down').booking;
+  assert.deepEqual(back.slot, { date, startHour: 11 }, 'the customer keeps their time');
+  assert.equal(back.cantMake.reason, 'Bike broke down');
+  assert.equal(back.cantMake.urgent, false, 'two weeks away: not urgent');
+  assert.equal(back.notice, null, 'the customer is not told yet');
 
-  const desk = bookings.deskView(released);
-  assert.equal(desk.needsDesk.by, mine);
-  const choices = desk.mechanicChoices;
-  assert.equal(choices.find((c) => c.id === other.mechanicId).free, false, 'busy at that time');
-  assert.equal(choices.find((c) => c.id === mine).free, false, 'not back to the one who gave it up');
-  const free = choices.filter((c) => c.free);
+  const desk = bookings.deskView(back);
+  assert.equal(desk.needsMechanic, 'cant_make');
+  assert.ok(desk.flags.includes('reassign'));
+  const choices = bookings.mechanicChoices({ city: 'bengaluru', area, date, startHour: 11, exceptBookingId: job.id });
+  assert.ok(!choices.some((c) => c.id === other.mechanicId), 'busy at that time');
+  const free = choices.filter((c) => c.id !== mine);
   assert.equal(free.length, 2);
 
-  assert.equal(bookings.assignMechanic(job.id, other.mechanicId).status, 409);
-  assert.equal(bookings.assignMechanic(job.id, 'nobody').status, 400);
-  const assigned = bookings.assignMechanic(job.id, free[0].id).booking;
-  assert.equal(assigned.mechanicId, free[0].id);
-  assert.equal(assigned.needsDesk, null);
+  assert.equal(bookings.reassign(job.id, other.mechanicId, 'Meena').status, 409);
+  assert.equal(bookings.reassign(job.id, 'nobody', 'Meena').status, 400);
+  const moved = bookings.reassign(job.id, free[0].id, 'Meena').booking;
+  assert.equal(moved.mechanicId, free[0].id);
+  assert.equal(moved.cantMake, null);
+  assert.equal(bookings.deskView(moved).needsMechanic, null, 'waits for the new mechanic to accept, not for the desk');
   assert.ok(bookings.bookingsForMechanic(free[0].id).some((j) => j.id === job.id));
-  assert.ok(assigned.history.some((h) => /can't make it/.test(h.text)) && assigned.history.some((h) => /Desk assigned it/.test(h.text)));
+  assert.ok(!bookings.bookingsForMechanic(mine).some((j) => j.id === job.id), 'gone from their list');
+  assert.ok(moved.history.some((h) => /can't make it/.test(h.text)) && moved.history.some((h) => /Meena gave the job to/.test(h.text)));
+});
+
+test("Can't make it within 3 hours of the visit: urgent on the desk, and the customer is told", () => {
+  const who = customer();
+  const today = MORNING.toISOString().slice(0, 10);
+  const slot = bookings.findSlot({ city: 'bengaluru', area, date: today });
+  assert.ok(slot && slot.date === today, 'a time later today');
+  const job = book(who, { date: slot.date, startHour: slot.startHour }).booking;
+  assert.ok(slot.startHour <= 14, 'within 3 hours of 11 am');
+  const back = bookings.acceptJob(job.id, job.mechanicId, false).booking;
+  assert.equal(back.cantMake.urgent, true);
+  assert.ok(bookings.deskView(back).flags.includes('urgent_reassign'));
+  assert.equal(bookings.customerView(back).notice.key, 'mechanicChanged');
+  const pick = bookings.mechanicChoices({ city: 'bengaluru', area, date: slot.date, startHour: slot.startHour, exceptBookingId: job.id }).find((c) => c.id !== job.mechanicId);
+  const moved = bookings.reassign(job.id, pick.id, 'Meena').booking;
+  assert.equal(bookings.customerView(moved).notice.key, 'mechanicConfirmed', 'then who is coming');
+  assert.match(bookings.customerView(moved).notice.text, new RegExp(pick.firstName));
 });
 
 test('A job already under way cannot be handed back', () => {
   const who = customer();
   const job = book(who, { date: '2026-12-15', startHour: 9 }).booking;
   bookings.mechanicStatus(job.id, job.mechanicId, 'arrived');
-  assert.equal(bookings.releaseJob(job.id, job.mechanicId).status, 409);
+  assert.equal(bookings.acceptJob(job.id, job.mechanicId, false).status, 409);
 });
 
 test('The clock: tests run at 11 am on 1 Dec', () => {

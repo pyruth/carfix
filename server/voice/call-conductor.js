@@ -53,6 +53,10 @@
  *     and area restored, and the old saved call is marked abandoned.
  *   - slot holds: released (bookings.releaseHoldsFor, when it exists) whenever the call
  *     ends, for any reason.
+ *   - the caller's screen: after every reply, event 'call.view' with what the customer
+ *     app shows on the call (customerView below: the step, the offer for the "Book this
+ *     visit?" card, the booking, the handover). The session sends it to the caller as
+ *     { type: 'call', view }. Never phone numbers, notes or the transcript.
  */
 
 const P = require('./prompts');
@@ -89,6 +93,31 @@ const lastChangeOf = (view) => (view.endedAt ? view.endedAt : Number(view.starte
 
 const shortReply = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length <= 3;
 
+/** What the caller's own screen may show of the call (a desk view, cut down). */
+function customerView(view) {
+  if (!view) return null;
+  const named = (x) => (x ? { name: x.name || null, given: x.given !== false } : null);
+  return {
+    callId: view.callId,
+    kind: view.kind || 'booking',
+    status: view.status,
+    step: view.step,
+    handoffReason: view.status === 'handoff' ? view.handoffReason || null : null,
+    lang: view.languageId || null,
+    job: view.job ? { name: view.job.name, kind: view.job.kind, where: view.job.where } : null,
+    car: named(view.car),
+    area: view.area ? { ...named(view.area), city: view.area.city || null } : null,
+    offer: view.offer || null,
+    booking: view.booking ? { id: view.booking.id, mechanic: view.booking.mechanic, years: view.booking.years, slot: view.booking.slot } : null,
+    bookings: Array.isArray(view.bookings) ? view.bookings.map((b) => ({ id: b.id, car: b.car, slot: b.slot })) : [],
+    offeredTimes: Array.isArray(view.offeredTimes) ? view.offeredTimes : [],
+    urgent: Boolean(view.urgent),
+    // A reminder call: what happened to the visit (kept | moved | cancelled | none), and which one.
+    outcome: view.outcome || null,
+    reminderFor: view.reminderFor || null,
+  };
+}
+
 function createCallConductor({ session = {}, emit, clock, call, bookings, rules, desksOnline = null, resumeSavedMs = RESUME_SAVED_MS }) {
   const send = typeof emit === 'function' ? emit : () => {};
   const timers = clock && typeof clock.setTimeout === 'function' ? clock : { setTimeout, clearTimeout };
@@ -117,16 +146,17 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     return next;
   };
 
+  const event = (name, data) => send({ type: 'event', name, data });
+
   /** Save the call for the desk's history and tell the screens it changed (as index.js's track does). */
   function track(view) {
     if (view) {
       agent = view;
       bookings.saveCall(view, view.customer ? view.customer.id : null);
+      event('call.view', customerView(view)); // the caller's screen: the step, the offer card, the booking
     }
     return view;
   }
-
-  const event = (name, data) => send({ type: 'event', name, data });
 
   function sayClauses(promptId, clauses, { cache = false, lane = 'template', sayLang = lang } = {}) {
     if (!clauses.length) return;
@@ -401,7 +431,9 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
         // A person is ready: no held line is worth making them wait for.
         dropWaiting();
         // The existing desk screen shows "On the call" too.
-        const taken = v1 ? call.takeCall(v1) : null;
+        // Taken by the desk person on the line (server/team.js knows them by their email).
+        const person = evt.deskUser ? require('../team').personByEmail(evt.deskUser) : null;
+        const taken = v1 ? call.takeCall(v1, person ? { id: person.id, name: person.name } : undefined) : null;
         if (taken && taken.agent) track(taken.agent);
         sayPrompts([['connected']]);
         mode = 'with_person';
@@ -609,4 +641,4 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
   };
 }
 
-module.exports = { createCallConductorFactory, createCallConductor, caseRefOf };
+module.exports = { customerView, createCallConductorFactory, createCallConductor, caseRefOf };

@@ -171,7 +171,7 @@ function attach(httpServer, deps = {}) {
     clock,
     log: deps.log || console,
     // The hold limit (CARFIX_HOLD_MAX_MIN, 20) and the waiting line (CARFIX_HOLD_TICK_SEC, 20).
-    queue: deps.queue || createQueue({ clock, timings: holdTimingsFromEnv() }),
+    queue: deps.queue || createQueue({ clock, timings: holdTimingsFromEnv(), prefer: deps.preferDesks || null }),
     ownQueue: !deps.queue,
     createConductor: deps.createConductor || stubConductor.createConductor,
     createEars: deps.createEars || defaultEars(deps.log || console),
@@ -1350,6 +1350,11 @@ function toDesk(s, msg) {
 
 function callEvent(g, s, name, data) {
   if (typeof name !== 'string' || !name) return;
+  if (name === 'call.view') {
+    // The caller's own screen: the step, the "Book this visit?" offer, the booking (call-conductor's customerView).
+    if (s.phase !== 'ended' && data && typeof data === 'object') s.conn.send({ type: 'call', view: data });
+    return; // not for the desk: it has the full call on /api/desk
+  }
   if (name === 'call.resumed' && s.phase !== 'ended') {
     // The call picked up where it dropped (edge case 22): the page can say so.
     const from = data && typeof data.from === 'string' ? data.from.slice(0, 32) : 'connection_lost';

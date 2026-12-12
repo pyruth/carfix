@@ -35,9 +35,12 @@ const TABLES = {
   // migration supabase/migrations/20261213120000_settings.sql is applied, the
   // server starts with the defaults instead of refusing to start.
   settings: { key: 'key', times: ['updated_at'], optional: true },
+  // Place names the desk teaches the assistant ("Halasuru is in Indiranagar"), approved
+  // by a desk lead. Optional until supabase/migrations/20261213130000_area_aliases.sql is applied.
+  area_aliases: { key: 'key', times: ['created_at'], optional: true },
 };
 // The order tables are read in (and the order foreign keys need).
-const LOAD_ORDER = ['customers', 'sessions', 'bookings', 'calls', 'not_serviceable', 'settings'];
+const LOAD_ORDER = ['customers', 'sessions', 'bookings', 'calls', 'not_serviceable', 'settings', 'area_aliases'];
 
 const MAX_BATCH = 200; // rows in one request
 const MAX_ATTEMPTS = 5; // for a row Supabase refuses (a 4xx): then it is dropped and logged

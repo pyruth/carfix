@@ -300,10 +300,10 @@ test('rows 5 and 6: reply in the caller\'s language and follow switches; one wor
   // Tamil, then English, then Tamil; a one-word "ok" in between changes nothing.
   const r = await talk('ta', ['என் கார் ஏசி வேலை செய்யல', 'my car is a Swift from 2019', 'ok', 'கோரமங்கலா பக்கத்துல இருக்கு'], { keep: true });
   assert.deepEqual(r.replies.slice(1).map((x) => x.lang), ['ta', 'en', 'en', 'ta']);
-  assert.deepEqual(r.agent.languagesHeard, ['English', 'தமிழ்']);
+  assert.deepEqual(r.agent.languagesHeard, ['English', 'Tamil'], 'the desk shows language names in English');
   call.hangUp(r.id);
   // The desk sees the language the call ended in.
-  assert.equal(call.liveCalls().find((v) => v.callId === r.id).languageEnded, 'தமிழ்');
+  assert.equal(call.liveCalls().find((v) => v.callId === r.id).languageEnded, 'Tamil');
 });
 
 /* ---------- row 7: a brand only, or a model we do not list ---------- */

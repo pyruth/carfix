@@ -1,15 +1,21 @@
 'use strict';
 
 /**
- * Creates the staff accounts in Supabase: one service desk and four mechanics
- * (Bengaluru's m1 to m4). Uses SUPABASE_URL and SUPABASE_SECRET_KEY from .env.
+ * Creates the staff accounts in Supabase: the shared service desk account, the
+ * six desk people (Meena, Sanjay, Anjali, Fatima, Thomas, Lakshmi; each signs
+ * in as themselves) and four mechanics (Bengaluru's m1 to m4). Uses
+ * SUPABASE_URL and SUPABASE_SECRET_KEY from .env.
  *
  *   node scripts/setup-staff.js
- *   node scripts/setup-staff.js --desk=asha@example.com --mechanic2=ravi@example.com
- *   node scripts/setup-staff.js --reset-passwords      new passwords for all five
+ *   node scripts/setup-staff.js --desk=asha@example.com --meena=meena@example.com --mechanic2=ravi@example.com
+ *   node scripts/setup-staff.js --reset-passwords      new passwords for all of them
  *
  * For each account it makes a Supabase Auth user (email already confirmed, so
- * no email is sent) and a row in `staff` (role, mechanic_id, display name).
+ * no email is sent) and a row in `staff` (role, mechanic_id, display name, and
+ * for a desk person their profile: languages, desk lead, shift). Apply
+ * supabase/migrations/20261213140000_staff_profile.sql first; without the
+ * profile column the rows are made without it (and the server uses the
+ * built-in languages for the six names).
  * Passwords are made here and printed ONCE, below; they are not saved
  * anywhere. Copy them now and hand them out.
  *
@@ -22,17 +28,19 @@ const crypto = require('node:crypto');
 const config = require('../server/config');
 const { createClient } = require('../server/supabase');
 const { CITY_TEAMS } = require('../server/bookings');
+const { DEFAULT_ROSTER } = require('../server/team');
 
 const args = process.argv.slice(2);
 if (args.includes('--help') || args.includes('-h')) {
-  console.log('Usage: node scripts/setup-staff.js [--desk=EMAIL] [--mechanic1=EMAIL ... --mechanic4=EMAIL] [--reset-passwords]');
+  console.log(`Usage: node scripts/setup-staff.js [--desk=EMAIL] [${DEFAULT_ROSTER.map((p) => `--${p.id}=EMAIL`).join(' ')}] [--mechanic1=EMAIL ... --mechanic4=EMAIL] [--reset-passwords]`);
   process.exit(0);
 }
 const flag = (name) => {
   const hit = args.find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3).trim().toLowerCase() : null;
 };
-const unknown = args.filter((a) => !/^--(desk|mechanic[1-4])=.+$/.test(a) && a !== '--reset-passwords');
+const PEOPLE = DEFAULT_ROSTER.map((p) => p.id);
+const unknown = args.filter((a) => !new RegExp(`^--(desk|${PEOPLE.join('|')}|mechanic[1-4])=.+$`).test(a) && a !== '--reset-passwords');
 if (unknown.length) {
   console.error(`Unknown option: ${unknown.join(' ')}. Try --help.`);
   process.exit(2);
@@ -47,6 +55,7 @@ if (!config.supabaseUrl || !config.supabaseSecretKey) {
 const team = CITY_TEAMS.bengaluru.mechanics;
 const ACCOUNTS = [
   { email: flag('desk') || 'desk@carfix.demo', role: 'desk', mechanicId: null, displayName: 'Service desk' },
+  ...DEFAULT_ROSTER.map((p) => ({ email: flag(p.id) || p.email, role: 'desk', mechanicId: null, displayName: p.name, profile: { speaks: p.speaks, lead: p.lead, shift: p.shift } })),
   ...team.map((m, i) => ({ email: flag(`mechanic${i + 1}`) || `mechanic${i + 1}@carfix.demo`, role: 'mechanic', mechanicId: m.id, displayName: m.firstName })),
 ];
 for (const a of ACCOUNTS) {
@@ -72,6 +81,9 @@ async function allUsers(client) {
     if (list.length < 200) return users;
   }
 }
+
+let profileColumn = true; // false once Supabase says staff has no profile column
+const noProfileColumn = (err) => /profile/i.test(String(err && err.message)) && /column|schema/i.test(String(err && err.message));
 
 async function main() {
   const client = createClient({ url: config.supabaseUrl, secretKey: config.supabaseSecretKey, publishableKey: config.supabasePublishableKey, timeoutMs: 15000 });
@@ -103,9 +115,24 @@ async function main() {
       note += `; NOT added to staff: ${a.mechanicId} already belongs to ${holder.email} (change or delete that row in Supabase, then run this again)`;
       problems += 1;
     } else if (!row) {
-      await client.insert('staff', [{ email: a.email, role: a.role, mechanic_id: a.mechanicId, display_name: a.displayName, active: true }]);
-      note += '; staff row added';
+      const fresh = { email: a.email, role: a.role, mechanic_id: a.mechanicId, display_name: a.displayName, active: true };
+      if (a.profile && profileColumn) {
+        try {
+          await client.insert('staff', [{ ...fresh, profile: a.profile }]);
+        } catch (err) {
+          if (!noProfileColumn(err)) throw err;
+          profileColumn = false;
+          await client.insert('staff', [fresh]);
+        }
+      } else await client.insert('staff', [fresh]);
+      note += profileColumn || !a.profile ? '; staff row added' : '; staff row added WITHOUT languages (apply the staff_profile migration, then run this again)';
     } else {
+      // A desk person whose row has no languages yet (made before the profile column): add them.
+      const empty = !row.profile || !Object.keys(row.profile).length;
+      if (a.profile && profileColumn && 'profile' in row && empty && row.role === 'desk') {
+        await client.upsert('staff', [{ email: row.email, role: row.role, mechanic_id: row.mechanic_id || null, display_name: row.display_name || a.displayName, active: row.active !== false, profile: a.profile }], 'email');
+        note += '; languages added';
+      } else if (a.profile && !('profile' in row)) note += '; no profile column yet (apply the staff_profile migration, then run this again)';
       if (row.role !== a.role || (row.mechanic_id || null) !== a.mechanicId) {
         note += `; staff row left as it is (it says ${row.role}${row.mechanic_id ? ` ${row.mechanic_id}` : ''})`;
         problems += 1;
@@ -117,7 +144,7 @@ async function main() {
 
   console.log('\nCarFix staff accounts\n');
   for (const r of report) {
-    const who = r.role === 'desk' ? 'Service desk' : `Mechanic ${r.mechanicId} (${r.displayName})`;
+    const who = r.role === 'desk' ? (r.profile ? `Desk: ${r.displayName}${r.profile.lead ? ' (lead)' : ''}` : 'Service desk') : `Mechanic ${r.mechanicId} (${r.displayName})`;
     console.log(`  ${who.padEnd(26)} ${r.email.padEnd(28)} ${r.password ? `password: ${r.password}` : ''}`);
     console.log(`  ${''.padEnd(26)} ${r.note}`);
   }
