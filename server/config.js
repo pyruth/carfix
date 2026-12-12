@@ -69,10 +69,21 @@ const config = {
   // Bookings, customers and call history. A file on disk; ':memory:' keeps nothing.
   databaseFile: str('DATABASE_FILE', path.join(__dirname, '..', 'db', 'carfix.sqlite')),
   // The service desk and mechanic screens ask for this. Empty: open (only for your own machine).
+  // Only used when Supabase is not configured: with Supabase, staff sign in by email.
   staffPasscode: str('STAFF_PASSCODE'),
+
+  // Supabase: where all data lives, and the staff sign-in (server/supabase.js).
+  // The URL and publishable key are not secret; the secret key only ever stays here.
+  supabaseUrl: str('SUPABASE_URL').replace(/\/+$/, ''),
+  supabasePublishableKey: str('SUPABASE_PUBLISHABLE_KEY'),
+  supabaseSecretKey: str('SUPABASE_SECRET_KEY'),
+  supabaseTimeoutMs: num('SUPABASE_TIMEOUT_MS', 10000),
+  supabaseRetryMs: num('SUPABASE_RETRY_MS', 1000), // the first wait before a failed write is sent again; doubles up to a minute
 };
 
 config.claudeEnabled = Boolean(config.anthropicKey);
 config.sarvamEnabled = Boolean(config.sarvamKey);
+// All three are needed: the secret key reads and writes the tables, the publishable key signs staff in.
+config.supabaseEnabled = Boolean(config.supabaseUrl && config.supabaseSecretKey && config.supabasePublishableKey);
 
 module.exports = config;

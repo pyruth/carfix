@@ -243,7 +243,7 @@ a {
   padding: 18px clamp(16px, 2.5vw, 28px) 40px;
 }
 
-/* ---------- passcode ---------- */
+/* ---------- sign in ---------- */
 
 .lock {
   display: grid;
@@ -282,7 +282,7 @@ a {
   font: inherit;
   font-size: 1.15rem;
   font-weight: 500;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.02em;
   padding: 0.65rem 0.8rem;
   border: 1.5px solid var(--line);
   border-radius: 10px;
@@ -1162,4 +1162,29 @@ button.tile:hover {
 
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- a mechanic can't make it: the desk reassigns ---------- */
+
+.reassign {
+  border-color: var(--stop-soft);
+}
+
+.choices {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.choice b {
+  min-width: 7.5rem;
 }

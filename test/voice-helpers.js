@@ -7,6 +7,7 @@
 process.env.ANTHROPIC_API_KEY = '';
 process.env.SARVAM_API_KEY = '';
 process.env.DATABASE_FILE = ':memory:'; // nothing is written to disk
+process.env.SUPABASE_SECRET_KEY = ''; // never the real Supabase project: data stays in SQLite
 process.env.VOICE_TOKEN_SECRET = process.env.VOICE_TOKEN_SECRET || 'test-secret-for-voice-tokens-0123456789';
 
 const http = require('node:http');

@@ -1443,6 +1443,49 @@ button:disabled {
   opacity: 0.6;
 }
 
+/* Past calls, under the bookings: the same on every phone with this number */
+.list-title {
+  padding: 0.4rem 0.85rem 0;
+  color: var(--on-tarmac-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.call-list {
+  flex: 0 1 auto;
+  max-height: 40%;
+  overflow-y: auto;
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.5rem 0.85rem 0.85rem;
+  list-style: none;
+}
+
+.call-item {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--tarmac-line);
+  border-radius: 14px;
+  font-size: 0.875rem;
+}
+
+.call-item.linked {
+  cursor: pointer;
+}
+
+.call-when,
+.call-end {
+  color: var(--on-tarmac-muted);
+  font-size: 0.75rem;
+}
+
+.demo-note {
+  margin-top: 0.2rem;
+}
+
 .bcard-top {
   display: flex;
   align-items: center;

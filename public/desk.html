@@ -28,22 +28,26 @@
         <a href="/">Customer app</a>
         <a href="/mechanic">Mechanic app</a>
       </nav>
-      <button type="button" class="lock-btn" id="lockBtn" hidden>Lock</button>
+      <button type="button" class="lock-btn" id="lockBtn" hidden>Sign out</button>
     </div>
   </header>
 
   <main class="wrap">
     <section class="lock" id="lock" hidden aria-labelledby="lockTitle">
-      <form class="lock-card" id="lockForm" autocomplete="off">
+      <form class="lock-card" id="lockForm">
         <span class="plate small" aria-hidden="true">Team</span>
-        <h1 id="lockTitle">Enter the team passcode</h1>
-        <p class="muted">The service desk and the mechanic app share one passcode.</p>
+        <h1 id="lockTitle">Sign in to the desk</h1>
+        <p class="muted" id="lockHint">Use the service desk account.</p>
         <label class="field">
-          <span>Passcode</span>
-          <input type="password" id="pass" name="pass" inputmode="numeric" autocomplete="current-password" maxlength="64" required>
+          <span>Email</span>
+          <input type="email" id="email" name="email" autocomplete="username" maxlength="200" required>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" id="pass" name="pass" autocomplete="current-password" maxlength="200" required>
         </label>
         <p class="form-error" id="lockError" role="alert" hidden></p>
-        <button type="submit" class="btn primary block">Open the desk</button>
+        <button type="submit" class="btn primary block" id="lockGo">Sign in</button>
       </form>
     </section>
 

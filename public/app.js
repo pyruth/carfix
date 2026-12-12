@@ -67,6 +67,7 @@ const state = {
   bookings: [],
   openBookingId: null,
   bookingSignature: '',
+  callsSignature: '',
   seenStatus: new Map(), // booking id -> status, to tell the customer what changed
   unread: 0,
   ring: null, // a reminder call ringing: { id, bookingId, label }
@@ -260,6 +261,7 @@ async function loadBookings({ quiet = false } = {}) {
   state.customer = data.customer;
   state.bookings = data.bookings;
   showCustomer();
+  showCalls(data.calls || []);
   // A reminder already ringing when the app opened, or one that ended unseen.
   if (data.ring && !state.ring && !state.handledRings.has(data.ring.id)) ringing(data.ring);
   else if (!data.ring && state.ring) stopRinging();
@@ -281,6 +283,41 @@ async function loadBookings({ quiet = false } = {}) {
   $('bookingsEmpty').hidden = data.bookings.length > 0;
   showNextVisit();
   if (state.openBookingId) drawBooking();
+}
+
+const CALL_END = { booked: 'Booked', quoted: 'Price given', handoff: 'Passed to our team', not_served: 'Not in our area yet', abandoned: 'Call cut off', ended: 'Ended', done: 'Done', in_progress: 'On the call' };
+
+/** Past calls, from any phone signed in with this number. */
+function showCalls(calls) {
+  const signature = JSON.stringify(calls);
+  if (signature === state.callsSignature) return;
+  state.callsSignature = signature;
+  const list = $('callList');
+  list.textContent = '';
+  $('callsTitle').hidden = !calls.length;
+  const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+  for (const c of calls) {
+    const li = document.createElement('li');
+    li.className = 'call-item';
+    const top = document.createElement('span');
+    top.className = 'call-when';
+    const mins = c.durationSec ? ` · ${Math.max(1, Math.round(c.durationSec / 60))} min` : '';
+    top.textContent = `${c.startedAt ? when.format(new Date(c.startedAt)) : ''}${mins}${c.kind === 'reminder' ? ' · reminder' : ''}`;
+    const what = document.createElement('b');
+    what.textContent = cap(c.summary) || 'Call';
+    const end = document.createElement('span');
+    end.className = 'call-end';
+    end.textContent = [CALL_END[c.status] || cap(String(c.status || '').replace(/_/g, ' ')), c.bookingId].filter(Boolean).join(' · ');
+    li.append(top, what, end);
+    if (c.bookingId && state.bookings.some((b) => b.id === c.bookingId)) {
+      li.classList.add('linked');
+      li.tabIndex = 0;
+      li.setAttribute('role', 'button');
+      li.onclick = () => openBooking(c.bookingId);
+      li.onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openBooking(c.bookingId));
+    }
+    list.append(li);
+  }
 }
 
 function showNextVisit() {
@@ -415,6 +452,8 @@ function signOut() {
   state.customer = null;
   state.bookings = [];
   state.bookingSignature = '';
+  state.callsSignature = '';
+  showCalls([]);
   state.seenStatus.clear();
   try {
     localStorage.removeItem(TOKEN_KEY);

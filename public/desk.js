@@ -12,9 +12,14 @@
   the live link drops. Nothing is redrawn unless what it shows has changed.
 
   Every caller's words go into the page as text (never as HTML).
+
+  Sign-in: the desk account's email and password (staff-session.js). A job a
+  mechanic gave back ("can't make it") waits at the top of Bookings until the
+  desk assigns it to someone free or rings the customer.
 */
 
-const PASS_KEY = 'carfix-staff-pass'; // shared with the mechanic app
+import { staffSession, staffHeaders, staffQuery, staffSignIn, staffSignOut, staffResume, forget } from './staff-session.js';
+
 const TAB_KEY = 'carfix-desk-tab';
 const POLL_MS = 10_000;
 const DEBOUNCE_MS = 250;
@@ -257,7 +262,6 @@ function languageName(id) {
 
 const state = {
   config: null,
-  pass: '',
   data: null,
   view: null, // lists worked out from data
   tab: null,
@@ -280,8 +284,7 @@ const state = {
 /* ---------- talking to the server ---------- */
 
 async function api(path, body) {
-  const headers = { accept: 'application/json' };
-  if (state.pass) headers['x-staff-pass'] = state.pass;
+  const headers = { accept: 'application/json', ...staffHeaders() };
   const opts = { headers, cache: 'no-store' };
   if (body !== undefined) {
     opts.method = 'POST';
@@ -324,11 +327,8 @@ async function refresh() {
   } catch (err) {
     if (state.locked) {
       /* the passcode form is up: nothing to do */
-    } else if (err.status === 401) {
-      const hadPass = Boolean(state.pass);
-      state.pass = '';
-      storage.set(PASS_KEY, '');
-      lock(hadPass ? 'That passcode did not work. Try again.' : '');
+    } else if (err.status === 401 || err.status === 403) {
+      signedOut(err);
     } else {
       state.fetchFailed = true;
     }
@@ -350,7 +350,7 @@ function soon() {
 
 function openStream() {
   closeStream();
-  const es = new EventSource(`/api/desk/events?pass=${encodeURIComponent(state.pass)}`);
+  const es = new EventSource(`/api/desk/events?${staffQuery()}`);
   state.es = es;
   es.onopen = () => {
     if (state.es !== es) return;
@@ -392,7 +392,14 @@ function stopLive() {
   state.poll = null;
 }
 
-/* ---------- passcode ---------- */
+/* ---------- sign in ---------- */
+
+/** The server said no: the sign-in ended, or this account is not the desk's. */
+function signedOut(err) {
+  const mechanic = err.status === 403 || staffSession()?.role === 'mechanic';
+  forget();
+  lock(mechanic ? 'This is a mechanic account. Mechanics use the mechanic app at /mechanic.' : 'Your sign-in has ended. Sign in again.');
+}
 
 function lock(message = '') {
   state.locked = true;
@@ -409,7 +416,9 @@ function lock(message = '') {
   error.textContent = message;
   error.hidden = !message;
   $('pass').value = '';
-  $('pass').focus();
+  $('lockHint').textContent =
+    state.config?.staffAuth === 'passcode' ? 'Use desk@carfix.demo and the team passcode as the password.' : 'Use the service desk account the owner gave you.';
+  ($('email').value ? $('pass') : $('email')).focus();
   document.title = 'Service desk · CarFix';
   renderLive();
 }
@@ -418,30 +427,41 @@ function openDesk() {
   state.locked = false;
   $('lock').hidden = true;
   $('desk').hidden = false;
-  $('lockBtn').hidden = !state.config?.staffLocked;
+  $('lockBtn').hidden = !staffSession();
   renderLive();
   startLive();
   refresh();
 }
 
-$('lockForm').addEventListener('submit', (event) => {
+$('lockForm').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const value = $('pass').value.trim();
+  const email = $('email').value.trim();
+  const password = $('pass').value;
   const error = $('lockError');
-  if (!value) return;
-  if (/[^\x20-\x7e]/.test(value)) {
-    error.textContent = 'Use the passcode the team shared: letters and numbers only.';
+  if (!email || !password) return;
+  const go = $('lockGo');
+  go.disabled = true;
+  go.textContent = 'Signing in…';
+  error.hidden = true;
+  try {
+    const session = await staffSignIn(email, password, () => lock('Your sign-in has ended. Sign in again.'));
+    if (session.role !== 'desk') {
+      await staffSignOut();
+      throw new Error('This is a mechanic account. Mechanics use the mechanic app at /mechanic.');
+    }
+    $('pass').value = '';
+    openDesk();
+  } catch (err) {
+    error.textContent = err.message;
     error.hidden = false;
-    return;
+  } finally {
+    go.disabled = false;
+    go.textContent = 'Sign in';
   }
-  state.pass = value;
-  storage.set(PASS_KEY, value);
-  openDesk();
 });
 
-$('lockBtn').addEventListener('click', () => {
-  state.pass = '';
-  storage.set(PASS_KEY, '');
+$('lockBtn').addEventListener('click', async () => {
+  await staffSignOut();
   lock('');
 });
 
@@ -464,13 +484,15 @@ function derive(data) {
   const live = calls.filter((c) => c.status === 'in_progress');
 
   const startsAt = (b) => b.slot?.startsAt || 0;
-  const open = bookings.filter((b) => !CLOSED.includes(b.status)).sort((a, b) => startsAt(a) - startsAt(b));
+  // Jobs a mechanic gave back: they wait at the top until the desk assigns them.
+  const reassign = bookings.filter((b) => b.needsDesk && !CLOSED.includes(b.status)).sort((a, b) => startsAt(a) - startsAt(b));
+  const open = bookings.filter((b) => !CLOSED.includes(b.status) && !b.needsDesk).sort((a, b) => startsAt(a) - startsAt(b));
   const closed = bookings.filter((b) => CLOSED.includes(b.status)).sort((a, b) => startsAt(b) - startsAt(a));
 
   const ns = (data.notServiceable || []).map((n) => ({ ...n, key: nsKey(n) }));
   const nsByKey = new Map(ns.map((n) => [n.key, n]));
 
-  return { calls, needs, taken, live, open, closed, ns, callsById, bookingsById, nsByKey };
+  return { calls, needs, taken, live, reassign, open, closed, ns, callsById, bookingsById, nsByKey };
 }
 
 const nsKey = (n) => `${n.source || 'x'}-${n.at || 0}-${n.customerId || n.callId || 'anon'}`;
@@ -486,7 +508,7 @@ const TABS = [
 function tabCount(id, v) {
   if (id === 'needs') return v.needs.length;
   if (id === 'live') return v.live.length;
-  if (id === 'bookings') return v.open.length;
+  if (id === 'bookings') return v.open.length + v.reassign.length;
   if (id === 'notserv') return v.ns.length;
   return v.calls.length;
 }
@@ -494,6 +516,7 @@ function tabCount(id, v) {
 function pickFirstTab(v) {
   const saved = storage.get(TAB_KEY);
   if (v.needs.length) return 'needs';
+  if (v.reassign.length) return 'bookings';
   if (TABS.some((t) => t.id === saved)) return saved;
   if (v.live.length) return 'live';
   return 'bookings';
@@ -628,7 +651,7 @@ function renderTabs() {
         'button',
         { type: 'button', role: 'tab', class: 'tab', id: `tab-${t.id}`, 'aria-selected': String(t.id === state.tab), 'aria-controls': 'list', dataset: { tab: t.id } },
         t.label,
-        h('span', { class: `count${t.id === 'needs' && counts[i] ? ' hot' : ''}` }, String(counts[i])),
+        h('span', { class: `count${(t.id === 'needs' && counts[i]) || (t.id === 'bookings' && v.reassign.length) ? ' hot' : ''}` }, String(counts[i])),
       ),
     ),
   );
@@ -639,8 +662,19 @@ function renderBanner() {
   const v = state.view;
   const top = v.needs[0];
   const show = Boolean(top) && state.tab !== 'needs';
-  if (!changed('banner', show ? [top.callId, v.needs.length, top.handoffReason] : 'none')) return;
+  const job = !show && state.tab !== 'bookings' ? v.reassign[0] : null;
+  if (!changed('banner', show ? [top.callId, v.needs.length, top.handoffReason] : job ? ['job', job.id, v.reassign.length] : 'none')) return;
   const banner = $('banner');
+  if (job) {
+    const more = v.reassign.length > 1 ? ` (and ${v.reassign.length - 1} more)` : '';
+    banner.className = 'banner';
+    banner.replaceChildren(
+      h('p', { class: 'banner-text' }, h('b', null, `${job.needsDesk.byName || 'A mechanic'} can't make it: assign ${job.id}`), more, ' · ', dots(job.slot?.label, job.area || job.city)),
+      h('a', { class: 'btn', href: hrefFor('b', job.id) }, 'Open'),
+    );
+    banner.hidden = false;
+    return;
+  }
   if (!show) {
     banner.hidden = true;
     banner.replaceChildren();
@@ -678,7 +712,7 @@ function renderList() {
   const items = {
     needs: [v.needs, v.taken],
     live: v.live,
-    bookings: [v.open, v.closed],
+    bookings: [v.reassign, v.open, v.closed],
     notserv: v.ns,
     all: v.calls,
   }[tab];
@@ -693,8 +727,9 @@ function renderList() {
   } else if (tab === 'live') {
     rows = v.live.length ? v.live.map(liveRow) : [empty('No calls right now', 'Calls show up here the moment they start.')];
   } else if (tab === 'bookings') {
-    if (!v.open.length && !v.closed.length) rows = [empty('No bookings yet', 'Bookings made on a call or in the app show up here.')];
+    if (!v.open.length && !v.closed.length && !v.reassign.length) rows = [empty('No bookings yet', 'Bookings made on a call or in the app show up here.')];
     else {
+      if (v.reassign.length) rows.push(h('p', { class: 'list-head' }, 'Needs reassigning'), ...v.reassign.map(bookingRow));
       rows.push(h('p', { class: 'list-head' }, 'Coming up'));
       rows.push(...(v.open.length ? v.open.map(bookingRow) : [empty('Nothing coming up', 'Every booking is done or cancelled.')]));
       if (v.closed.length) rows.push(h('p', { class: 'list-head' }, 'Done and cancelled'), ...v.closed.map(bookingRow));
@@ -757,6 +792,7 @@ function bookingRow(b) {
       { class: 'row-top' },
       h('span', { class: 'bk-id' }, b.id),
       chip({ tone: BOOKING_TONE[b.status] || '', text: b.statusText || cap(b.status) }),
+      b.needsDesk && !closed ? chip({ tone: 'stop', text: 'Needs a mechanic' }) : null,
       b.reminderDue ? chip({ tone: 'amber', text: 'Reminder due' }) : null,
       b.reminder?.state === 'ringing' ? chip({ tone: 'blue pulse', text: 'Ringing' }) : null,
       h('span', { class: 'row-meta' }, dayLabel(b.slot?.startsAt)),
@@ -1098,6 +1134,7 @@ function bookingDetail(b) {
   );
 
   const body = [];
+  if (b.needsDesk && !CLOSED.includes(b.status)) body.push(reassignPanel(b));
   if (CAN_RING.includes(b.status) || b.canCancel || b.reminder) body.push(actionsPanel(b));
 
   const spot = b.spot;
@@ -1169,6 +1206,38 @@ function bookingDetail(b) {
   }
 
   return h('article', null, head, h('div', { class: 'd-body' }, body));
+}
+
+/** "Ravi can't make it": give the job to a mechanic who is free then, or ring the customer below. */
+function reassignPanel(b) {
+  const nd = b.needsDesk;
+  const key = `assign:${b.id}`;
+  const busy = state.ui.busy[key];
+  const choices = b.mechanicChoices || [];
+  return h(
+    'section',
+    { class: 'panel reassign', 'aria-label': 'Needs reassigning' },
+    h('p', { class: 'reminder-line' }, chip({ tone: 'stop', text: `${nd.byName || 'The mechanic'} can't make it` }), h('span', { class: 'muted' }, agoEl(nd.at))),
+    nd.reason ? h('p', null, h('span', { class: 'quote' }, `“${nd.reason}”`)) : null,
+    h('p', { class: 'muted' }, `The customer keeps ${b.slot?.label || 'their time'}. Give it to someone free then, or ring the customer to change the time.`),
+    choices.length
+      ? h(
+          'ul',
+          { class: 'choices' },
+          choices.map((m) =>
+            h(
+              'li',
+              { class: 'choice' },
+              h('b', null, m.firstName),
+              h('span', { class: 'muted' }, m.free ? dots(`${m.jobsThatDay} that day`, `${m.openJobs} open`) : m.id === nd.by ? 'Gave it back' : 'Busy then'),
+              h('button', { type: 'button', class: 'btn primary', dataset: { act: 'assign', id: b.id, mech: m.id }, disabled: busy || !m.free }, busy === m.id ? 'Assigning…' : `Assign to ${m.firstName}`),
+            ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'No mechanics in this city.'),
+    choices.length && !choices.some((m) => m.free) ? h('p', { class: 'action-note' }, 'Nobody is free at that time. Ring the customer to change the time.') : null,
+    actionError(key),
+  );
 }
 
 function actionsPanel(b) {
@@ -1310,7 +1379,27 @@ function replaceBooking(booking) {
   state.view = derive(state.data);
 }
 
-async function act(action, id) {
+async function act(action, id, mechanicId) {
+  if (action === 'assign') {
+    const key = `assign:${id}`;
+    if (state.ui.busy[key]) return;
+    delete state.ui.errors[key];
+    state.ui.busy[key] = mechanicId;
+    render();
+    try {
+      replaceBooking((await api(`/api/desk/bookings/${encodeURIComponent(id)}/assign`, { mechanicId })).booking);
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) {
+        setBusy(key, false);
+        return signedOut(err);
+      }
+      state.ui.errors[key] = err.message;
+    }
+    setBusy(key, false);
+    render();
+    soon();
+    return;
+  }
   if (action === 'cancel') {
     state.ui.confirm = id;
     delete state.ui.errors[`cancel:${id}`];
@@ -1344,11 +1433,9 @@ async function act(action, id) {
       state.ui.confirm = null;
     }
   } catch (err) {
-    if (err.status === 401) {
-      state.pass = '';
-      storage.set(PASS_KEY, '');
+    if (err.status === 401 || err.status === 403) {
       setBusy(key, false);
-      return lock('Enter the team passcode again.');
+      return signedOut(err);
     }
     state.ui.errors[key] = err.message;
   }
@@ -1379,7 +1466,7 @@ $('tiles').addEventListener('click', (event) => {
 
 $('detail').addEventListener('click', (event) => {
   const btn = event.target.closest('button[data-act]');
-  if (btn && !btn.disabled) act(btn.dataset.act, btn.dataset.id);
+  if (btn && !btn.disabled) act(btn.dataset.act, btn.dataset.id, btn.dataset.mech);
 });
 
 /** Keep "waiting 3 min" and live call clocks moving without redrawing. */
@@ -1416,10 +1503,12 @@ async function init() {
     }
   }
   if (state.config.brand) $('brand').textContent = state.config.brand;
-  state.pass = storage.get(PASS_KEY);
   setInterval(tick, 1000);
-  if (state.config.staffLocked && !state.pass) lock('');
-  else openDesk();
+  // On your own machine with no passcode the desk is open; otherwise sign in (once per tab).
+  if (state.config.staffAuth === 'open' || staffSession()) {
+    staffResume(() => lock('Your sign-in has ended. Sign in again.'));
+    openDesk();
+  } else lock('');
 }
 
 init();

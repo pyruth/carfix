@@ -16,18 +16,20 @@ services:
         sync: false
       - key: SARVAM_API_KEY
         sync: false
-      # The passcode for /desk and /mechanic. Set it in the dashboard.
-      - key: STAFF_PASSCODE
+      # All data, and the staff sign-in. Set these three in the dashboard.
+      # The secret key stays on the server; never put it in this file.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
         sync: false
       # For judging day: lifts the per-visitor limits (everyone on one Wi-Fi
       # shares an IP address) and raises the daily cap to 250 AI calls.
       # Set to "false" afterwards to go back to 30 a day, 5 per visitor.
       - key: EVENT_MODE
         value: "true"
-    # Bookings are kept in a SQLite file. On the free plan the disk is wiped
-    # when the app restarts or sleeps, so bookings reset. To keep them, move to
-    # a paid plan and uncomment this (Render disks need one):
-    # disk:
-    #   name: carfix-db
-    #   mountPath: /app/db
-    #   sizeGB: 1
+    # Data lives in Supabase, so the free plan's wiped disk loses nothing: the
+    # server reads everything back on start and flushes its writes on SIGTERM.
+    # ONE instance only (the free plan always is): each instance keeps its own
+    # copy in memory, so never scale this service out.

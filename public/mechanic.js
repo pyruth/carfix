@@ -1,15 +1,16 @@
 /*
   CarFix mechanic app.
-  A mechanic signs in (team passcode, city, their name), sees their jobs and
-  moves each one along: on my way, I've arrived, the final price, done.
+  A mechanic signs in with their own email and password (staff-session.js),
+  sees their own jobs and moves each one along: on my way, I've arrived, the
+  final price, done. Or "Can't make it": the job goes back to the desk.
   The server says "your jobs changed" over server-sent events; this screen then
   fetches the jobs again. It also refetches every 10 seconds as a fallback.
 
   Customer data only ever reaches the page through textContent (see h()).
 */
 
-const KEY_PASS = 'carfix-staff-pass'; // shared with the service desk
-const KEY_ME = 'carfix-mechanic';
+import { staffSession, staffHeaders, staffQuery, staffSignIn, staffSignOut, staffResume, forget } from './staff-session.js';
+
 const MAX_LINES = 8; // the server keeps at most 8 lines of a final price
 const MAX_AMOUNT = 500000;
 const POLL_MS = 10000;
@@ -21,44 +22,17 @@ const rupees = (n) => `₹${money.format(Math.round(Number(n) || 0))}`;
 const cap = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : '');
 const enc = encodeURIComponent;
 
-/* ---------- storage (can be blocked in private windows) ---------- */
-
-const saved = {
-  get(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  set(key, value) {
-    try {
-      if (value == null) localStorage.removeItem(key);
-      else localStorage.setItem(key, value);
-    } catch {
-      /* not remembered on this phone: fine */
-    }
-  },
-};
-
+/** The signed-in mechanic, from the sign-in kept in this tab. */
 function readMe() {
-  const raw = saved.get(KEY_ME);
-  if (!raw) return null;
-  try {
-    const me = JSON.parse(raw);
-    if (me && typeof me.id === 'string' && /^[\w-]{1,80}$/.test(me.id)) return me;
-  } catch {
-    /* an older plain id */
-  }
-  return /^[\w-]{1,80}$/.test(raw) ? { id: raw, city: null } : null;
+  const session = staffSession();
+  return session && session.role === 'mechanic' && session.mechanicId ? { id: session.mechanicId, firstName: session.displayName || null } : null;
 }
 
 /* ---------- state ---------- */
 
 const state = {
   config: null,
-  pass: saved.get(KEY_PASS) || '',
-  me: readMe(), // { id, city, firstName }
+  me: readMe(), // { id, firstName }
   card: null, // the mechanic, from /jobs
   jobs: null, // null until the first load
   loadError: '',
@@ -74,6 +48,7 @@ const freshUi = (jobId = null) => ({
   error: '',
   lines: null, // [{ label, amount }] while the price form is open; amount is the typed text
   talkOpen: false,
+  reason: '', // "can't make it": why, typed before handing the job back
 });
 let ui = freshUi();
 
@@ -123,13 +98,13 @@ function icon(name, cls = 'icon') {
 
 /* ---------- talking to the server ---------- */
 
-async function api(path, { method = 'GET', body, pass = state.pass } = {}) {
+async function api(path, { method = 'GET', body } = {}) {
   let res;
   try {
     res = await fetch(path, {
       method,
       headers: {
-        ...(pass ? { 'x-staff-pass': pass } : {}),
+        ...staffHeaders(),
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -155,21 +130,16 @@ async function api(path, { method = 'GET', body, pass = state.pass } = {}) {
   return data || {};
 }
 
-/** A wrong or changed passcode: ask for it again. Returns true when handled. */
+/** The sign-in ended (or is not this mechanic's): sign in again. Returns true when handled. */
 function handleAuth(err) {
-  if (!err || err.status !== 401 || err.code !== 'passcode') return false;
-  const had = Boolean(state.pass);
-  state.pass = '';
-  saved.set(KEY_PASS, null);
-  if (state.config) state.config.staffLocked = true;
-  stopLive();
-  showPass(had ? 'That passcode no longer works. Ask the desk for the new one.' : '');
+  if (!err || (err.status !== 401 && err.status !== 403)) return false;
+  signOut(err.status === 403 ? 'That account cannot open these jobs. Sign in with your own.' : 'Your sign-in has ended. Sign in again.');
   return true;
 }
 
 /* ---------- screens and routing (#job/CF1234 is one job; anything else is the list) ---------- */
 
-const SCREENS = ['boot', 'pass', 'signin', 'jobs', 'job'];
+const SCREENS = ['boot', 'signin', 'jobs', 'job'];
 function show(name) {
   for (const s of SCREENS) $(`screen-${s}`).hidden = s !== name;
   state.screen = name;
@@ -183,7 +153,6 @@ const currentJobId = () => {
 
 function route() {
   if (!state.config) return;
-  if (state.config.staffLocked && !state.pass) return showPass();
   if (!state.me) return showSignin();
   ensureLive();
   const id = currentJobId();
@@ -204,120 +173,65 @@ function route() {
 
 window.addEventListener('hashchange', route);
 
-/* ---------- passcode ---------- */
-
-function showPass(message = '') {
-  show('pass');
-  setError($('pass-error'), message);
-  $('pass-input').focus();
-}
-
-$('pass-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const value = $('pass-input').value.trim();
-  if (!value) return setError($('pass-error'), 'Enter the passcode.');
-  const button = $('pass-go');
-  button.disabled = true;
-  button.textContent = 'Checking…';
-  setError($('pass-error'), '');
-  try {
-    const city = (state.config.cities[0] || {}).id || '';
-    await api(`/api/mechanics?city=${enc(city)}`, { pass: value });
-    state.pass = value;
-    saved.set(KEY_PASS, value);
-    $('pass-input').value = '';
-    route();
-    if (state.me) refreshJobs();
-  } catch (err) {
-    setError($('pass-error'), err.status === 401 ? 'That passcode is not right. Ask the desk.' : err.message);
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Continue';
-  }
-});
-
-/* ---------- sign in: city, then pick yourself ---------- */
-
-let peopleSeq = 0;
+/* ---------- sign in: your own account opens your own jobs ---------- */
 
 function showSignin(message = '') {
   stopLive();
   show('signin');
-  const select = $('city');
-  const remembered = state.me?.city || saved.get('carfix-mechanic-city');
-  if (remembered && [...select.options].some((o) => o.value === remembered)) select.value = remembered;
+  $('signin-hint').textContent =
+    state.config?.staffAuth === 'email'
+      ? 'Use the email and password the owner gave you. Your jobs open right after.'
+      : 'On this test server: mechanic1@carfix.demo to mechanic4@carfix.demo, with the team passcode as the password.';
   setError($('signin-error'), message);
-  loadPeople();
+  ($('signin-email').value ? $('signin-pass') : $('signin-email')).focus();
 }
 
-$('city').addEventListener('change', () => {
-  saved.set('carfix-mechanic-city', $('city').value);
-  loadPeople();
-});
-
-async function loadPeople() {
-  const city = $('city').value;
-  const list = $('people');
-  const mine = ++peopleSeq;
-  list.replaceChildren(h('li', { class: 'empty', text: 'Loading…' }));
+$('signin-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const email = $('signin-email').value.trim();
+  const password = $('signin-pass').value;
+  if (!email || !password) return setError($('signin-error'), 'Enter your email and password.');
+  const button = $('signin-go');
+  button.disabled = true;
+  button.textContent = 'Signing in…';
+  setError($('signin-error'), '');
   try {
-    const { mechanics = [] } = await api(`/api/mechanics?city=${enc(city)}`);
-    if (mine !== peopleSeq) return;
-    if (!mechanics.length) {
-      list.replaceChildren(h('li', { class: 'empty', text: 'No mechanics in this city yet.' }));
-      return;
+    const session = await staffSignIn(email, password, () => signOut('Your sign-in has ended. Sign in again.'));
+    if (session.role !== 'mechanic' || !session.mechanicId) {
+      await staffSignOut();
+      throw new Error('This is the service desk account. The desk uses /desk.');
     }
-    list.replaceChildren(...mechanics.map(personRow));
+    $('signin-pass').value = '';
+    state.me = readMe();
+    state.card = null;
+    state.jobs = null;
+    state.loadError = '';
+    state.listScroll = 0;
+    if (location.hash) location.hash = '';
+    route();
+    refreshJobs();
   } catch (err) {
-    if (mine !== peopleSeq || handleAuth(err)) return;
-    list.replaceChildren();
     setError($('signin-error'), err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Sign in';
   }
-}
-
-function personRow(m) {
-  const where = [m.garage, m.base].filter(Boolean).join(' · ');
-  const open = Number(m.openJobs) || 0;
-  return h(
-    'li',
-    null,
-    h(
-      'button',
-      { class: 'person', type: 'button', onclick: () => signIn(m) },
-      h('span', { class: 'person-name', text: m.firstName }),
-      h('span', { class: 'person-meta', text: where }),
-      h('span', { class: 'person-meta', text: `${m.years} years' experience` }),
-      h('span', {
-        class: open ? 'badge badge-on' : 'badge',
-        text: open ? `${open} open job${open === 1 ? '' : 's'}` : 'No open jobs',
-      }),
-    ),
-  );
-}
-
-function signIn(m) {
-  state.me = { id: m.id, city: m.city, firstName: m.firstName };
-  saved.set(KEY_ME, JSON.stringify(state.me));
-  state.card = m;
-  state.jobs = null;
-  state.loadError = '';
-  state.listScroll = 0;
-  if (location.hash) location.hash = '';
-  route();
-  refreshJobs();
-}
+});
 
 function signOut(message = '') {
   stopLive();
+  forget();
   state.me = null;
   state.card = null;
   state.jobs = null;
-  saved.set(KEY_ME, null);
   if (location.hash) history.replaceState(null, '', location.pathname);
   showSignin(message);
 }
 
-$('switch').addEventListener('click', () => signOut());
+$('switch').addEventListener('click', async () => {
+  await staffSignOut();
+  signOut();
+});
 
 /* ---------- live updates ---------- */
 
@@ -337,7 +251,7 @@ function ensureLive() {
 function startLive() {
   stopLive();
   if (!state.me) return;
-  const es = new EventSource(`/api/mechanic/${enc(state.me.id)}/events?pass=${enc(state.pass)}`);
+  const es = new EventSource(`/api/mechanic/${enc(state.me.id)}/events?${staffQuery()}`);
   live.es = es;
   setLive('retry');
   es.onopen = () => {
@@ -352,7 +266,7 @@ function startLive() {
   es.onerror = () => {
     if (live.es !== es) return;
     if (es.readyState === EventSource.CLOSED) {
-      // The server refused (a wrong passcode, too many connections): try again later.
+      // The server refused (the sign-in ended, too many connections): try again later.
       es.close();
       live.es = null;
       setLive('off');
@@ -417,7 +331,7 @@ async function loadJobsOnce() {
     setJobs(Array.isArray(data.jobs) ? data.jobs : []);
   } catch (err) {
     if (handleAuth(err)) return;
-    if (err.status === 404) return signOut('That name is no longer on the list. Pick yourself again.');
+    if (err.status === 404) return signOut('Your account is not linked to a mechanic. Ask the owner.');
     state.loadError = err.offline ? "Can't reach CarFix right now. Showing what we had; trying again." : err.message;
     renderCurrent();
   }
@@ -837,6 +751,36 @@ function dockFor(job) {
   const error = ui.error ? h('p', { class: 'error', role: 'alert', text: ui.error }) : null;
   const busy = ui.busy;
 
+  if (ui.confirming === 'release') {
+    return [
+      h(
+        'div',
+        { class: 'confirm', role: 'group', 'aria-label': "Can't make it" },
+        h('p', { text: "Can't make it to this job?" }),
+        h('p', { class: 'sub', text: `It goes back to the desk, who gives it to another mechanic or calls ${who}. ${cap(who)} keeps the same time.` }),
+        h('input', {
+          class: 'input',
+          type: 'text',
+          maxlength: '200',
+          placeholder: 'Why? (optional)',
+          'aria-label': 'Why you cannot make it (optional)',
+          value: ui.reason,
+          dataset: { focusKey: 'release-reason' },
+          oninput: (event) => {
+            ui.reason = event.target.value;
+          },
+        }),
+        h(
+          'div',
+          { class: 'btn-row' },
+          h('button', { class: 'btn btn-ghost', type: 'button', disabled: busy, onclick: () => setUi({ confirming: null, error: '', reason: '' }) }, 'Not now'),
+          h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => release(job) }, busy ? 'Sending…' : 'Hand it back'),
+        ),
+      ),
+      error,
+    ];
+  }
+
   if (ui.confirming === 'done') {
     const closing = job.status === 'declined';
     return [
@@ -879,10 +823,11 @@ function dockFor(job) {
       return [
         h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => move(job, 'on_the_way') }, busy ? 'Sending…' : 'On my way'),
         h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => move(job, 'arrived') }, "Already there? I've arrived"),
+        cantMake(busy),
         error,
       ];
     case 'on_the_way':
-      return [h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => move(job, 'arrived') }, busy ? 'Sending…' : "I've arrived"), error];
+      return [h('button', { class: 'btn btn-main', type: 'button', disabled: busy, onclick: () => move(job, 'arrived') }, busy ? 'Sending…' : "I've arrived"), cantMake(busy), error];
     case 'quoted':
       return [
         h('div', { class: 'waiting', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), `Waiting for ${who} to approve ${rupees(job.finalQuote?.total)}`),
@@ -1081,6 +1026,26 @@ function move(job, status) {
   send(job, 'status', { status });
 }
 
+const cantMake = (busy) => h('button', { class: 'btn btn-quiet', type: 'button', disabled: busy, onclick: () => setUi({ confirming: 'release', error: '' }) }, "Can't make it");
+
+/** Hand the job back to the desk: it leaves this list. */
+async function release(job) {
+  if (ui.busy || !state.me) return;
+  setUi({ busy: true, error: '' });
+  try {
+    await api(`/api/mechanic/${enc(state.me.id)}/jobs/${enc(job.id)}/release`, { method: 'POST', body: { reason: ui.reason.trim() } });
+    discardBefore = fetchSeq + 1;
+    if (state.jobs) state.jobs = state.jobs.filter((j) => j.id !== job.id);
+    ui = freshUi();
+    toast('Handed back to the desk. They will find another mechanic or call the customer.');
+    location.hash = '';
+  } catch (err) {
+    if (handleAuth(err)) return;
+    setUi({ busy: false, error: err.message });
+  }
+  refreshJobs();
+}
+
 async function send(job, what, body) {
   if (ui.busy || !state.me) return;
   setUi({ busy: true, error: '' });
@@ -1153,7 +1118,7 @@ async function boot() {
   $('boot-text').textContent = 'Loading…';
   $('boot-retry').hidden = true;
   try {
-    state.config = await api('/api/config', { pass: '' });
+    state.config = await api('/api/config');
   } catch (err) {
     $('boot-text').textContent = err.offline ? "Can't reach CarFix. Check your internet." : err.message;
     $('boot-retry').hidden = false;
@@ -1162,10 +1127,9 @@ async function boot() {
   const brand = state.config.brand || 'CarFix';
   $('brand').textContent = brand;
   document.title = `${brand} Mechanic`;
-  const select = $('city');
-  fill(select, (state.config.cities || []).map((c) => h('option', { value: c.id, text: c.name })));
+  if (state.me) staffResume(() => signOut('Your sign-in has ended. Sign in again.'));
   route();
-  if (state.me && (!state.config.staffLocked || state.pass)) refreshJobs();
+  if (state.me) refreshJobs();
 }
 
 $('boot-retry').addEventListener('click', boot);

@@ -350,6 +350,16 @@
     desk.accept(ticketId);
   }
 
+  function staffHeaders(pass) {
+    try {
+      const signedIn = JSON.parse(sessionStorage.getItem('carfix-staff') || 'null');
+      if (signedIn && signedIn.token) return { 'x-staff-token': signedIn.token };
+    } catch {
+      /* nothing saved */
+    }
+    return pass ? { 'x-staff-pass': pass } : {};
+  }
+
   async function goOnline() {
     if (desk || deskConnecting) return desk;
     deskConnecting = true;
@@ -359,7 +369,8 @@
     log('desk', 'connecting', { deskUser });
     try {
       desk = await CV.connect({
-        session: () => getSession({ role: 'desk', deskUser, lang: 'en' }, pass ? { 'x-staff-pass': pass } : {}),
+        // The desk's sign-in from /desk in this tab (sessionStorage), else the passcode field (no Supabase).
+        session: () => getSession({ role: 'desk', deskUser, lang: 'en' }, staffHeaders(pass)),
         role: 'desk',
         lang: 'en',
         on: {

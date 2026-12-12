@@ -66,6 +66,7 @@
             <p class="form-error" id="suError" role="alert" hidden></p>
             <button type="submit" class="call-btn quiet" id="suGo">Continue</button>
             <button type="button" class="link-btn" id="suSkip">Continue without a number</button>
+            <p class="fine demo-note">Demo: no code is sent to your phone. The same number shows the same bookings and calls on any phone.</p>
           </form>
         </div>
 
@@ -186,6 +187,8 @@
           </div>
           <ol class="booking-list" id="bookingList" aria-live="polite"></ol>
           <p class="thread-empty" id="bookingsEmpty">No bookings yet. Call us and book a mechanic in one call.</p>
+          <h2 class="list-title" id="callsTitle" hidden>Past calls</h2>
+          <ol class="call-list" id="callList"></ol>
         </div>
 
         <!-- one booking -->

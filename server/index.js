@@ -6,12 +6,14 @@
  * Three screens: the customer app (/), the service desk (/desk) and the
  * mechanic app (/mechanic). docs/CONTRACT.md lists what the voice engine uses.
  *
- *   GET  /api/health                 {ok, claude, voice}: 'on' when that engine works
+ *   GET  /api/health                 {ok, claude, voice, data}: 'on' when that engine works;
+ *                                    data: {store: supabase | sqlite, inSync, pending, failedWrites}
  *   GET  /api/config                 brand, languages, cities, which brain and voice are on
  *
  * The customer (header x-customer-token, from sign-up)
  *   POST /api/me                     {phone?, name?, city, otherCity?} -> {customer, token}
- *   GET  /api/me                     the customer and their bookings
+ *   GET  /api/me                     the customer, their bookings and past calls (the same on every
+ *                                    device signed in with the same number)
  *   GET  /api/me/events?token=       live updates (server-sent events), and reminder rings
  *   GET  /api/me/bookings/:id/times  free visit windows: ?from=YYYY-MM-DD&days=7
  *   POST /api/me/bookings/:id/spot   {address?, landmark?, lat?, lng?}
@@ -28,27 +30,44 @@
  *   POST /api/call/hangup            {callId}
  *   GET  /api/call/status?callId=    whether a person has joined a handed-over call
  *
- * Staff (header x-staff-pass when STAFF_PASSCODE is set)
+ * Staff sign-in (server/staff.js): email and password through Supabase Auth. Then
+ * header x-staff-token (or ?staff_token= for live updates). The desk sees everything;
+ * a mechanic only their own jobs. Without Supabase, x-staff-pass (STAFF_PASSCODE) still works.
+ *   POST /api/staff/login            {email, password}      -> {role, mechanicId, displayName, token, expiresAt, refreshToken}
+ *   POST /api/staff/refresh          {refreshToken}         -> the same, with a fresh token
+ *   POST /api/staff/logout
+ *   GET  /api/staff/me               who the token belongs to
+ *
+ * The desk
  *   GET  /api/desk                   calls, bookings, "not serviceable now", numbers
- *   GET  /api/desk/events?pass=      live updates
+ *   GET  /api/desk/events?staff_token=  live updates
  *   POST /api/desk/take              {callId}               a person takes a handed-over call
  *   POST /api/desk/remind            {bookingId}            ring the customer's app: the reminder call
  *   POST /api/desk/cancel            {bookingId}
- *   GET  /api/mechanics?city=        mechanics to sign in as
- *   GET  /api/mechanic/:id/jobs      one mechanic's jobs
- *   GET  /api/mechanic/:id/events?pass=
+ *   POST /api/desk/bookings/:id/assign {mechanicId}         give a job to a free mechanic
+ *   GET  /api/mechanics?city=        the mechanics, with their open jobs
+ *
+ * A mechanic (their own id only)
+ *   GET  /api/mechanic/:id/jobs      one mechanic's jobs (the desk may look too)
+ *   GET  /api/mechanic/:id/events?staff_token=
  *   POST /api/mechanic/:id/jobs/:bookingId/status       {status: on_the_way | arrived | done}
  *   POST /api/mechanic/:id/jobs/:bookingId/final-quote  {items: [{label, amount}]}
+ *   POST /api/mechanic/:id/jobs/:bookingId/release      {reason?}  "can't make it": back to the desk
  *
  * Voice socket (server/voice/, protocol in contracts/voice-socket.md)
  *   POST /api/voice/sessions         {role, lang, ringId?, deskUser?} -> {sessionId, wsUrl, token, expiresAt}
- *                                    customer: x-customer-token or anonymous; desk: x-staff-pass
+ *                                    customer: x-customer-token or anonymous; desk: signed-in desk staff
  *   WS   /v1/session?token=          the voice socket, for a caller or a desk page.
  *                                    CARFIX_VOICE_ENGINE: call (call.js, default) | conductor | stub
  *                                    CARFIX_HOLD_MAX_MIN (20): then "we'll call you back"; CARFIX_HOLD_TICK_SEC (20)
  *   GET  /api/voice/timing           staff: turn stage times, {summary: {span: {count, median, p95}}, turns: last 50}
  *
  * API keys are only read on the server and are never sent to the browser.
+ *
+ * Data: with Supabase configured, every table is loaded from Supabase into an
+ * in-memory SQLite before the server listens, and each write is sent back in
+ * the background (server/sync.js). Run ONE instance only: two would each hold
+ * a different copy.
  */
 
 const http = require('node:http');
@@ -67,6 +86,9 @@ const live = require('./live');
 const { LANGUAGES } = require('./phrases');
 const { catalogue } = require('./pricing');
 const voice = require('./voice/session');
+const staff = require('./staff');
+const sync = require('./sync');
+const { createClient } = require('./supabase');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const MAX_JSON_BYTES = 16 * 1024;
@@ -200,18 +222,56 @@ function needCustomer(req, url) {
   return c;
 }
 
-/** The desk and the mechanic app share one passcode (STAFF_PASSCODE). */
-function needStaff(req, url) {
-  if (!config.staffPasscode) return;
-  const given = Buffer.from(String(req.headers['x-staff-pass'] || url.searchParams.get('pass') || ''));
-  const want = Buffer.from(config.staffPasscode);
-  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) throw new HttpError(401, 'Enter the team passcode.', 'passcode');
+const staffTokenOf = (req, url) => String(req.headers['x-staff-token'] || url.searchParams.get('staff_token') || '').slice(0, 4096);
+
+/** May this staff member do it? need: 'desk' | 'any' | { mechanicId, read? } (read: the desk may look too). */
+function staffMay(who, need) {
+  if (who.role === 'team') return true; // the shared passcode, without Supabase: everything, as before
+  if (need === 'any') return true;
+  if (need === 'desk') return who.role === 'desk';
+  if (who.role === 'mechanic') return who.mechanicId === need.mechanicId;
+  return Boolean(need.read && who.role === 'desk');
+}
+
+/**
+ * The signed-in staff member, checked for `need`. A token (x-staff-token) is
+ * checked against Supabase Auth (or, without Supabase, the in-memory sign-ins).
+ * Without Supabase, the shared STAFF_PASSCODE still opens everything.
+ */
+async function needStaff(req, url, need = 'desk') {
+  const token = staffTokenOf(req, url);
+  if (token) {
+    let who;
+    try {
+      who = await staff.verify(token);
+    } catch (err) {
+      throw new HttpError(err.status || 503, err.message, err.code);
+    }
+    if (!who) throw new HttpError(401, 'Please sign in again.', 'staff_signed_out');
+    if (!staffMay(who, need)) throw new HttpError(403, who.role === 'mechanic' ? 'Mechanics only see their own jobs.' : 'Only the mechanic on the job can change it.', 'forbidden');
+    return who;
+  }
+  if (config.supabaseEnabled) throw new HttpError(401, 'Please sign in.', 'staff_signed_out');
+  if (config.staffPasscode && !staff.passcodeMatches(req.headers['x-staff-pass'] || url.searchParams.get('pass') || '')) {
+    throw new HttpError(401, 'Enter the team passcode.', 'passcode');
+  }
+  return { role: 'team' };
 }
 
 /** A result from bookings.js: { error, status } becomes an error reply. */
 function ok(result) {
   if (result && result.error) throw new HttpError(result.status || 409, result.error);
   return result;
+}
+
+/** A staff.js call: its errors become error replies. */
+async function staffCall(fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof staff.StaffError) throw new HttpError(err.status, err.message, err.code);
+    throw err;
+  }
 }
 
 /** Save the call for the desk's history and tell the screens it changed. */
@@ -224,11 +284,11 @@ function track(view) {
  * Who may open a voice socket, decided by the app's own sign-in (same rules as
  * /api/call/start and the staff routes). Returns the token's claims.
  */
-function voiceClaims(req, url, body) {
+async function voiceClaims(req, url, body) {
   const lang = body.lang == null ? 'en' : String(body.lang);
   if (body.role === 'desk') {
-    needStaff(req, url);
-    return { role: 'desk', sub: String(body.deskUser || 'desk').slice(0, 128), lang };
+    const who = await needStaff(req, url, 'desk');
+    return { role: 'desk', sub: String(who.email || body.deskUser || 'desk').slice(0, 128), lang };
   }
   if (body.role != null && body.role !== 'customer') throw new HttpError(400, 'role must be customer or desk');
   const customer = customerOf(req, url);
@@ -343,7 +403,8 @@ async function route(req, res) {
       await brain.checkKey();
     }
     const { brain: claude, voice } = budget.status();
-    return sendJson(res, 200, { ok: true, claude, voice });
+    // Always ok: a slow Supabase must not make the host restart us (and lose the writes waiting).
+    return sendJson(res, 200, { ok: true, claude, voice, data: sync.status() });
   }
 
   if (is('GET', '/api/config')) {
@@ -355,7 +416,9 @@ async function route(req, res) {
       limits: budget.status(),
       cities: catalogue.cities.map((c) => ({ id: c.id, name: c.name.en })),
       visitFee: bookings.policy.visitFee,
-      staffLocked: Boolean(config.staffPasscode),
+      staffLocked: Boolean(config.supabaseEnabled || config.staffPasscode),
+      // email: Supabase accounts; passcode: the built-in emails with STAFF_PASSCODE; open: your own machine.
+      staffAuth: config.supabaseEnabled ? 'email' : config.staffPasscode ? 'passcode' : 'open',
     });
   }
 
@@ -370,7 +433,12 @@ async function route(req, res) {
   if (is('GET', '/api/me')) {
     limit(req, 'desk');
     const c = needCustomer(req, url);
-    return sendJson(res, 200, { customer: bookings.publicCustomer(c), bookings: bookings.bookingsForCustomer(c.id), ring: bookings.activeRing(c.id) });
+    return sendJson(res, 200, {
+      customer: bookings.publicCustomer(c),
+      bookings: bookings.bookingsForCustomer(c.id),
+      calls: bookings.callsForCustomer(c.id),
+      ring: bookings.activeRing(c.id),
+    });
   }
 
   if (is('GET', '/api/me/events')) {
@@ -512,23 +580,50 @@ async function route(req, res) {
     return result ? sendJson(res, 200, result) : sendJson(res, 404, { error: 'Call not found' });
   }
 
+  /* ---------- staff sign-in ---------- */
+
+  if (is('POST', '/api/staff/login')) {
+    limit(req, 'login');
+    const body = await readJson(req);
+    const email = String(body.email || '').trim().toLowerCase().slice(0, 200);
+    if (email && !limits.allow(`email:${email}`, 'login')) throw new HttpError(429, 'Too many sign-in attempts. Wait a minute and try again.');
+    return sendJson(res, 200, await staffCall(() => staff.login(email, body.password)));
+  }
+
+  if (is('POST', '/api/staff/refresh')) {
+    limit(req, 'login');
+    const body = await readJson(req);
+    return sendJson(res, 200, await staffCall(() => staff.refresh(body.refreshToken)));
+  }
+
+  if (is('POST', '/api/staff/logout')) {
+    await staff.logout(staffTokenOf(req, url));
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (is('GET', '/api/staff/me')) {
+    limit(req, 'desk');
+    const who = await needStaff(req, url, 'any');
+    return sendJson(res, 200, { role: who.role, mechanicId: who.mechanicId || null, displayName: who.displayName || null, email: who.email || null });
+  }
+
   /* ---------- the service desk ---------- */
 
   if (is('GET', '/api/desk')) {
     limit(req, 'desk');
-    needStaff(req, url);
+    await needStaff(req, url, 'desk');
     return sendJson(res, 200, deskOverview());
   }
 
   if (is('GET', '/api/desk/events')) {
     limit(req, 'desk');
-    needStaff(req, url);
+    await needStaff(req, url, 'desk');
     return live.subscribe(req, res, { role: 'desk', headers: SECURITY_HEADERS });
   }
 
   if (is('POST', '/api/desk/take')) {
     limit(req, 'desk');
-    needStaff(req, url);
+    await needStaff(req, url, 'desk');
     const body = await readJson(req);
     const taken = call.takeCall(body.callId);
     if (taken.status === 404) {
@@ -547,7 +642,7 @@ async function route(req, res) {
 
   if (is('POST', '/api/desk/remind')) {
     limit(req, 'desk');
-    needStaff(req, url);
+    await needStaff(req, url, 'desk');
     const body = await readJson(req);
     const result = ok(bookings.ring(String(body.bookingId || ''), 'desk'));
     return sendJson(res, 200, { ring: result.ring, online: live.isOnline(result.ring.customerId) });
@@ -555,23 +650,31 @@ async function route(req, res) {
 
   if (is('POST', '/api/desk/cancel')) {
     limit(req, 'desk');
-    needStaff(req, url);
+    await needStaff(req, url, 'desk');
     const body = await readJson(req);
     return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.cancel(String(body.bookingId || ''), 'desk')).booking) });
+  }
+
+  m = /^\/api\/desk\/bookings\/(CF\d{4,8})\/assign$/.exec(pathname);
+  if (m && req.method === 'POST') {
+    limit(req, 'desk');
+    await needStaff(req, url, 'desk');
+    const body = await readJson(req);
+    return sendJson(res, 200, { booking: bookings.deskView(ok(bookings.assignMechanic(m[1], String(body.mechanicId || ''), 'desk')).booking) });
   }
 
   /* ---------- the mechanic ---------- */
 
   if (is('GET', '/api/mechanics')) {
     limit(req, 'desk');
-    needStaff(req, url);
+    await needStaff(req, url, 'desk');
     return sendJson(res, 200, { mechanics: bookings.mechanicList(q('city') || null) });
   }
 
   m = /^\/api\/mechanic\/([\w-]{1,80})\/(jobs|events)$/.exec(pathname);
   if (m && req.method === 'GET') {
     limit(req, 'desk');
-    needStaff(req, url);
+    await needStaff(req, url, { mechanicId: m[1], read: true });
     const mech = bookings.getMechanic(m[1]);
     if (!mech) throw new HttpError(404, 'Mechanic not found');
     if (m[2] === 'events') return live.subscribe(req, res, { role: 'mechanic', id: mech.id, headers: SECURITY_HEADERS });
@@ -579,13 +682,18 @@ async function route(req, res) {
     return sendJson(res, 200, { mechanic: card, jobs: bookings.bookingsForMechanic(mech.id) });
   }
 
-  m = /^\/api\/mechanic\/([\w-]{1,80})\/jobs\/(CF\d{4,8})\/(status|final-quote)$/.exec(pathname);
+  m = /^\/api\/mechanic\/([\w-]{1,80})\/jobs\/(CF\d{4,8})\/(status|final-quote|release)$/.exec(pathname);
   if (m && req.method === 'POST') {
     limit(req, 'desk'); // staff actions have their own allowance, apart from callers' turns
-    needStaff(req, url);
+    await needStaff(req, url, { mechanicId: m[1] });
     const body = await readJson(req);
     const [, mechanicId, id, what] = m;
-    const result = what === 'status' ? bookings.mechanicStatus(id, mechanicId, String(body.status || '')) : bookings.sendFinalQuote(id, mechanicId, body.items);
+    const result =
+      what === 'status'
+        ? bookings.mechanicStatus(id, mechanicId, String(body.status || ''))
+        : what === 'release'
+          ? bookings.releaseJob(id, mechanicId, body.reason)
+          : bookings.sendFinalQuote(id, mechanicId, body.items);
     return sendJson(res, 200, { job: bookings.mechanicView(ok(result).booking) });
   }
 
@@ -594,14 +702,14 @@ async function route(req, res) {
   if (is('GET', '/api/voice/timing')) {
     // How long each stage of a turn takes over the socket: staff only, never callers' words.
     limit(req, 'desk');
-    needStaff(req, url);
+    await needStaff(req, url, 'desk');
     const timing = require('./voice/timing');
     return sendJson(res, 200, { summary: timing.summary(), turns: timing.recentTurns(50) });
   }
 
   if (is('POST', '/api/voice/sessions')) {
     limit(req, 'start');
-    const claims = voiceClaims(req, url, await readJson(req));
+    const claims = await voiceClaims(req, url, await readJson(req));
     let session;
     try {
       session = voice.createSession(claims);
@@ -645,9 +753,37 @@ function ringDueReminders() {
   for (const b of bookings.dueReminders()) if (live.isOnline(b.customer.id)) bookings.ring(b.id, 'auto');
 }
 
-function start(port = config.port) {
+/**
+ * With Supabase: read every table into the in-memory working copy. Nothing is
+ * served until this has worked; if Supabase cannot be reached, keep trying
+ * (starting empty would split customers' history).
+ */
+async function loadFromSupabase() {
+  const client = createClient({ url: config.supabaseUrl, secretKey: config.supabaseSecretKey, publishableKey: config.supabasePublishableKey, timeoutMs: config.supabaseTimeoutMs });
+  const working = sync.createSync({ client, baseBackoffMs: config.supabaseRetryMs });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      bookings.useDatabase(':memory:');
+      const started = Date.now();
+      const rows = await working.load(bookings.connection());
+      sync.use(working);
+      console.log(`Data: Supabase (${rows} rows loaded in ${Date.now() - started} ms; writes are sent in the background).`);
+      return;
+    } catch (err) {
+      const wait = Math.min(30_000, 1000 * 2 ** attempt);
+      console.error(`[supabase] could not load the data (try ${attempt}): ${err.message}. Trying again in ${wait / 1000}s.`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
+async function start(port = config.port) {
+  if (config.supabaseEnabled && !sync.active()) await loadFromSupabase();
+  else if (!config.supabaseEnabled && (config.supabaseUrl || config.supabaseSecretKey)) {
+    console.warn('[supabase] SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are all needed; until then data stays in SQLite and staff use STAFF_PASSCODE.');
+  }
   setInterval(ringDueReminders, 60 * 1000).unref();
-  if (!config.staffPasscode) console.warn('[server] STAFF_PASSCODE is not set: the service desk and mechanic screens are open to anyone with the link.');
+  if (!config.supabaseEnabled && !config.staffPasscode) console.warn('[server] STAFF_PASSCODE is not set: the service desk and mechanic screens are open to anyone with the link.');
   return new Promise((resolve) => {
     server.listen(port, () => {
       const actual = server.address().port;
@@ -662,6 +798,7 @@ function start(port = config.port) {
           ? `Voice: Sarvam (${config.sttModel} listening, a recommended voice per language speaking).`
           : "Voice: the browser's own speech (set SARVAM_API_KEY for Sarvam).",
       );
+      console.log(config.supabaseEnabled ? 'Staff sign-in: Supabase accounts (email and password).' : `Data: SQLite (${config.databaseFile}). Staff: ${config.staffPasscode ? 'STAFF_PASSCODE' : 'open'}.`);
       console.log(
         `Limits${config.eventMode ? ' (EVENT_MODE)' : ''}: ${config.dailyAiCallLimit} AI calls a day, ${config.dailyAiCallsPerVisitor} per visitor, ` +
           `${config.maxTurns} turns and ${config.maxListenSec}s of listening per call, request limits x${config.rateLimitScale}.`,
@@ -675,14 +812,27 @@ function start(port = config.port) {
   });
 }
 
+let stopping = null;
+/** Stop taking requests, then send Supabase every write still waiting. Resolves { ok, pending }. */
+function stop({ flushMs = 20_000 } = {}) {
+  if (stopping) return stopping;
+  voiceGateway.close(); // open voice sockets would otherwise hold server.close() open
+  server.close();
+  const working = sync.active();
+  stopping = working ? working.flush(flushMs) : Promise.resolve({ ok: true, pending: 0 });
+  return stopping;
+}
+
 if (require.main === module) {
   start();
   for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.on(signal, () => {
-      voiceGateway.close(); // open voice sockets would otherwise hold server.close() open
-      server.close(() => process.exit(0));
+    // Render sends SIGTERM before a restart or sleep: flush the outbox first.
+    process.on(signal, async () => {
+      const result = await stop();
+      if (sync.active()) console.log(result.ok ? '[supabase] every write was saved before stopping.' : `[supabase] stopping with ${result.pending} write(s) not saved.`);
+      process.exit(0);
     });
   }
 }
 
-module.exports = { server, start, voice: { createSession: voice.createSession, gateway: voiceGateway, engine: voiceEngine } };
+module.exports = { server, start, stop, voice: { createSession: voice.createSession, gateway: voiceGateway, engine: voiceEngine } };

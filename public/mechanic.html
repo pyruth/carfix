@@ -32,32 +32,22 @@
       <button class="btn btn-ghost" id="boot-retry" type="button" hidden>Try again</button>
     </section>
 
-    <!-- ============ team passcode ============ -->
-    <section class="screen" id="screen-pass" hidden aria-labelledby="pass-title">
-      <h1 class="title" id="pass-title">Team passcode</h1>
-      <p class="lead">Ask the service desk for the team passcode. You only need it once on this phone.</p>
-      <form class="stack" id="pass-form" autocomplete="off" novalidate>
-        <label class="field">
-          <span class="field-label">Passcode</span>
-          <input class="input input-big" id="pass-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-        </label>
-        <p class="error" id="pass-error" role="alert" hidden></p>
-        <button class="btn btn-main" id="pass-go" type="submit">Continue</button>
-      </form>
-    </section>
-
-    <!-- ============ who is this? ============ -->
+    <!-- ============ sign in ============ -->
     <section class="screen" id="screen-signin" hidden aria-labelledby="signin-title">
-      <h1 class="title" id="signin-title">Who's working?</h1>
-      <p class="lead">Pick your city, then tap your name.</p>
-      <label class="field">
-        <span class="field-label">Your city</span>
-        <span class="select">
-          <select class="input input-big" id="city"></select>
-        </span>
-      </label>
-      <p class="error" id="signin-error" role="alert" hidden></p>
-      <ul class="people" id="people" aria-label="Mechanics in this city"></ul>
+      <h1 class="title" id="signin-title">Sign in</h1>
+      <p class="lead" id="signin-hint">Use the email and password the owner gave you. Your jobs open right after.</p>
+      <form class="stack" id="signin-form" novalidate>
+        <label class="field">
+          <span class="field-label">Email</span>
+          <input class="input input-big" id="signin-email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="200" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Password</span>
+          <input class="input input-big" id="signin-pass" type="password" autocomplete="current-password" maxlength="200" required>
+        </label>
+        <p class="error" id="signin-error" role="alert" hidden></p>
+        <button class="btn btn-main" id="signin-go" type="submit">Sign in</button>
+      </form>
     </section>
 
     <!-- ============ my jobs ============ -->
@@ -67,7 +57,7 @@
           <h1 class="title" id="me-name">My jobs</h1>
           <p class="me-meta" id="me-meta"></p>
         </div>
-        <button class="link" id="switch" type="button">Not you? Switch</button>
+        <button class="link" id="switch" type="button">Sign out</button>
       </div>
       <p class="error" id="jobs-error" role="alert" hidden></p>
 

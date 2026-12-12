@@ -20,7 +20,7 @@ npm install
 npm start
 ```
 
-Open **http://localhost:3000** in Chrome or Edge, enter a number and city once, press **Call CarFix**, allow the microphone and speak. The team's screens are at **/desk** and **/mechanic**; set `STAFF_PASSCODE` in `.env` to lock them.
+Open **http://localhost:3000** in Chrome or Edge, enter a number and city once, press **Call CarFix**, allow the microphone and speak. The team's screens are at **/desk** and **/mechanic**. Without Supabase they sign in with the built-in emails (`desk@carfix.demo`, `mechanic1@carfix.demo` to `mechanic4@carfix.demo`) and `STAFF_PASSCODE` as the password; with Supabase, with the accounts `scripts/setup-staff.js` makes.
 
 With no keys, the whole call still works on the built-in rules and the browser's own voice. To switch on Claude and Sarvam, copy `.env.example` to `.env`, add your keys, and restart.
 
@@ -74,8 +74,8 @@ During a transfer the call stays open and the phone shows what was shared. Someo
 ## Three screens
 
 - **The customer app** (`/`). Sign up once with a number and city, then call. After the call: the booking with the mechanic's first name, the exact spot, a calendar to move the time, the price, the final price to approve, and incoming reminder calls. On a phone it fills the screen; on a laptop it sits in a phone frame.
-- **The service desk** (`/desk`, passcode). Live calls as they happen, calls handed to a person (with **Take this call**), every booking with its status, reminder calls ("Call now"), and the "not serviceable now" list of cities to open next.
-- **The mechanic app** (`/mechanic`, passcode). Pick a mechanic, see today's and upcoming jobs with the customer's spot and what they said, then **On my way**, **Arrived**, and the final price, which goes straight to the customer's app.
+- **The service desk** (`/desk`, signed in). Live calls as they happen, calls handed to a person (with **Take this call**), every booking with its status, reminder calls ("Call now"), and the "not serviceable now" list of cities to open next.
+- **The mechanic app** (`/mechanic`, each mechanic signs in to their own jobs). See today's and upcoming jobs with the customer's spot and what they said, then **On my way**, **Arrived**, and the final price, which goes straight to the customer's app.
 
 All three update live (server-sent events), with a slower refresh as a fallback.
 
@@ -135,7 +135,7 @@ The voice engine and the bookings meet in a short list of functions: see [docs/C
   - if Sarvam or Claude reports its credit is used up, the app stops using it until the next day
 
   When any limit is reached, the call carries on with the free built-in rules and the browser's voice, and a pop-up tells the caller why. On a local build (localhost, or any address with `?status`), the top of the page shows which engines are on and how many AI calls are left today. Also set a spend limit in the Anthropic console (this project uses $10).
-- The service desk and mechanic screens need `STAFF_PASSCODE`. A customer sees only their own bookings, through a sign-in token kept on their phone (the server stores only its hash).
+- The service desk and mechanics sign in with email and password (Supabase Auth); every staff request is checked, and a mechanic only ever sees their own jobs. A customer sees only their own bookings, through a sign-in token kept on their phone (the server stores only its hash).
 - What callers say is not written to the server log in production, so a public host keeps no record of it.
 - The page sends strict security headers (Content Security Policy, no framing, microphone only for this site).
 - After the hackathon, rotate (replace) the keys.
@@ -146,8 +146,9 @@ The microphone only works on `https://` (or `localhost`), so use a host that giv
 
 1. Push the repo to GitHub. `.env` stays on your machine.
 2. Create a web service from the repo, built from the `Dockerfile` or with `npm install` / `npm start`.
-3. In the host's settings, add `ANTHROPIC_API_KEY`, `SARVAM_API_KEY`, `STAFF_PASSCODE` and `TRUST_PROXY=true`.
-4. Bookings live in a SQLite file in `/app/db`. To keep them across restarts, mount a disk there (on Render this needs a paid plan; on the free plan bookings reset when the app restarts or sleeps).
+3. In the host's settings, add `ANTHROPIC_API_KEY`, `SARVAM_API_KEY`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `TRUST_PROXY=true`.
+4. All data lives in Supabase: on start the server reads it into memory, and every change is sent back in the background (`server/sync.js`), so a restart or sleep loses nothing. `GET /api/health` shows `data.inSync` and `data.pending`. Run **one** instance only. Create the staff accounts once with `node scripts/setup-staff.js` (it prints the passwords once).
+   Without Supabase, bookings stay in a SQLite file in `/app/db`, which Render's free plan wipes on every restart.
 5. Open the HTTPS link in Chrome and make a test call.
 
 ## Settings
@@ -173,8 +174,10 @@ All optional. See `.env.example`.
 | `EVENT_MODE` | `false` | For a demo day: changes the defaults of the five rows above to 250, 250, 30, 300 and 10 |
 | `LOG_TURNS` | on locally, off in production | Print what each caller said to the server log |
 | `TRUST_PROXY` | `false` | Set `true` behind a host's proxy |
-| `STAFF_PASSCODE` | empty | Passcode for `/desk` and `/mechanic`. Empty leaves them open: only on your own machine |
-| `DATABASE_FILE` | `db/carfix.sqlite` | Where bookings are kept. `:memory:` keeps nothing |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | empty | All three: data in Supabase and staff sign-in by email. The secret key stays on the server |
+| `SUPABASE_RETRY_MS` | `1000` | First wait before a failed Supabase write is retried (doubles, up to a minute) |
+| `STAFF_PASSCODE` | empty | Without Supabase: the password for the built-in staff emails (and the old `x-staff-pass`). Empty leaves the screens open: only on your own machine |
+| `DATABASE_FILE` | `db/carfix.sqlite` | Without Supabase: where bookings are kept. `:memory:` keeps nothing |
 | `BRAND_NAME` | `CarFix` | Name spoken and shown |
 | `PORT` | `3000` | Port |
 | `NODE_ENV` | `production` in Docker | `production` turns off logging what callers say (unless `LOG_TURNS` is set) |

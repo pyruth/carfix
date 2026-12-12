@@ -17,6 +17,7 @@ const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const config = require('./config');
 const db = require('./db');
+const sync = require('./sync');
 const pricing = require('./pricing');
 const policy = require('./data/policy.json');
 const { slotText, getLanguage } = require('./phrases');
@@ -33,12 +34,15 @@ const events = new EventEmitter();
 events.setMaxListeners(0);
 
 let conn = null;
-const store = () => conn || (conn = db.open(config.databaseFile));
+// With Supabase, SQLite is only the working copy in memory (server/sync.js fills it on start).
+const store = () => conn || (conn = db.open(config.supabaseEnabled ? ':memory:' : config.databaseFile));
 /** Tests (and a reset) start from an empty database. */
 function useDatabase(file) {
   conn = db.open(file);
   rings.clear();
 }
+/** A row changed: Supabase gets it too, in the background (a no-op without Supabase). */
+const changed = (table, key) => sync.changed(store(), table, key);
 
 const now = () => new Date();
 let clock = now;
@@ -48,7 +52,23 @@ const setClock = (fn) => {
 
 const clean = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
-/* ---------- mechanics (sample data: two per partner garage) ---------- */
+/* ---------- mechanics ---------- */
+
+// A city with a team: these mechanics cover the whole city, whatever the area,
+// and their ids match staff.mechanic_id in Supabase (each signs in to their own
+// jobs). `garageId` is where each one works from; `leadHours` is the notice the
+// team needs. Other cities keep sample mechanics: two per partner garage.
+const CITY_TEAMS = {
+  bengaluru: {
+    leadHours: 2,
+    mechanics: [
+      { id: 'm1', firstName: 'Ravi', years: 9, garageId: 'kaveri' },
+      { id: 'm2', firstName: 'Manjunath', years: 12, garageId: 'cubbon' },
+      { id: 'm3', firstName: 'Kavya', years: 6, garageId: 'silkboard' },
+      { id: 'm4', firstName: 'Suresh', years: 8, garageId: 'lalbagh' },
+    ],
+  },
+};
 
 const FIRST_NAMES = {
   bengaluru: ['Ravi', 'Manjunath', 'Suresh', 'Prakash', 'Naveen', 'Kavya', 'Raghu', 'Mahesh', 'Kiran', 'Shankar', 'Lokesh', 'Harish'],
@@ -69,7 +89,11 @@ const hashOf = (text) => crypto.createHash('sha256').update(text).digest().readU
 // has more mechanics than names. Same ids and names on every start.
 const MECHANICS = [];
 const namesUsed = new Map();
+for (const [city, team] of Object.entries(CITY_TEAMS)) {
+  for (const m of team.mechanics) MECHANICS.push({ ...m, city });
+}
 for (const g of catalogue.garages) {
+  if (CITY_TEAMS[g.city]) continue;
   const pool = FIRST_NAMES[g.city] || FIRST_NAMES.bengaluru;
   for (let i = 0; i < policy.mechanicsPerGarage; i++) {
     const n = namesUsed.get(g.city) || 0;
@@ -127,24 +151,60 @@ function nearbyGarages(city, area) {
     .map((x) => x.g);
 }
 
-/** Who is already booked in each window: "mechanicId|date|hour". */
+// A job still to do: it counts towards a mechanic's load.
+const DONE_WITH = ['cancelled', 'done'];
+
+/**
+ * Who is already booked in each window: a Set of "mechanicId|date|hour", with
+ * `.day` (open jobs per "mechanicId|date") and `.total` (open jobs per mechanic,
+ * any day) for sharing new jobs out fairly.
+ */
 function busyWindows(fromDate, toDate, exceptBookingId) {
   const rows = store()
-    .prepare("SELECT id, mechanic_id, slot_date, slot_hour FROM bookings WHERE slot_date >= ? AND slot_date <= ? AND status != 'cancelled'")
-    .all(fromDate, toDate);
-  return new Set(rows.filter((r) => r.id !== exceptBookingId).map((r) => `${r.mechanic_id}|${r.slot_date}|${r.slot_hour}`));
+    .prepare("SELECT id, mechanic_id, slot_date, slot_hour, status FROM bookings WHERE slot_date >= ? AND slot_date <= ? AND status != 'cancelled' AND mechanic_id IS NOT NULL")
+    .all(fromDate, toDate)
+    .filter((r) => r.id !== exceptBookingId);
+  const busy = new Set(rows.map((r) => `${r.mechanic_id}|${r.slot_date}|${r.slot_hour}`));
+  busy.day = new Map();
+  for (const r of rows) if (!DONE_WITH.includes(r.status)) busy.day.set(`${r.mechanic_id}|${r.slot_date}`, (busy.day.get(`${r.mechanic_id}|${r.slot_date}`) || 0) + 1);
+  busy.total = openJobCounts(exceptBookingId);
+  return busy;
 }
+
+/** Open jobs per mechanic, on any day. */
+function openJobCounts(exceptBookingId = null) {
+  const counts = new Map();
+  const list = store().prepare("SELECT id, mechanic_id FROM bookings WHERE status NOT IN ('cancelled', 'done') AND mechanic_id IS NOT NULL").all();
+  for (const r of list) if (r.id !== exceptBookingId) counts.set(r.mechanic_id, (counts.get(r.mechanic_id) || 0) + 1);
+  return counts;
+}
+
+/**
+ * The order to try mechanics in. A city team: the one with the fewest open
+ * jobs that day, then the fewest open jobs overall, then by id. Elsewhere: the
+ * garages near the car first, then the best rated.
+ */
+function candidates({ city, area, date, busy }) {
+  const team = CITY_TEAMS[city];
+  if (!team) return nearbyGarages(city, area).flatMap((g) => mechanicsAt(g.id));
+  const day = (m) => (busy.day && busy.day.get(`${m.id}|${date}`)) || 0;
+  const total = (m) => (busy.total && busy.total.get(m.id)) || 0;
+  return MECHANICS.filter((m) => m.city === city).sort((a, b) => day(a) - day(b) || total(a) - total(b) || a.id.localeCompare(b.id));
+}
+
+/** Hours of notice a mechanic needs: their city team's, or their garage's. */
+const leadHoursOf = (m) => (CITY_TEAMS[m.city] ? CITY_TEAMS[m.city].leadHours : GARAGES.get(m.garageId).leadHours);
 
 /** A free mechanic near the car for one window, or null. Tries `preferMechanicId` first. */
 function freeMechanic({ city, area, date, startHour, at, busy, preferMechanicId }) {
   const when = startsAt(date, startHour);
-  const garages = nearbyGarages(city, area);
+  const list = candidates({ city, area, date, busy });
   const preferred = preferMechanicId && getMechanic(preferMechanicId);
-  const order = preferred ? [preferred, ...garages.flatMap((g) => mechanicsAt(g.id)).filter((m) => m.id !== preferred.id)] : garages.flatMap((g) => mechanicsAt(g.id));
+  const order = preferred ? [preferred, ...list.filter((m) => m.id !== preferred.id)] : list;
   for (const m of order) {
     const g = GARAGES.get(m.garageId);
-    if (!g || g.city !== city) continue;
-    if (when < at.getTime() + g.leadHours * 3600 * 1000) continue; // the garage needs this much notice
+    if (!g || g.city !== city || m.city !== city) continue;
+    if (when < at.getTime() + leadHoursOf(m) * 3600 * 1000) continue; // this much notice is needed
     if (busy.has(`${m.id}|${date}|${startHour}`)) continue;
     return m;
   }
@@ -237,6 +297,7 @@ function saveCustomer(c) {
        ON CONFLICT(id) DO UPDATE SET phone = excluded.phone, data = excluded.data, updated_at = excluded.updated_at`,
     )
     .run(c.id, c.phone, JSON.stringify(c), c.createdAt, c.updatedAt);
+  changed('customers', c.id);
   return c;
 }
 
@@ -268,8 +329,11 @@ function signUp({ phone, name, city, otherCity } = {}) {
   c.otherCity = other;
   saveCustomer(c);
 
+  // One session per device: a second phone with the same number gets its own
+  // token, and both see the same customer, bookings and calls.
   const token = crypto.randomBytes(24).toString('base64url');
   store().prepare('INSERT INTO sessions (token_hash, customer_id, created_at) VALUES (?, ?, ?)').run(tokenHash(token), c.id, at);
+  changed('sessions', tokenHash(token));
 
   let notServed = false;
   if (!served) {
@@ -309,6 +373,7 @@ function saveBooking(b, previousMechanicId = null) {
          slot_hour = excluded.slot_hour, status = excluded.status, data = excluded.data, updated_at = excluded.updated_at`,
     )
     .run(b.id, b.customer.id || null, b.mechanicId, b.slot.date, b.slot.startHour, b.status, JSON.stringify(b), b.createdAt, b.updatedAt);
+  changed('bookings', b.id);
   emit({ type: 'booking', id: b.id, customerId: b.customer.id || null, mechanicIds: [b.mechanicId, previousMechanicId].filter(Boolean) });
   return b;
 }
@@ -374,6 +439,7 @@ function createBooking(input) {
     slot: { date: slot.date, startHour: slot.startHour },
     garageId: m.garageId,
     mechanicId: m.id,
+    needsDesk: null, // { reason, by, byName, at } when the mechanic said they can't make it
     reminder: null,
     finalQuote: null,
     history: [],
@@ -456,9 +522,26 @@ function deskView(b) {
     garage: g ? { id: g.id, name: g.name.en, base: g.base || null, rating: g.rating } : null,
     mechanic: m ? { id: m.id, firstName: m.firstName, years: m.years } : null,
     reminderDue: reminderDue(b),
+    needsDesk: b.needsDesk || null,
+    // Who could take it instead, for the desk's "Assign".
+    mechanicChoices: b.needsDesk ? mechanicChoices(b) : undefined,
     history: b.history,
     transcript: b.transcript,
   };
+}
+
+/** The city's mechanics for a booking's window: free or not, and how busy. */
+function mechanicChoices(b) {
+  const busy = busyWindows(b.slot.date, b.slot.date, b.id);
+  return MECHANICS.filter((m) => m.city === b.city)
+    .map((m) => ({
+      id: m.id,
+      firstName: m.firstName,
+      free: !busy.has(`${m.id}|${b.slot.date}|${b.slot.startHour}`) && m.id !== b.needsDesk?.by,
+      jobsThatDay: busy.day.get(`${m.id}|${b.slot.date}`) || 0,
+      openJobs: busy.total.get(m.id) || 0,
+    }))
+    .sort((x, y) => y.free - x.free || x.jobsThatDay - y.jobsThatDay || x.openJobs - y.openJobs || x.id.localeCompare(y.id));
 }
 
 /** The mechanic's screen: where to go, who to call, what the caller said. */
@@ -494,6 +577,20 @@ function bookingsForMechanic(mechanicId) {
 
 function allBookings() {
   return rows('SELECT data FROM bookings ORDER BY created_at DESC LIMIT 300').map(deskView);
+}
+
+/** The customer's past calls (any device signed in with their number). */
+function callsForCustomer(customerId) {
+  return rows('SELECT data FROM calls WHERE customer_id = ? ORDER BY created_at DESC LIMIT 30', String(customerId || '')).map((v) => ({
+    callId: v.callId,
+    kind: v.kind || 'booking',
+    status: v.status,
+    startedAt: v.startedAt,
+    durationSec: v.durationSec ?? null,
+    summary: v.summary || v.problem || null,
+    language: v.language || null,
+    bookingId: (v.booking && v.booking.id) || null,
+  }));
 }
 
 /** Mechanics to pick from on the mechanic screen: anyone with jobs first. */
@@ -555,6 +652,7 @@ function reschedule(id, { date, startHour }, by = 'customer', customerId = null)
   b.slot = { date, startHour: hour };
   b.mechanicId = m.id;
   b.garageId = m.garageId;
+  b.needsDesk = null; // a mechanic has it again
   if (b.status === 'confirmed') b.status = 'booked';
   log(b, `Time changed from ${was} to ${slotLabel('en', b.slot, at)}${before !== m.id ? `; ${m.firstName} now takes it` : ''}`, by);
   return { booking: saveBooking(b, before) };
@@ -599,6 +697,41 @@ function mechanicStatus(id, mechanicId, status) {
   b.status = status;
   log(b, `${getMechanic(mechanicId).firstName} ${MOVE_TEXT[status]}`, 'mechanic');
   return { booking: saveBooking(b) };
+}
+
+/**
+ * "Can't make it": the job leaves this mechanic and waits at the top of the
+ * desk's screen. The customer keeps their time unless the desk changes it.
+ */
+function releaseJob(id, mechanicId, reason = '') {
+  const b = getBooking(id);
+  if (!b || b.mechanicId !== mechanicId) return fail('Job not found', 404);
+  if (!['booked', 'confirmed', 'on_the_way'].includes(b.status)) return fail(`Not possible now: the job is "${STATUS_TEXT[b.status]}". Call the desk.`);
+  const m = getMechanic(mechanicId);
+  const why = clean(reason, 200) || null;
+  b.mechanicId = null;
+  if (b.status === 'on_the_way') b.status = 'booked';
+  b.needsDesk = { reason: why, by: mechanicId, byName: m ? m.firstName : null, at: Date.now() };
+  log(b, `${m ? m.firstName : 'The mechanic'} can't make it${why ? ` (${why})` : ''}; waiting for the desk to reassign`, 'mechanic');
+  return { booking: saveBooking(b, mechanicId) };
+}
+
+/** The desk gives a job to a mechanic who is free at its time. */
+function assignMechanic(id, mechanicId, by = 'desk') {
+  const b = getBooking(id);
+  if (!b) return fail('Booking not found', 404);
+  if (!OPEN.includes(b.status)) return fail(`Not possible now: the booking is "${STATUS_TEXT[b.status]}".`);
+  const m = getMechanic(mechanicId);
+  if (!m || m.city !== b.city) return fail('Pick one of the mechanics in this city.', 400);
+  if (b.mechanicId === m.id && !b.needsDesk) return { booking: b };
+  const busy = busyWindows(b.slot.date, b.slot.date, b.id);
+  if (busy.has(`${m.id}|${b.slot.date}|${b.slot.startHour}`)) return fail(`${m.firstName} already has a visit at that time. Pick someone else, or change the time.`);
+  const before = b.mechanicId;
+  b.mechanicId = m.id;
+  b.garageId = m.garageId;
+  b.needsDesk = null;
+  log(b, `Desk assigned it to ${m.firstName}`, by);
+  return { booking: saveBooking(b, before) };
 }
 
 const round50 = (n) => Math.round(n / 50) * 50;
@@ -745,7 +878,8 @@ function addNotServiceable(entry) {
     lang: entry.lang || null,
     at: Date.now(),
   };
-  store().prepare('INSERT INTO not_serviceable (data, created_at) VALUES (?, ?)').run(JSON.stringify(item), item.at);
+  const { lastInsertRowid } = store().prepare('INSERT INTO not_serviceable (data, created_at) VALUES (?, ?)').run(JSON.stringify(item), item.at);
+  changed('not_serviceable', Number(lastInsertRowid));
   emit({ type: 'not_serviceable' });
   return item;
 }
@@ -762,6 +896,7 @@ function saveCall(view, customerId = null) {
        ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data, updated_at = excluded.updated_at`,
     )
     .run(view.callId, customerId, view.status, JSON.stringify(view), view.startedAt || Date.now(), Date.now());
+  changed('calls', view.callId);
   emit({ type: 'call', id: view.callId, customerId });
 }
 
@@ -783,6 +918,7 @@ module.exports = {
   policy,
   events,
   useDatabase,
+  connection: () => store(),
   setClock,
   // the call uses these (see docs/CONTRACT.md)
   estimate,
@@ -816,6 +952,11 @@ module.exports = {
   getMechanic,
   mechanicStatus,
   sendFinalQuote,
+  releaseJob,
+  assignMechanic,
+  mechanicChoices,
+  callsForCustomer,
+  CITY_TEAMS,
   ring,
   activeRing,
   answerRing,

@@ -7,6 +7,11 @@ process.env.SARVAM_API_KEY = '';
 // Nothing is written to disk, and the staff screens ask for a passcode.
 process.env.DATABASE_FILE = ':memory:';
 process.env.STAFF_PASSCODE = 'test-pass';
+// Never the real Supabase project, even when .env has its keys: data stays in
+// SQLite and staff use the passcode (test/supabase-*.test.js use a fake Supabase).
+process.env.SUPABASE_URL = '';
+process.env.SUPABASE_SECRET_KEY = '';
+process.env.SUPABASE_PUBLISHABLE_KEY = '';
 
 const call = require('../server/call');
 const bookings = require('../server/bookings');

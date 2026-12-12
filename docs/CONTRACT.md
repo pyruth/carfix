@@ -36,6 +36,18 @@ const bookings = require('./bookings');
 Times are two-hour windows starting at 9, 11, 13, 15 and 17, India time, up to
 14 days ahead (`server/data/policy.json`). One mechanic, one job per window.
 
+Bengaluru has a team of four mechanics (`m1` to `m4`, `CITY_TEAMS` in
+`server/bookings.js`; the same ids as `staff.mechanic_id` in Supabase), each
+covering the whole city: 20 visits a day. A new booking goes to the free one
+with the fewest open jobs that day, then the fewest overall, then by id. Other
+cities keep two sample mechanics per garage, nearest garage first. A booking's
+`mechanicId` can be `null` while a job a mechanic gave back ("can't make it",
+`releaseJob`) waits for the desk (`booking.needsDesk`, then `assignMechanic`).
+
+Storage: the functions stay synchronous. With Supabase configured, SQLite is an
+in-memory copy loaded from Supabase on start, and every write is queued to
+Supabase in the background (`server/sync.js`). One server instance only.
+
 ## What the voice engine gives back
 
 `server/index.js` sends these to the customer app and the desk. Keep the field
@@ -88,6 +100,7 @@ route.
 ## Tests
 
 `npm test` runs everything with no keys and an in-memory database
-(`test/helpers.js`). `test/call.test.js` and `test/conversation.test.js` are
+(`test/helpers.js`). Supabase is never called: `test/fake-supabase.js` stands in
+for it in `test/supabase-*.test.js` and `test/setup-staff.test.js`. `test/call.test.js` and `test/conversation.test.js` are
 the voice engine's; `test/bookings.test.js` and `test/server.test.js` cover
 this contract from the other side.
