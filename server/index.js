@@ -1240,6 +1240,7 @@ async function start(port = config.port) {
     console.warn('[supabase] SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are all needed; until then data stays in SQLite and staff use STAFF_PASSCODE.');
   }
   setInterval(ringDueReminders, 60 * 1000).unref();
+  ondemand.startServices(); // on demand: dispatch, simulated partners, CarFix's rings
   if (!config.supabaseEnabled && !config.staffPasscode) console.warn('[server] STAFF_PASSCODE is not set: the service desk and mechanic screens are open to anyone with the link.');
   return new Promise((resolve) => {
     server.listen(port, () => {

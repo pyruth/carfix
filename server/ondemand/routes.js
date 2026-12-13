@@ -114,4 +114,23 @@ async function handle(req, res, deps) {
   return ctx.send(404, { error: 'Not found' });
 }
 
-module.exports = { handle, STATUS_OF, matcher };
+/* ---------- W7: the parts that run by themselves (contract section 11) ---------- */
+
+let started = false;
+/**
+ * Called once from server/index.js start(): dispatch starts on "paid", the
+ * simulated partners move, and CarFix rings at worry moments. A part whose
+ * file isn't there yet is skipped.
+ */
+function startServices() {
+  if (started) return;
+  started = true;
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const has = (name) => fs.existsSync(path.join(__dirname, `${name}.js`));
+  if (has('dispatch')) require('./dispatch').attach();
+  if (has('fleet-sim')) require('./fleet-sim').startSim();
+  if (has('ring')) require('./ring').attach();
+}
+
+module.exports = { handle, STATUS_OF, matcher, startServices };
