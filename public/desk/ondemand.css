@@ -1,0 +1,89 @@
+/* On demand page (public/desk/ondemand.js): jobs and voice learning. Every class starts with od-.
+   Reuses the desk's cards, tables and drawer (desk.css, ops.css) and the chart marks in insights.css. */
+
+.od-page { display: flex; flex-direction: column; gap: 14px; }
+.od-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.od-grow { flex: 1; }
+.od-note { font-size: 14px; margin-left: auto; }
+.od-center { display: flex; justify-content: center; padding: 0 0 24px; }
+.od-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.od-grid2.wide { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: stretch; }
+.od-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.od-small { font-size: 14px; }
+.od-p { margin: 0; font-size: 15px; }
+.od-sub { display: block; font-size: 13px; color: var(--grey); font-weight: 400; margin-top: 2px; }
+.od-nowrap { white-space: nowrap; }
+.od-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.od-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.od-select { height: 36px; border: 1.5px solid var(--border); border-radius: 999px; padding: 0 12px; background: #fff; font-size: 14px; font-weight: 600; }
+.od-select:focus { outline: none; border-color: var(--green); }
+
+/* jobs */
+.od-ref { font-variant-numeric: tabular-nums; }
+.od-jobs tr.od-eye td:first-child { box-shadow: inset 3px 0 0 var(--amber-line); }
+.od-late { color: var(--red); }
+.od-bad { color: var(--red); font-weight: 600; }
+
+/* the drawers */
+.od-drawer .ops-box ul { margin: 6px 0 0; }
+.od-drawer .ops-box.red { background: var(--red-tint); }
+.od-drawer .ops-box.red > b { color: var(--red); }
+.od-list { margin: 0; padding-left: 18px; font-size: 15px; }
+.od-timeline { list-style: none; margin: -4px 0 0; padding: 0; display: flex; flex-direction: column; }
+.od-timeline li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 6px 0; font-size: 15px; position: relative; }
+.od-timeline li::before { content: ''; position: absolute; left: 5px; top: -6px; height: 12px; width: 2px; background: var(--line); }
+.od-timeline li:first-child::before { display: none; }
+.od-tl-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--light-green, #9fd0bb); }
+.od-timeline li.now .od-tl-dot { background: var(--green); box-shadow: 0 0 0 4px var(--tint, #ddf0e8); }
+.od-timeline li.now .od-tl-name { font-weight: 600; }
+.od-tl-by { font-size: 13px; color: var(--grey); }
+.od-tl-at { font-size: 14px; color: var(--grey); font-variant-numeric: tabular-nums; }
+.od-mini { margin-top: -6px; }
+.od-mini th, .od-mini td { padding-left: 0 !important; }
+.od-rings, .od-calls-list { list-style: none; margin: -4px 0 0; padding: 0; display: flex; flex-direction: column; }
+.od-rings li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; flex-wrap: wrap; }
+.od-rings li:first-child, .od-calls-list li:first-child { border-top: 0; }
+.od-calls-list li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.od-calls-list li > span:first-child { flex: 1; min-width: 0; }
+.od-calls-list li.click { cursor: pointer; }
+.od-calls-list li.click:hover { background: #faf8f3; }
+.od-calls-list li.click:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.od-joblink { display: flex; align-items: center; gap: 8px; margin: -6px 0 0; color: var(--grey); }
+.od-reasons { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 15px; }
+.od-pts { display: inline-block; min-width: 38px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* the transcript */
+.od-convo .who { display: flex; align-items: center; gap: 8px; }
+.od-convo .od-lane { height: 20px; font-size: 12px; letter-spacing: 0; text-transform: none; }
+.od-convo .bubble.caller { align-self: flex-end; }
+.od-convo .bubble-en.od-en-caller { align-self: flex-end; text-align: right; padding: 0 4px 0 0; }
+.od-convo .bubble.od-screen { background: #fff; border: 1.5px dashed var(--border); color: var(--grey); font-size: 15px; }
+.od-convo .bubble.od-missed { background: var(--red-tint); color: var(--red); box-shadow: inset 0 0 0 2px var(--red); font-weight: 600; }
+.od-missed-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 10px; background: var(--red-tint); color: var(--red); font-weight: 600; font-size: 15px; }
+.od-missed-chip small { font-size: 12px; font-weight: 500; color: var(--grey); }
+
+/* lessons */
+.od-lessons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.od-lesson { padding: 12px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.od-lesson:first-child { border-top: 0; padding-top: 0; }
+.od-lesson.fixed .od-lesson-text { color: var(--grey); }
+.od-lesson-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.od-lesson-text { margin: 0; font-size: 15px; line-height: 1.4; }
+.od-lesson-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.od-lesson-form { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 14px; background: var(--paper); }
+.od-form-row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+
+/* the numbers and missed words */
+.od-langs td.od-split-cell { min-width: 150px; }
+.od-langs .ins-split { border-radius: 4px; }
+.od-split-empty { background: var(--line); border-radius: 6px; }
+.od-why { font-size: 14px; color: var(--ink); max-width: 360px; line-height: 1.35; }
+.od-examples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.od-ex { border: 0; background: none; padding: 0; font-size: 15px; font-weight: 600; color: var(--red); cursor: pointer; text-align: left; }
+.od-ex:hover { text-decoration: underline; }
+.od-ex-en { display: block; font-size: 13px; color: var(--grey); }
+
+@media (max-width: 1180px) {
+  .od-grid2, .od-grid2.wide { grid-template-columns: minmax(0, 1fr); }
+  .od-why { max-width: 240px; }
+}
