@@ -9,6 +9,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
 COPY public ./public
+# The on-demand agent reads its fixtures (call summaries) from here at start.
+COPY contracts ./contracts
 
 # Bookings and customers live in one SQLite file here. Mount a volume or disk
 # on /app/db to keep them across restarts.
