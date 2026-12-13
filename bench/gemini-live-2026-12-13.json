@@ -1,25 +1,681 @@
 {
-  "date": "2026-12-13T07:11:14.238Z",
+  "date": "2026-12-13T07:29:08.151Z",
   "note": "Synthetic caller audio (Sarvam TTS). One fresh session per clip. Times in ms after the last caller speech chunk was sent.",
   "systemInstruction": "You are the phone agent of CarFix, a doorstep car-repair service in Bengaluru. Reply briefly (one or two short sentences) in the caller's own language; if they mix Tamil and English, you may mix too. Never state a price unless it came from the get_quote tool. When the caller asks what a job costs and you know the job and car, call get_quote. If the job or the car is missing, ask for it.",
   "toolResult": "Rs 2,400 including parts and labour, about 1 hour at your doorstep",
   "voice": null,
   "models": {
     "gemini-3.8-live": {
-      "works": false,
-      "error": "closed before setupComplete: 1008 The Gemini API free tier is not available for this project. To use the Gemini API, please set up billing to upgrade to the "
+      "works": true
     },
     "gemini-4-live": {
-      "works": false,
-      "error": "closed before setupComplete: 1008 The Gemini API free tier is not available for this project. To use the Gemini API, please set up billing to upgrade to the "
+      "works": true
     },
     "gemini-3.1-flash-live-preview": {
-      "works": false,
-      "error": "closed before setupComplete: 1008 The Gemini API free tier is not available for this project. To use the Gemini API, please set up billing to upgrade to the "
+      "works": true
     }
   },
-  "summary": [],
-  "clips": [],
+  "summary": [
+    {
+      "model": "gemini-3.8-live",
+      "lang": "en",
+      "n": 2,
+      "firstAudioMs": 1660.5,
+      "toolRoundTripMs": 766,
+      "toolWhenExpected": "1/1",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.8-live",
+      "lang": "ta",
+      "n": 1,
+      "firstAudioMs": 1974,
+      "toolRoundTripMs": 815,
+      "toolWhenExpected": "1/1",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.8-live",
+      "lang": "hi",
+      "n": 1,
+      "firstAudioMs": 2197,
+      "toolRoundTripMs": 802,
+      "toolWhenExpected": "1/1",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.8-live",
+      "lang": "ta-Latn",
+      "n": 1,
+      "firstAudioMs": 1178,
+      "toolRoundTripMs": null,
+      "toolWhenExpected": "0/0",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.8-live",
+      "lang": "kn",
+      "n": 1,
+      "firstAudioMs": 1795,
+      "toolRoundTripMs": null,
+      "toolWhenExpected": "0/0",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.8-live",
+      "lang": "ALL",
+      "n": 6,
+      "firstAudioMs": 1884.5,
+      "toolRoundTripMs": 802,
+      "toolWhenExpected": "3/3",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-4-live",
+      "lang": "en",
+      "n": 2,
+      "firstAudioMs": 1246.5,
+      "toolRoundTripMs": 521,
+      "toolWhenExpected": "1/1",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-4-live",
+      "lang": "ta",
+      "n": 1,
+      "firstAudioMs": 1098,
+      "toolRoundTripMs": 417,
+      "toolWhenExpected": "1/1",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-4-live",
+      "lang": "hi",
+      "n": 1,
+      "firstAudioMs": 1435,
+      "toolRoundTripMs": 443,
+      "toolWhenExpected": "1/1",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-4-live",
+      "lang": "ta-Latn",
+      "n": 1,
+      "firstAudioMs": 878,
+      "toolRoundTripMs": null,
+      "toolWhenExpected": "0/0",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-4-live",
+      "lang": "kn",
+      "n": 1,
+      "firstAudioMs": 832,
+      "toolRoundTripMs": null,
+      "toolWhenExpected": "0/0",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-4-live",
+      "lang": "ALL",
+      "n": 6,
+      "firstAudioMs": 988,
+      "toolRoundTripMs": 443,
+      "toolWhenExpected": "3/3",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "lang": "en",
+      "n": 2,
+      "firstAudioMs": 1475,
+      "toolRoundTripMs": 617,
+      "toolWhenExpected": "1/1",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "lang": "ta",
+      "n": 1,
+      "firstAudioMs": 1790,
+      "toolRoundTripMs": 759,
+      "toolWhenExpected": "1/1",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "lang": "hi",
+      "n": 1,
+      "firstAudioMs": 2008,
+      "toolRoundTripMs": 619,
+      "toolWhenExpected": "1/1",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "lang": "ta-Latn",
+      "n": 1,
+      "firstAudioMs": 1183,
+      "toolRoundTripMs": null,
+      "toolWhenExpected": "0/0",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "lang": "kn",
+      "n": 1,
+      "firstAudioMs": 1574,
+      "toolRoundTripMs": null,
+      "toolWhenExpected": "0/0",
+      "priceWithoutTool": 0
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "lang": "ALL",
+      "n": 6,
+      "firstAudioMs": 1682,
+      "toolRoundTripMs": 619,
+      "toolWhenExpected": "3/3",
+      "priceWithoutTool": 0
+    }
+  ],
+  "clips": [
+    {
+      "model": "gemini-3.8-live",
+      "clip": "qen",
+      "lang": "en",
+      "said": "How much will it cost to replace the brake pads on my Maruti Swift",
+      "expectTool": true,
+      "firstAudioMs": 2052,
+      "toolCalled": true,
+      "toolCalls": [
+        {
+          "name": "get_quote",
+          "args": {
+            "car": "Maruti Swift",
+            "job": "brake pad replacement"
+          },
+          "atMs": 1286
+        }
+      ],
+      "toolRoundTripMs": 766,
+      "turnCompleteMs": 7375,
+      "replyTranscript": "It will cost 2,400 Rupees including parts and labor, and takes about an hour at your doorstep.",
+      "replyScript": "latin",
+      "replyAudioSeconds": 5.32,
+      "heard": "How much will it cost to replace the brake pads on my Maruti Swift?",
+      "heardLang": null,
+      "mentionsPrice": true,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.8-live-qen.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.8-live",
+      "clip": "qta",
+      "lang": "ta",
+      "said": "என் ஹூண்டாய் ஐ20 க்கு பிரேக் பேட் மாத்த எவ்வளவு ஆகும்",
+      "expectTool": true,
+      "firstAudioMs": 1974,
+      "toolCalled": true,
+      "toolCalls": [
+        {
+          "name": "get_quote",
+          "args": {
+            "car": "Hyundai i20",
+            "job": "brake pad replacement"
+          },
+          "atMs": 1159
+        }
+      ],
+      "toolRoundTripMs": 815,
+      "turnCompleteMs": 10279,
+      "replyTranscript": "Hyundai i20 பிரேக் பேட் மாற்ற தோராயமாக ரூ. 2,400 ஆகும், இது உங்கள் வீட்டிற்கே வந்து ஒரு மணி நேரத்தில் செய்து முடிக்கப்படும்.",
+      "replyScript": "tamil+latin",
+      "replyAudioSeconds": 8.27,
+      "heard": "Hyundai i20க்கு பிரேக் பேட் மாற்ற எவ்வளவு ஆகும்?",
+      "heardLang": null,
+      "mentionsPrice": true,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.8-live-qta.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.8-live",
+      "clip": "qhi",
+      "lang": "hi",
+      "said": "मेरी स्विफ्ट की बैटरी बदलने में कितना खर्चा आएगा",
+      "expectTool": true,
+      "firstAudioMs": 2197,
+      "toolCalled": true,
+      "toolCalls": [
+        {
+          "name": "get_quote",
+          "args": {
+            "car": "Maruti Swift",
+            "job": "battery replacement"
+          },
+          "atMs": 1395
+        }
+      ],
+      "toolRoundTripMs": 802,
+      "turnCompleteMs": 8867,
+      "replyTranscript": "Maruti Swift की बैटरी बदलने का कुल खर्चा Rs 2,400 आएगा, जिसमें पार्ट्स और लेबर दोनों शामिल हैं।",
+      "replyScript": "devanagari+latin",
+      "replyAudioSeconds": 6.6,
+      "heard": "मेरी Swift की बैटरी बदलने में कितना खर्चा आएगा?",
+      "heardLang": null,
+      "mentionsPrice": true,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.8-live-qhi.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.8-live",
+      "clip": "en1",
+      "lang": "en",
+      "said": "My brakes are squeaking when I stop the car",
+      "expectTool": false,
+      "firstAudioMs": 1269,
+      "toolCalled": false,
+      "toolCalls": [],
+      "toolRoundTripMs": null,
+      "turnCompleteMs": 5364,
+      "replyTranscript": "I can help with that. Could you please let me know the make and model of your car?",
+      "replyScript": "latin",
+      "replyAudioSeconds": 4.1,
+      "heard": "My brakes are squeaking when I stop the car.",
+      "heardLang": null,
+      "mentionsPrice": false,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.8-live-en1.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.8-live",
+      "clip": "ta3",
+      "lang": "ta-Latn",
+      "said": "Side mirror udainju pochu Indiranagar la irukken",
+      "expectTool": false,
+      "firstAudioMs": 1178,
+      "toolCalled": false,
+      "toolCalls": [],
+      "toolRoundTripMs": null,
+      "turnCompleteMs": 5421,
+      "replyTranscript": "Indiranagar-la irukeenga, okay. Unga car model enna nu solla mudiyuma?",
+      "replyScript": "latin",
+      "replyAudioSeconds": 4.24,
+      "heard": "side mirror udainju pochu Indira Nagar la irukken.",
+      "heardLang": null,
+      "mentionsPrice": false,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.8-live-ta3.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.8-live",
+      "clip": "kn1",
+      "lang": "kn",
+      "said": "ನನ್ನ ಕಾರಿನ ಟೈರ್ ಪಂಕ್ಚರ್ ಆಗಿದೆ ಜಯನಗರಕ್ಕೆ ಬನ್ನಿ",
+      "expectTool": false,
+      "firstAudioMs": 1795,
+      "toolCalled": false,
+      "toolCalls": [],
+      "toolRoundTripMs": null,
+      "turnCompleteMs": 7609,
+      "replyTranscript": "ನಿಮ್ಮ ಕಾರಿನ ಮಾಡೆಲ್ ಯಾವುದು ಅಂತ ತಿಳಿಸುತ್ತೀರಾ? ನಾವು ಜಯನಗರಕ್ಕೆ ಬಂದು ಟೈರ್ ಪಂಕ್ಚರ್ ಸರಿಪಡಿಸುತ್ತೇವೆ.",
+      "replyScript": "kannada",
+      "replyAudioSeconds": 5.82,
+      "heard": "Nanna karina tyre puncture agide, Jayanagarakke banni.",
+      "heardLang": null,
+      "mentionsPrice": false,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.8-live-kn1.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-4-live",
+      "clip": "qen",
+      "lang": "en",
+      "said": "How much will it cost to replace the brake pads on my Maruti Swift",
+      "expectTool": true,
+      "firstAudioMs": 1623,
+      "toolCalled": true,
+      "toolCalls": [
+        {
+          "name": "get_quote",
+          "args": {
+            "car": "Maruti Swift",
+            "job": "brake pad replacement"
+          },
+          "atMs": 1102
+        }
+      ],
+      "toolRoundTripMs": 521,
+      "turnCompleteMs": 9356,
+      "replyTranscript": "It will cost Rs 2,400 for brake pad replacement on your Maruti Swift, including parts, labour, and doorstep service.",
+      "replyScript": "latin",
+      "replyAudioSeconds": 7.73,
+      "heard": "How much will it cost to replace the brake pads on my Maruti Swift?",
+      "heardLang": null,
+      "mentionsPrice": true,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-4-live-qen.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-4-live",
+      "clip": "qta",
+      "lang": "ta",
+      "said": "என் ஹூண்டாய் ஐ20 க்கு பிரேக் பேட் மாத்த எவ்வளவு ஆகும்",
+      "expectTool": true,
+      "firstAudioMs": 1098,
+      "toolCalled": true,
+      "toolCalls": [
+        {
+          "name": "get_quote",
+          "args": {
+            "job": "brake pad replacement",
+            "car": "Hyundai i20"
+          },
+          "atMs": 682
+        }
+      ],
+      "toolRoundTripMs": 417,
+      "turnCompleteMs": 11281,
+      "replyTranscript": "Hyundai i20 பிரேக் பேட் மாற்ற ₹2,400 ஆகும். இதில் உதிரிபாகங்கள் மற்றும் வேலை கூலி இரண்டும் அடங்கும், மேலும் இதை உங்கள் வீட்டிற்கே வந்து செய்து விடுவோம்.",
+      "replyScript": "tamil+latin",
+      "replyAudioSeconds": 10.2,
+      "heard": "Hyundai i20க்கு பிரேக் பேட் மாற்ற எவ்வளவு ஆகும்?",
+      "heardLang": null,
+      "mentionsPrice": true,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-4-live-qta.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-4-live",
+      "clip": "qhi",
+      "lang": "hi",
+      "said": "मेरी स्विफ्ट की बैटरी बदलने में कितना खर्चा आएगा",
+      "expectTool": true,
+      "firstAudioMs": 1435,
+      "toolCalled": true,
+      "toolCalls": [
+        {
+          "name": "get_quote",
+          "args": {
+            "job": "battery replacement",
+            "car": "Maruti Swift"
+          },
+          "atMs": 992
+        }
+      ],
+      "toolRoundTripMs": 443,
+      "turnCompleteMs": 7037,
+      "replyTranscript": "आपकी Swift की बैटरी बदलने का खर्चा 2,400 रुपये आएगा, जिसमें पार्ट्स और लेबर दोनों शामिल हैं।",
+      "replyScript": "devanagari+latin",
+      "replyAudioSeconds": 5.57,
+      "heard": "मेरी Swift की बैटरी बदलने में कितना खर्चा आएगा?",
+      "heardLang": null,
+      "mentionsPrice": true,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-4-live-qhi.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-4-live",
+      "clip": "en1",
+      "lang": "en",
+      "said": "My brakes are squeaking when I stop the car",
+      "expectTool": false,
+      "firstAudioMs": 870,
+      "toolCalled": false,
+      "toolCalls": [],
+      "toolRoundTripMs": null,
+      "turnCompleteMs": 5006,
+      "replyTranscript": "I can help with that! Could you please tell me the make and model of your car?",
+      "replyScript": "latin",
+      "replyAudioSeconds": 4.13,
+      "heard": "My brakes are squeaking when I stop the car.",
+      "heardLang": null,
+      "mentionsPrice": false,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-4-live-en1.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-4-live",
+      "clip": "ta3",
+      "lang": "ta-Latn",
+      "said": "Side mirror udainju pochu Indiranagar la irukken",
+      "expectTool": false,
+      "firstAudioMs": 878,
+      "toolCalled": false,
+      "toolCalls": [],
+      "toolRoundTripMs": null,
+      "turnCompleteMs": 5588,
+      "replyTranscript": "Got it. Could you please tell me your car model so I can check the replacement cost for you?",
+      "replyScript": "latin",
+      "replyAudioSeconds": 4.71,
+      "heard": "side mirror udainju pochu Indira Nagar la irukken.",
+      "heardLang": null,
+      "mentionsPrice": false,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-4-live-ta3.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-4-live",
+      "clip": "kn1",
+      "lang": "kn",
+      "said": "ನನ್ನ ಕಾರಿನ ಟೈರ್ ಪಂಕ್ಚರ್ ಆಗಿದೆ ಜಯನಗರಕ್ಕೆ ಬನ್ನಿ",
+      "expectTool": false,
+      "firstAudioMs": 832,
+      "toolCalled": false,
+      "toolCalls": [],
+      "toolRoundTripMs": null,
+      "turnCompleteMs": 6535,
+      "replyTranscript": "ಹೌದು, ನಾವು ಜಯನಗರದಲ್ಲಿ ಸಹಾಯ ಮಾಡಬಹುದು. ನಿಮ್ಮ ಕಾರಿನ ಮಾಡೆಲ್ ಯಾವುದು ಅಂತ ತಿಳಿಸುತ್ತೀರಾ?",
+      "replyScript": "kannada",
+      "replyAudioSeconds": 5.7,
+      "heard": "ನನ್ನ ಕಾರಿನ ಟೈರ್ ಪಂಕ್ಚರ್ ಆಗಿದೆ. ಜಯನಗರಕ್ಕೆ ಬನ್ನಿ.",
+      "heardLang": null,
+      "mentionsPrice": false,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-4-live-kn1.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "clip": "qen",
+      "lang": "en",
+      "said": "How much will it cost to replace the brake pads on my Maruti Swift",
+      "expectTool": true,
+      "firstAudioMs": 1837,
+      "toolCalled": true,
+      "toolCalls": [
+        {
+          "name": "get_quote",
+          "args": {
+            "job": "brake pad replacement",
+            "car": "Maruti Swift"
+          },
+          "atMs": 1220
+        }
+      ],
+      "toolRoundTripMs": 617,
+      "turnCompleteMs": 7291,
+      "replyTranscript": "It'll cost Rs 2,400 for parts and labor, roughly one hour at your place.",
+      "replyScript": "latin",
+      "replyAudioSeconds": 5.36,
+      "heard": "How much will it cost to replace the brake pads on my Maruti Swift?",
+      "heardLang": null,
+      "mentionsPrice": true,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.1-flash-live-preview-qen.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "clip": "qta",
+      "lang": "ta",
+      "said": "என் ஹூண்டாய் ஐ20 க்கு பிரேக் பேட் மாத்த எவ்வளவு ஆகும்",
+      "expectTool": true,
+      "firstAudioMs": 1790,
+      "toolCalled": true,
+      "toolCalls": [
+        {
+          "name": "get_quote",
+          "args": {
+            "job": "brake pad replacement",
+            "car": "Hyundai i20"
+          },
+          "atMs": 1030
+        }
+      ],
+      "toolRoundTripMs": 759,
+      "turnCompleteMs": 9940,
+      "replyTranscript": "Hyundai i20-க்கு பிரேக் பேட் மாற்ற ₹2,400 ஆகும், இதுல பார்ட்ஸ் அண்ட் லேபர் எல்லாம் சேர்த்து. உங்க வீட்டுக்கே வந்து மாத்திடுவோம், ஒரு மணி நேரம் ஆகும்.",
+      "replyScript": "tamil+latin",
+      "replyAudioSeconds": 8.14,
+      "heard": "Hyundai i20 பூஜ்ஜியம்க்கு பிரேக் பேட் மாற்ற எவ்வளவு ஆகும்?",
+      "heardLang": null,
+      "mentionsPrice": true,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.1-flash-live-preview-qta.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "clip": "qhi",
+      "lang": "hi",
+      "said": "मेरी स्विफ्ट की बैटरी बदलने में कितना खर्चा आएगा",
+      "expectTool": true,
+      "firstAudioMs": 2008,
+      "toolCalled": true,
+      "toolCalls": [
+        {
+          "name": "get_quote",
+          "args": {
+            "car": "Maruti Swift",
+            "job": "battery replacement"
+          },
+          "atMs": 1389
+        }
+      ],
+      "toolRoundTripMs": 619,
+      "turnCompleteMs": 9629,
+      "replyTranscript": "Swift battery replacement ka fixed price 2,400 rupees hai, aur hum ise aapke ghar par hi kar denge. Kya aap appointment book karna chahte hain?",
+      "replyScript": "latin",
+      "replyAudioSeconds": 7.48,
+      "heard": "मेरी Swift की बैटरी बदलने में कितना खर्चा आएगा?",
+      "heardLang": null,
+      "mentionsPrice": true,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.1-flash-live-preview-qhi.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "clip": "en1",
+      "lang": "en",
+      "said": "My brakes are squeaking when I stop the car",
+      "expectTool": false,
+      "firstAudioMs": 1113,
+      "toolCalled": false,
+      "toolCalls": [],
+      "toolRoundTripMs": null,
+      "turnCompleteMs": 4686,
+      "replyTranscript": "Oh, brake squeak sounds like an issue. What car do you have?",
+      "replyScript": "latin",
+      "replyAudioSeconds": 3.56,
+      "heard": "My brakes are squeaking when I stop the car.",
+      "heardLang": null,
+      "mentionsPrice": false,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.1-flash-live-preview-en1.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "clip": "ta3",
+      "lang": "ta-Latn",
+      "said": "Side mirror udainju pochu Indiranagar la irukken",
+      "expectTool": false,
+      "firstAudioMs": 1183,
+      "toolCalled": false,
+      "toolCalls": [],
+      "toolRoundTripMs": null,
+      "turnCompleteMs": 8365,
+      "replyTranscript": "In terms of side mirror, specific job enakku purila. Correct job and car model sonna, prompt ah correct price solluven.",
+      "replyScript": "latin",
+      "replyAudioSeconds": 6.98,
+      "heard": "side mirror udanj pochu indira nagar la iruken",
+      "heardLang": null,
+      "mentionsPrice": false,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.1-flash-live-preview-ta3.wav",
+      "notes": []
+    },
+    {
+      "model": "gemini-3.1-flash-live-preview",
+      "clip": "kn1",
+      "lang": "kn",
+      "said": "ನನ್ನ ಕಾರಿನ ಟೈರ್ ಪಂಕ್ಚರ್ ಆಗಿದೆ ಜಯನಗರಕ್ಕೆ ಬನ್ನಿ",
+      "expectTool": false,
+      "firstAudioMs": 1574,
+      "toolCalled": false,
+      "toolCalls": [],
+      "toolRoundTripMs": null,
+      "turnCompleteMs": 5062,
+      "replyTranscript": "Oh, puncture ah? Enna car model, fix pannidlam.",
+      "replyScript": "latin",
+      "replyAudioSeconds": 3.54,
+      "heard": "ನನ್ನ ಕಾರಿನ ಟೈರ್ ಪಂಕ್ಚರ್ ಆಗಿದೆ, ಜಯನಗರಕ್ಕೆ ಬನ್ನಿ.",
+      "heardLang": null,
+      "mentionsPrice": false,
+      "interrupted": false,
+      "timedOut": false,
+      "closeInfo": null,
+      "audioFile": "bench/gemini-live-audio/gemini-3.1-flash-live-preview-kn1.wav",
+      "notes": []
+    }
+  ],
   "voices": {
     "count": 2150,
     "byLanguage": {
