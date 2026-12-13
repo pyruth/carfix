@@ -99,18 +99,44 @@ function fromLanguageCode(code) {
   return LANGUAGE_IDS.includes(base) ? base : null;
 }
 
+/**
+ * Google takes up to 1,000 terms: the short list Sarvam gets, then every car model we price
+ * (catalogue and parts table) and every Bengaluru area, so similar names ("Creta", "Brezza")
+ * are told apart. Live 13 Dec: with the 50-term list a Tamil "Creta" came back as "Brezza".
+ */
+let terms = null;
 function defaultKeyterms() {
+  if (terms) return terms;
+  const out = new Set();
+  const add = (t) => {
+    const v = String(t || '').trim();
+    if (v && v.length <= 40) out.add(v);
+  };
   try {
-    return require('../speech').KEYTERMS;
+    for (const t of require('../speech').KEYTERMS) add(t);
   } catch {
-    return [];
+    /* none */
   }
+  try {
+    const c = require('../data/catalogue.json');
+    for (const car of [...(c.cars || []), ...(c.moreCars || [])]) add(car.name);
+    for (const a of c.areas || []) add(a.name);
+  } catch {
+    /* none */
+  }
+  try {
+    for (const car of require('../data/parts.json').cars || []) add(car.name);
+  } catch {
+    /* none */
+  }
+  terms = [...out].slice(0, 1000);
+  return terms;
 }
 
 function setupMessage(s) {
-  const terms = s.keyterms === undefined ? defaultKeyterms() : s.keyterms;
+  const vocab = s.keyterms === undefined ? defaultKeyterms() : s.keyterms;
   const transcription = { languageCodes: [] }; // [] = auto, the only way the final names its language
-  if (Array.isArray(terms) && terms.length) transcription.customVocabulary = terms.slice(0, 100);
+  if (Array.isArray(vocab) && vocab.length) transcription.customVocabulary = vocab.slice(0, 1000);
   return {
     setup: {
       model: `models/${s.model}`,
