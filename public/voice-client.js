@@ -43,7 +43,9 @@
     // agent's voice to duckGain; for `stopMs` it stops it and tells the server (barge_in).
     // Dips shorter than `gapMs` do not reset the count; longer ones restore the volume.
     // Raised after live tests: a person talking nearby, or a short "hmm", stopped the agent.
-    barge: { threshold: 0.06, duckMs: 150, stopMs: 700, gapMs: 120 },
+    // In a noisy room the bar rises: speech must be noiseRatio times the background noise
+    // (measured while nobody speaks), up to maxThreshold.
+    barge: { threshold: 0.06, duckMs: 150, stopMs: 700, gapMs: 120, noiseRatio: 3, maxThreshold: 0.25 },
     duckGain: 0.25,
     jitterMs: 100, // the live line to a person: how far ahead to play
     jitterMaxMs: 250, // further ahead than this, frames are dropped
@@ -128,7 +130,7 @@
   /* ---------- interruption: a small state machine ---------- */
 
   /**
-   * update(level, ms) is fed every microphone level while armed (the agent's voice is
+   * update(level, ms, threshold?) is fed every microphone level while armed (the agent's voice is
    * playing) and returns null, 'duck', 'restore' or 'stop'. After 'stop' it stays quiet
    * until disarmed and armed again. disarm() returns 'restore' if the voice was ducked.
    */
@@ -164,9 +166,9 @@
         reset();
         return was === 'ducked' ? 'restore' : null;
       },
-      update(level, ms) {
+      update(level, ms, threshold = o.threshold) {
         if (!armed || state === 'stopped') return null;
-        if (level >= o.threshold) {
+        if (level >= threshold) {
           loudMs += ms;
           quietMs = 0;
         } else {
@@ -818,7 +820,8 @@
     function onMicLevel(rms) {
       const level = c.muted ? 0 : Number(rms) || 0;
       if (role === 'customer' && !c.noBarge) {
-        const act = detector.update(level, set.levelMs);
+        if (!detector.armed) trackNoise(level);
+        const act = detector.update(level, set.levelMs, bargeThreshold());
         if (act === 'duck') player.duck(true);
         else if (act === 'restore') player.duck(false);
         else if (act === 'stop') bargeIn('voice');
@@ -831,6 +834,14 @@
         levelAt = now;
       }
     }
+
+    /* The room's background noise, measured while the agent is quiet: it falls quickly
+       (a pause shows the true floor) and rises slowly (a word is not noise). */
+    let noiseFloor = 0;
+    function trackNoise(level) {
+      noiseFloor = level < noiseFloor ? noiseFloor * 0.8 + level * 0.2 : noiseFloor * 0.998 + level * 0.002;
+    }
+    const bargeThreshold = () => Math.min(set.barge.maxThreshold, Math.max(set.barge.threshold, noiseFloor * set.barge.noiseRatio));
 
     /** Stop the agent's voice and tell the server. `by` is 'voice' or 'tap'. */
     function bargeIn(by) {
@@ -1559,6 +1570,10 @@
       },
       interrupt() {
         return bargeIn('tap');
+      },
+      /** The level speech must reach to interrupt the agent now (rises with background noise). */
+      get bargeThreshold() {
+        return bargeThreshold();
       },
       mute(on) {
         c.muted = on === undefined ? !c.muted : Boolean(on);
