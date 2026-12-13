@@ -388,7 +388,7 @@ test('row 9: the new check jobs, in five languages, with a visit fee and a range
   assert.equal(rules.ruleUnderstand('coolant is leaking from the radiator', 'problem').jobCodes[0], 'COOL-DIAG');
   assert.equal(rules.ruleUnderstand('power window not working', 'problem').jobCodes[0], 'ELEC-MINOR');
   const r = await talk('en', ['my sunroof leaks when it rains', 'Creta', 'HSR Layout']);
-  assert.match(r.last.say, /^A mechanic needs to check this first\. The visit is 299 rupees\./);
+  assert.match(r.last.say, /^This usually costs \d+ to \d+ rupees, depending on what the mechanic finds\. The check visit is 299 rupees\./);
 });
 
 test('row 9: anything still unknown: "A mechanic will need to look at that", the fee from policy; a no goes to the desk', async () => {

@@ -778,6 +778,16 @@ function isQuestion(text) {
 // "Not sure" is not a yes (December 2026: it booked a visit).
 const NOT_A_YES = ['not sure', 'not so sure', 'not very sure', 'i am not sure', 'i m not sure', 'im not sure', 'pakka nahi', 'sure nahi', 'pakka nahin', 'gottilla sure', 'sure illa', 'sure ledu'].map(normalize);
 
+// A question anywhere in the line ("ok but how much exactly", "yes, when will he come?"):
+// the caller is asking, not agreeing. Never a yes unless they also say "book" (live test,
+// 13 Dec 2026: "ok but how much exactly" booked the visit).
+const ASKS = /(^|\s)(how much|how many|how long|what|whats|when|why|which|where|kitna|kitne|kitni|kab|kyun|kya|evvalavu|evlo|eppo|eppadi|yen|कितना|कितने|कितनी|कब|क्यों|क्या|எவ்வளவு|எவ்ளோ|எப்போ|எப்ப|ஏன்|என்ன|ಎಷ್ಟು|ಯಾವಾಗ|ಯಾಕೆ|ಏನು|ఎంత|ఎప్పుడు|ఎందుకు|ఏమిటి)(\s|$)/;
+
+/** The caller asked something ("ok but how much exactly"), anywhere in the line. */
+function asksSomething(text) {
+  return isQuestion(text) || ASKS.test(normalize(text));
+}
+
 function detectYesNo(norm, question = false) {
   let text = ` ${norm} `;
   for (const phrase of NOT_A_REFUSAL) text = text.split(` ${phrase} `).join(' ');
@@ -786,6 +796,7 @@ function detectYesNo(norm, question = false) {
   const words = text.split(' ');
   // A refusal always wins, so we never book by mistake.
   if (findNo(text) || words.some((w) => NO_WORDS.has(w))) return 'no';
+  if (ASKS.test(text) && !findBook(text)) return null;
   if (findYes(text) || words.some((w) => YES_WORDS.has(w))) return 'yes';
   // "Not Kaveri, book Nandi": with a "not" in it, check the garage before booking.
   if (!question && findBook(text) && !NEGATION.test(text)) return 'yes';
@@ -894,7 +905,7 @@ const saysAlso = (norm) => norm.split(' ').some((w) => ALSO_WORDS.has(w)) || /(^
 const FAQ_LISTS = [
   // Which day the visit is ("which day?", "என்னைக்கு?"): the day and date, never how long it takes.
   ['when', makeList([
-    'which day', 'what day', 'which date', 'what date', 'when will he come', 'when will the mechanic come', 'when is the visit', 'when is my booking', 'what time will',
+    'which day', 'what day', 'which date', 'what date', 'when will he come', 'when will the mechanic come', 'when is the mechanic', 'is the mechanic coming', 'mechanic coming', 'when is he coming', 'when is the visit', 'when is my booking', 'what time will',
     'kis din', 'kab aayega', 'kab aaenge', 'kab ayega', 'किस दिन', 'कब आएगा', 'कब आएंगे', 'कौन सी तारीख',
     'yaava dina', 'yavaga barthare', 'ಯಾವ ದಿನ', 'ಯಾವಾಗ ಬರುತ್ತಾರೆ', 'ಯಾವ ತಾರೀಖು',
     'ennaiku', 'ennaikku', 'endha naal', 'eppo varuvaanga', 'என்னைக்கு', 'எந்த நாள்', 'எந்த தேதி', 'எப்போ வருவாங்க', 'எப்ப வருவாங்க',
@@ -919,7 +930,36 @@ const FAQ_LISTS = [
     'enduku intha', 'endhuku intha', 'enduku inta', 'intha enduku', 'inta enduku', 'ఎందుకు ఇంత', 'ఇంత ఎందుకు',
   ])],
   ['pay', makeList(['payment', 'pay', 'cash', 'upi', 'advance', 'paisa kab', 'पेमेंट', 'भुगतान', 'ಪೇಮೆಂಟ್', 'ಹಣ ಯಾವಾಗ', 'பேமெண்ட்', 'பணம் எப்போ', 'పేమెంట్', 'చెల్లింపు'])],
-  ['final', makeList(['final price', 'extra charge', 'hidden charge', 'more than this', 'price change', 'zyada paisa', 'फाइनल', 'ज़्यादा पैसे', 'ಅಂತಿಮ ಬೆಲೆ', 'ಹೆಚ್ಚು ಹಣ', 'இறுதி விலை', 'கூடுதல் பணம்', 'తుది ధర', 'ఎక్కువ డబ్బు'])],
+  ['discount', makeList([
+    'discount', 'do it for', 'reduce the price', 'reduce price', 'less price', 'lower price', 'cheaper', 'any offer', 'best price', 'negotiate',
+    'kam karo', 'kam kar do', 'thoda kam', 'kam karke', 'kammi pannunga', 'kammi panni', 'koranchu', 'kuraichu', 'kammi', 'kadime', 'taggisi',
+    'डिस्काउंट', 'कम कर', 'थोड़ा कम', 'கம்மி', 'குறைச்சு', 'குறைக்க', 'டிஸ்கவுண்ட்', 'ಕಡಿಮೆ ಮಾಡಿ', 'ಡಿಸ್ಕೌಂಟ್', 'తగ్గించండి', 'తగ్గించి', 'డిస్కౌంట్',
+  ])],
+  ['hours', makeList([
+    'what time do you open', 'when do you open', 'opening time', 'opening hours', 'working hours', 'your timings', 'what are your timings', 'open on sunday', 'work on sunday', 'open today',
+    'kitne baje khulta', 'kitne baje khulte', 'kitne baje aate', 'kab khulta', 'timing kya hai', 'ethana manikku open', 'eththanai manikku open', 'ethana manikku thirappeenga', 'eththanai manikku thirappeenga',
+    'कितने बजे खुलते', 'कब खुलता', 'कब खुलते', 'எத்தனை மணிக்கு திறப்பீங்க', 'எத்தனை மணிக்கு ஓபன்', 'எப்போ ஓபன்', 'ಎಷ್ಟು ಗಂಟೆಗೆ ತೆರೆಯುತ್ತೀರಿ', 'ఎన్ని గంటలకు తెరుస్తారు', 'eppo open', 'evlo neram open', 'timing enna', 'कितने बजे खुलता', 'टाइमिंग', 'எப்போ திறப்பீங்க', 'டைமிங் என்ன', 'ಎಷ್ಟು ಹೊತ್ತಿಗೆ ತೆರೆಯುತ್ತೀರಿ', 'టైమింగ్స్',
+  ])],
+  ['warranty', makeList(['warranty', 'guarantee', 'guaranty', 'vaaranti', 'gaaranti', 'वारंटी', 'गारंटी', 'வாரண்டி', 'கேரண்டி', 'உத்தரவாதம்', 'ವಾರಂಟಿ', 'ಗ್ಯಾರಂಟಿ', 'వారంటీ', 'గ్యారంటీ'])],
+  ['mechanicPhone', makeList([
+    'mechanic number', 'mechanic s number', 'mechanics number', 'mechanic phone', 'mechanic contact', 'contact number', 'number of the mechanic', 'call the mechanic',
+    'mechanic ka number', 'mechanic oda number', 'mechanic number kudunga', 'मैकेनिक का नंबर', 'मैकेनिक का फोन', 'மெக்கானிக் நம்பர்', 'மெக்கானிக் நம்பர', 'மெக்கானிக் போன்', 'ಮೆಕ್ಯಾನಿಕ್ ನಂಬರ್', 'మెకానిక్ నంబర్',
+  ])],
+  ['details', makeList([
+    'whatsapp', 'whats app', 'send me the details', 'send the details', 'send details', 'sms', 'text me', 'message me', 'details bhejo', 'details anuppunga',
+    'वॉट्सऐप', 'व्हाट्सएप', 'डिटेल्स भेज', 'வாட்ஸ்அப்', 'வாட்ஸப்', 'டீடெயில்ஸ் அனுப்பு', 'ವಾಟ್ಸಾಪ್', 'వాట్సాప్',
+  ])],
+  ['callback', makeList([
+    'call me back', 'call back later', 'call me later', 'busy now', 'i am busy', 'i m busy', 'im busy', 'in a meeting', 'not a good time',
+    'baad mein call', 'baad me call', 'busy hoon', 'busy hu', 'apram call', 'appuram call', 'appuram koopdunga', 'busy ah irukken', 'busy aa irukken',
+    'बाद में कॉल', 'बिज़ी हूँ', 'बिजी हूं', 'அப்புறம் கூப்பிடு', 'அப்புறம் கால்', 'பிஸியா இருக்கேன்', 'பிசியா இருக்கேன்', 'ಆಮೇಲೆ ಕಾಲ್', 'ಬ್ಯುಸಿ', 'తర్వాత కాల్', 'బిజీగా',
+  ])],
+  ['later', makeList([
+    'let me ask', 'ask my wife', 'ask my husband', 'ask my father', 'ask at home', 'i will call you', 'i ll call you', 'i will call back', 'i ll call back',
+    'will confirm later', 'confirm later', 'i will let you know', 'sochke', 'soch ke', 'puchke', 'pooch ke', 'yosichu', 'yosichittu', 'kettuttu sollren', 'veetla kettu',
+    'सोच के', 'सोचकर', 'पूछ के', 'पूछकर', 'यோசிச்சு', 'யோசிச்சிட்டு', 'கேட்டுட்டு சொல்றேன்', 'வீட்ல கேட்டு', 'ಯೋಚಿಸಿ', 'ಕೇಳಿ ಹೇಳ್ತೀನಿ', 'ఆలోచించి', 'అడిగి చెప్తా',
+  ])],
+  ['final', makeList(['how much exactly', 'exactly how much', 'exact price', 'exact cost', 'exact amount', 'final amount', 'final price', 'extra charge', 'hidden charge', 'more than this', 'price change', 'zyada paisa', 'फाइनल', 'ज़्यादा पैसे', 'ಅಂತಿಮ ಬೆಲೆ', 'ಹೆಚ್ಚು ಹಣ', 'இறுதி விலை', 'கூடுதல் பணம்', 'తుది ధర', 'ఎక్కువ డబ్బు'])],
   ['time', makeList(['how long', 'how much time', 'kitna time', 'kitni der', 'kitna samay', 'कितना समय', 'कितनी देर', 'ಎಷ್ಟು ಸಮಯ', 'ಎಷ್ಟು ಹೊತ್ತು', 'எவ்வளவு நேரம்', 'ఎంత సమయం', 'ఎంత సేపు'])],
   ['pickup', makeList(['pick up the car', 'pickup', 'take the car', 'workshop', 'le jaoge', 'le jayenge', 'वर्कशॉप', 'ले जाएंगे', 'ವರ್ಕ್‌ಶಾಪ್', 'ತೆಗೆದುಕೊಂಡು ಹೋಗ', 'வொர்க்ஷாப்', 'எடுத்துட்டு போவீங்களா', 'వర్క్‌షాప్', 'తీసుకెళ్తారా'])],
   ['garages', makeList(['which garage', 'who are the garages', 'trust', 'reliable', 'genuine', 'kaun sa garage', 'भरोसा', 'कौन सा गैराज', 'ನಂಬಿಕೆ', 'ಯಾವ ಗ್ಯಾರೇಜ್', 'நம்பலாமா', 'எந்த கேரேஜ்', 'నమ్మకం', 'ఏ గ్యారేజ్'])],
@@ -990,15 +1030,22 @@ const WEEKDAY_LISTS = [
 ];
 // A clock time ("5 o'clock", "5 baje", "5 மணி", "5 pm"): which part of the day it falls in.
 const HOUR_RE = /(?:^|\D)(\d{1,2})(?:\s\d{2})?\s*(o\s?clock|oclock|baje|pm|am|बजे|ಗಂಟೆ|ಗಂಟೆಗೆ|மணி|மணிக்கு|ஓ கிளாக்|గంటలకు|గంటకు)/;
-function hourPart(norm) {
+/** The hour said ("4:30 pm" -> 16), on the 24-hour clock, or null. */
+function hourOf(norm) {
   const m = HOUR_RE.exec(norm);
   if (!m) return null;
   let h = Number(m[1]);
   if (h < 1 || h > 23) return null;
   if (m[2] === 'pm' && h < 12) h += 12;
   else if (m[2] !== 'am' && h <= 7) h += 12; // "5 o'clock" for a car visit means 5 in the evening
-  if (h < 12) return 'morning';
-  if (h < 16) return 'afternoon';
+  return h;
+}
+/** Which part of the day an hour falls in: slots start 9, 11 (morning), 13, 15 (afternoon), 17 (evening). */
+function hourPart(norm) {
+  const h = hourOf(norm);
+  if (h === null) return null;
+  if (h < 13) return 'morning';
+  if (h < 17) return 'afternoon';
   return 'evening';
 }
 const PART_LISTS = [
@@ -1036,6 +1083,9 @@ function detectIntents(norm, step) {
     timePart: step === 'choose' || step === 'pickTime' ? timePart : null,
     timeWeekday: (step === 'choose' || step === 'pickTime') && timeDay === null ? timeWeekday : null,
     otherTime: step === 'choose' && !!findLater(norm),
+    timeHour: step === 'choose' || step === 'pickTime' ? hourOf(norm) : null,
+    // A time said before any offer ("…can someone come tomorrow morning"): kept for the first offer.
+    timeAsked: timeDay !== null || timePart ? { day: timeDay, part: timePart, hour: hourOf(norm) } : null,
     // A day that has gone, on the offer or the list of times; the day named last is the one
     // meant: "not today, yesterday" is the past, "not yesterday, tomorrow" is tomorrow.
     timePast: (step === 'choose' || step === 'pickTime') && namesPastLast(norm),
@@ -1900,6 +1950,7 @@ module.exports = {
   detectJob,
   detectJobs,
   isQuestion,
+  asksSomething,
   detectLanguageAsked,
   detectCar,
   namedCars,

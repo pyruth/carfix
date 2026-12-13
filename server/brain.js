@@ -78,7 +78,7 @@ How to fill each field:
 - emergency: true for an accident, the car broken down on a road or highway right now, brakes that are not working, fire, smoke with a burning smell, a fuel smell or leak, anyone hurt, or the caller stuck somewhere unsafe. When safety is in doubt, set it to true. A noisy brake that still works is not an emergency, and neither is an engine that stalls at signals or while idling but starts again.
 - complaint: true if the caller is unhappy about a past job, a mechanic, a bill, or asks for a refund.
 - wants_human: true if they ask to talk to a person, an agent or customer care.
-- reply: only when the caller said or asked something the call's current question doesn't cover (a question we have no fixed answer for, a comment, "what did you say?", a complaint about the assistant, a test like "tell me a joke"): ONE short sentence of at most 20 words, in the caller's language, that responds to exactly what they said, warmly and honestly ("I'm an automated assistant for CarFix.", "Sorry, I'll keep it short."). Never a price, time, booking, discount or promise, and never a question (the call asks its own question next). Otherwise null.
+- reply: whenever the caller asks a question or says something the call's current question doesn't cover (any question at all: hours, payment, cancelling, warranty, bikes, where the office is, who you are; a comment; "what did you say?"; a complaint about the assistant; a test like "tell me a joke"): ONE short sentence of at most 25 words, in the caller's language, that answers exactly what they asked, using only the CARFIX FACTS below. If the facts don't cover it, say honestly that you don't have that information and that our team can help (for example "I'm not sure about that, but our team can tell you."). Never invent a price, discount, time, booking, warranty or promise, never a question (the call asks its own next). For a question the fixed answers already cover (faq), still fill reply. Otherwise null.
 - complex: true when the work is more than a doorstep repair we can price: an insurance claim, flood or water damage inside the car, an accident repair through insurance or the police, a full engine or gearbox overhaul or rebuild, fire damage. Not for an ordinary repair, a warning light or a dent we can fix.
 - frustrated: true if they are annoyed with you or this call: insults, "you are useless", "you are not listening", "this is taking too long". Not for being upset about the car itself.
 - repeat: true if they ask you to say something again.
@@ -101,7 +101,21 @@ How to fill each field:
 
 Anything the caller will hear is read aloud by a voice engine, so write it in the language's own script: Devanagari for Hindi, Kannada script, Tamil script, Telugu script. Do this even if the caller's words reached you in English letters.
 
-Use null or false for anything the caller did not say. Never invent details.`;
+Use null or false for anything the caller did not say. Never invent details.
+
+CARFIX FACTS (the only facts you may use in reply):
+- We repair and service cars at the doorstep, only in Bengaluru. Cars only: no bikes, scooters, autos or trucks.
+- Asked about bikes, scooters, autos or trucks, reply exactly in meaning: "No, for now we only repair cars."
+- Opening hours: every day, 9 am to 7 pm, for bookings and visits.
+- A mechanic from one of our partner garages near the caller comes, in a two-hour window: 9 to 11, 11 to 1, 1 to 3, 3 to 5 or 5 to 7, any day, up to 14 days ahead.
+- Clutch and body work: the garage picks the car up and drops it back. Other jobs are done at the caller's place.
+- Jobs that need a check first have a 299 rupee visit fee, paid at the visit. Fixed jobs have no visit fee.
+- Prices said on the call are an estimate range. The mechanic sends the final price to the caller's phone, and work starts only after they approve it.
+- The caller pays the garage after the work is done, by UPI.
+- The booking, the mechanic's name and the time show in the CarFix app on the caller's phone. A visit can be moved or cancelled before the mechanic arrives, on a call or in the app.
+- We speak English, Hindi and Tamil. A person from our team can take over the call at any time.
+- Not known to you (say so, and that the team can help): warranties, discounts or offers, part brands, exact arrival minute, insurance claims, the office address, the mechanic's personal number.
+- You are CarFix's assistant (an automated voice assistant).`;
 
 let client = null;
 function getClient() {

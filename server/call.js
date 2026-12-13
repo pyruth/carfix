@@ -360,6 +360,7 @@ const HANDOFF_PHRASE = {
   turn_limit: 'handoffUnsure',
   off_topic: 'handoffOffTopic',
   frustrated: 'handoffFrustrated',
+  language: 'handoffLanguage',
 };
 
 const ENGLISH_NAMES = { en: 'English', hi: 'Hindi', kn: 'Kannada', ta: 'Tamil', te: 'Telugu' };
@@ -639,7 +640,10 @@ function giveQuote(call) {
   const area = call.area.missing ? null : call.area;
   // A new search, unless the caller already asked for a time: keep that wish.
   releaseHolds(call);
-  const slot = holdFor(call, bookings.findSlot({ city: call.area.city, area, holder: call.id }), call.area.city, area);
+  const want = call.wantTime || {};
+  call.wantTime = null;
+  const asked = want.day != null || want.part ? slotAtHour(call, want) || bookings.findSlot({ city: call.area.city, area, day: want.day ?? null, part: want.part || null, holder: call.id }) : null;
+  const slot = holdFor(call, asked || bookings.findSlot({ city: call.area.city, area, holder: call.id }), call.area.city, area);
   if (est && !slot) return noTimes(call);
   if (!est || !slot) return handoff(call, 'no_coverage');
   call.offer = { ...est, codes, slot };
@@ -660,7 +664,10 @@ function giveQuote(call) {
       ? say(lang, 'costFixed', { job: jobsName(call), low: est.low, high: est.high })
       : unknownOnly(codes)
         ? say(lang, 'unknownCheck', { fee: est.visitFee })
-        : say(lang, 'visitNeeded', { fee: est.visitFee });
+        : est.low && est.high
+          ? // "It says the same 299 visit for all" (13 Dec): the likely cost too, then the visit fee.
+            say(lang, 'visitNeededRange', { low: est.low, high: est.high, fee: est.visitFee })
+          : say(lang, 'visitNeeded', { fee: est.visitFee });
   return ask(call, `${cost} ${offerLine(call)}`);
 }
 
@@ -806,7 +813,9 @@ function merge(r, ai, step, text) {
     area: resolveArea(ai?.area, r.area, text, step === 'landmark' ? 'area' : step),
     choice: step === 'choose' ? ai?.choice || r.choice : null,
     // A "no" heard by the rules can never be turned into a booking.
-    yesNo: decides ? (r.yesNo === 'no' ? 'no' : ai?.yesNo || r.yesNo) : null,
+    // A question is never a yes, from the rules or from Claude, unless they say "book"
+    // (13 Dec: "ok but how much exactly" booked the visit).
+    yesNo: decides ? (r.yesNo === 'no' ? 'no' : rules.asksSomething(text) && !/\b(book|buk)\b|बुक|ಬುಕ್|புக்|బుక్/i.test(text) ? null : ai?.yesNo || r.yesNo) : null,
     change: r.change || ['change_problem', 'change_car', 'change_area'].includes(ai?.intent),
     changeWhat: { change_problem: 'problem', change_car: 'car', change_area: 'area' }[ai?.intent] || r.changeWhat,
     // "Also" / "too" / "bhi" from the rules counts, unless Claude heard a clear replacement.
@@ -816,7 +825,8 @@ function merge(r, ai, step, text) {
     faq: r.faq === 'why' ? 'why' : ai ? (ai.intent === 'question' ? ai.faq : null) || r.faq : r.faq,
     problems: ai ? (ai.problems && ai.problems.length > 1 ? ai.problems : []) : r.problems,
     // Either ear can spot an attempt to drag the call off topic.
-    offTopic: r.offTopic || ai?.intent === 'off_topic',
+    // "I'm busy, call me back" heard by the rules is never off topic, whatever Claude says.
+    offTopic: (r.offTopic || ai?.intent === 'off_topic') && !NOT_TIME_FAQ.has(r.faq),
     // Claude can tell "you are useless" from "the AC is useless"; the word list is the backup.
     frustrated: ai ? ai.frustrated === true : r.frustrated,
     attack: r.attack,
@@ -824,7 +834,9 @@ function merge(r, ai, step, text) {
     timePart: decides ? ai?.timePart || r.timePart : null,
     // At the list of times, Claude's "another time" counts only with time words the rules heard:
     // "Ranchha Ranchha Ranch" was taken as a time request (live, 13 Dec).
-    otherTime: decides && (r.otherTime || (ai?.intent === 'other_time' && (step !== 'pickTime' || r.timeDay !== null || Boolean(r.timePart) || r.timeWeekday != null))),
+    // A price, "call me back" or "let me think" is not a request for another time.
+    otherTime: decides && !NOT_TIME_FAQ.has(r.faq) && (r.otherTime || (ai?.intent === 'other_time' && (step !== 'pickTime' || r.timeDay !== null || Boolean(r.timePart) || r.timeWeekday != null))),
+    timeHour: decides ? r.timeHour ?? null : null,
     // "Yesterday", when it is the last day named (rules.namesPastLast).
     timePast: decides && Boolean(r.timePast),
     // "Not today", "இன்னைக்கு வேணாம்", "aaj nahi": the time named is turned down, not asked for.
@@ -871,6 +883,17 @@ const ROMAN_WORDS = {
 };
 const romanCount = (text, id) => (ROMAN_WORDS[id] ? (String(text || '').match(ROMAN_WORDS[id]) || []).length : 0);
 
+/** A turn in a language we don't serve: say which we speak (twice, in two ways), then a person. */
+function unservedTurn(call, want) {
+  call.unservedTurns = (call.unservedTurns || 0) + 1;
+  call.unservedLang = want;
+  if (call.unservedTurns >= 3) {
+    call.unservedHandoff = true;
+    return;
+  }
+  call.prefix = [call.prefix, say(call.lang, call.unservedTurns === 1 ? 'langNotServed' : 'langNotServed2')].filter(Boolean).join(' ');
+}
+
 function followLanguage(call, detected, text, mix = null) {
   // The caller asked for this language ("Tamil la pesu"): only another request, or a real sentence
   // in another script, changes it ("Friday next week Friday correct" switched a Tamil call to English).
@@ -894,10 +917,7 @@ function followLanguage(call, detected, text, mix = null) {
   const want = mix || detected;
   if (want && want !== call.lang && LANGUAGE_IDS.includes(want) && !config.languages.includes(want)) {
     const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
-    if (!call.unservedSaid && (scriptOf(text) === want || words >= SWITCH_MIN_WORDS)) {
-      call.unservedSaid = true;
-      call.prefix = [call.prefix, say(call.lang, 'langNotServed')].filter(Boolean).join(' ');
-    }
+    if (scriptOf(text) === want || words >= SWITCH_MIN_WORDS) unservedTurn(call, want);
     return;
   }
   // An Indian language written in English letters keeps the call in its language.
@@ -1018,18 +1038,52 @@ function areaNotGiven(call) {
  */
 /* ---------- turns that are not a plain answer ---------- */
 
-const FAQ_PHRASE = { fee: 'faqFee', visit: 'faqVisit', final: 'faqFinal', time: 'faqTime', pickup: 'faqPickup', pay: 'faqPay', garages: 'faqGarages', about: 'faqAbout' };
+const FAQ_PHRASE = {
+  fee: 'faqFee', visit: 'faqVisit', final: 'faqFinal', time: 'faqTime', pickup: 'faqPickup', pay: 'faqPay', garages: 'faqGarages', about: 'faqAbout',
+  discount: 'faqDiscount', warranty: 'faqWarranty', details: 'faqDetails', hours: 'faqHours',
+};
+// Questions the rules hear that are never a request for another visit time.
+const NOT_TIME_FAQ = new Set(['hours', 'final', 'discount', 'warranty', 'mechanicPhone', 'details', 'callback', 'later', 'pay', 'fee', 'why']);
 const MAX_OFF_TOPIC = 2;
 const MAX_FRUSTRATED = 2;
 const MAX_JOBS = 3;
 
 /** Say something, then the question we were waiting on, without losing our place. */
-/** "Which day?": the weekday and date of the time offered, or of the visit just booked. */
+/** The caller's next visit already booked (before this call), or null. */
+function upcomingVisit(call) {
+  if (!call.customer || !call.customer.id || typeof bookings.bookingsForCustomer !== 'function') return null;
+  const today = bookings.istDate ? bookings.istDate() : null;
+  const list = (bookings.bookingsForCustomer(call.customer.id) || [])
+    .filter((b) => b && b.slot && b.status !== 'cancelled' && b.status !== 'done' && (!today || b.slot.date >= today))
+    .sort((a, b) => `${a.slot.date}${String(a.slot.startHour).padStart(2, '0')}`.localeCompare(`${b.slot.date}${String(b.slot.startHour).padStart(2, '0')}`));
+  return list[0] || null;
+}
+
+/** "Which day?" / "When is the mechanic coming?": the time offered, the visit just booked, or one booked before. */
 function whenAnswer(call) {
   const { lang } = call;
   if (call.step === 'choose' && call.offer && call.offer.slot) return payload(call, say(lang, 'faqWhenOffer', { slot: fullLabel(call, call.offer.slot) }));
   if (call.lastSlot) return payload(call, [say(lang, 'faqWhenBooked', { slot: fullLabel(call, call.lastSlot) }), lastQuestionNow(call)].filter(Boolean).join(' '));
-  return payload(call, [say(lang, 'faqWhenNone'), lastQuestionNow(call)].filter(Boolean).join(' '));
+  const before = upcomingVisit(call);
+  if (before) return sayThenAgain(call, say(lang, 'faqWhenBooked', { slot: fullLabel(call, before.slot) }));
+  // Nothing booked on this number: say so plainly, never "in a moment" (13 Dec: then the greeting again).
+  return sayThenAgain(call, say(lang, call.offer ? 'faqWhenNone' : 'faqWhenNoBooking'));
+}
+
+/** "I'm busy, call me back": noted for the team, then a polite goodbye. Nothing is booked. */
+function callMeBack(call, text) {
+  releaseHolds(call);
+  const phone = call.customer && call.customer.phone;
+  note(call, `The caller asked to be called back${phone ? ` on ${phone}` : ''}: "${String(text).slice(0, 120)}".`);
+  call.callbackAsked = true;
+  return finishCall(call, say(call.lang, phone ? 'callbackOk' : 'callbackNoPhone'));
+}
+
+/** "Let me ask my wife and call back": no pressure, nothing booked, a polite goodbye. */
+function thinkItOver(call) {
+  releaseHolds(call);
+  note(call, 'The caller wanted to think it over before booking.');
+  return finishCall(call, say(call.lang, 'laterOk'));
 }
 
 function sayThenAgain(call, text) {
@@ -1085,6 +1139,22 @@ function whyPrice(call) {
  * Turns that are not a plain answer, at any step: annoyance, off-topic talk and
  * questions about the service (a fixed answer, then the same question again).
  */
+/**
+ * Any question or aside Claude answered in one line (brain.js CARFIX FACTS, honest when it
+ * doesn't know): that answer first, then the question we are on. Not a miss, never "didn't
+ * understand". A fixed answer the rules heard (u.faq) wins; abuse and attacks keep the guardrail.
+ */
+function answerAside(call, u) {
+  const ai = call.turnAi;
+  const useful = u.jobCodes.length || u.car || u.area || u.yesNo || u.choice || u.timeDay != null || u.timePart;
+  if (!ai || !ai.reply || useful || u.attack || u.faq || u.frustrated || u.emergency) return null;
+  if (!(ai.intent === 'question' || u.offTopic || call.turnAsked)) return null;
+  call.turnKind = 'side';
+  call.pendingReply = null; // said here, not again in front of a repeat
+  call.misses = 0;
+  return sayThenAgain(call, ai.reply);
+}
+
 function commonSide(call, u) {
   const { lang } = call;
   const useful = u.jobCodes.length || u.car || u.area || u.yesNo || u.choice;
@@ -1096,6 +1166,9 @@ function commonSide(call, u) {
     if (call.frustrated >= MAX_FRUSTRATED) return handoff(call, 'frustrated');
     return sayThenAgain(call, say(lang, 'sorryFrustrated'));
   }
+
+  const aside = answerAside(call, u);
+  if (aside) return aside;
 
   // Guardrail: only car repair and this booking. Redirect once, then support.
   if (u.offTopic && (!useful || u.attack)) {
@@ -1109,6 +1182,9 @@ function commonSide(call, u) {
     call.misses = 0;
     if (u.faq === 'why') return sayThenAgain(call, whyPrice(call));
     if (u.faq === 'when') return whenAnswer(call);
+    if (u.faq === 'mechanicPhone') return sayThenAgain(call, say(lang, call.bookingsMade.length ? 'faqMechanicPhone' : 'faqMechanicPhoneNone'));
+    if (u.faq === 'callback') return callMeBack(call, (call.transcript.filter((t) => t.who === 'caller').at(-1) || {}).text || '');
+    if (u.faq === 'later' && !call.bookingsMade.length && (call.step === 'choose' || call.step === 'pickTime')) return thinkItOver(call);
     // Only jobs that need a check first carry the visit fee; a fixed repair has none.
     const key = u.faq === 'fee' && call.offer && !call.offer.visitFee ? 'faqNoFee' : FAQ_PHRASE[u.faq];
     return sayThenAgain(call, say(lang, key, { fee: pricing.catalogue.inspectionFee, brand: config.brand }));
@@ -1322,6 +1398,15 @@ function anythingElseTurn(call, u, text) {
     const job = u.jobCodes.length ? u.jobCodes.map((c) => pricing.jobName(c, lang)).join(say(lang, 'and')) : pricing.spokenCar(otherCar, lang);
     return askAnythingElse(call, say(lang, 'notedJob', { job }));
   }
+  // "Cancel the booking" right after booking: cancel that visit (13 Dec: it said goodbye and kept it).
+  if (booked && CANCEL_WORDS.test(text)) {
+    const b = bookings.getBooking(call.bookingsMade.at(-1).id);
+    if (b) {
+      call.manage = true; // the inbound manage flow: confirm, cancel, then "anything else?"
+      call.manageIntent = 'cancel';
+      return manageVisit(call, b, u, text);
+    }
+  }
   // A change to a booking already made: the team calls back to update it.
   if (booked && (u.change || u.changeWhat || u.removal || u.goBack || (u.area && !u.done))) {
     note(call, `After booking ${call.bookingsMade.map((b) => b.id).join(', ')}, the caller asked to change it: "${text.slice(0, 120)}". Call them back.`);
@@ -1480,11 +1565,23 @@ async function understandTurn(call, rawText, heardLang) {
   // "Can we talk in English?", "ಕನ್ನಡದಲ್ಲಿ ಮಾತಾಡಿ": the language they ask for, whatever they spoke it in.
   // Not "Why are you speaking Hindi?" said in Tamil (13 Dec): a language named in a complaint is not asked for.
   const why = /\b(why|ethukku|edhukku|yen|kyun|kyon|yaake|endhuku)\b|क्यों|ஏன்|எதுக்கு|ಯಾಕೆ|ఎందుకు/i.test(text);
-  if (r.languageAsked && !(why && r.languageAsked === call.lang) && r.languageAsked !== call.lang && LANGUAGE_IDS.includes(r.languageAsked) && !(why && !scriptOf(text) && romanCount(text, r.languageAsked) < 1)) {
+  // Asked for a language we don't serve ("Kannada-la pesu"): never switched to; told, then a person.
+  if (r.languageAsked && !why && LANGUAGE_IDS.includes(r.languageAsked) && !config.languages.includes(r.languageAsked) && r.languageAsked !== call.lang) {
+    unservedTurn(call, r.languageAsked);
+    if (call.unservedTurns >= 2) call.unservedHandoff = true;
+  } else if (r.languageAsked && !(why && r.languageAsked === call.lang) && r.languageAsked !== call.lang && LANGUAGE_IDS.includes(r.languageAsked) && !(why && !scriptOf(text) && romanCount(text, r.languageAsked) < 1)) {
     call.lang = r.languageAsked;
     call.langPinned = true; // asked for: English-letter speech never switches away from it
     if (!call.languagesHeard.includes(call.lang)) call.languagesHeard.push(call.lang);
   }
+  if (call.unservedHandoff) {
+    // Kept speaking a language we don't serve: a person who speaks it. The line is said in
+    // their language, and the desk ticket's language routes it to a speaker.
+    call.lang = call.unservedLang;
+    return handoff(call, 'language', `Caller speaks ${ENGLISH_NAMES[call.unservedLang] || call.unservedLang}, which the assistant does not; needs a person who speaks it.`);
+  }
+  // "…can someone come tomorrow morning" before any price: used for the first offer.
+  if (r.timeAsked && !call.offer && call.step !== 'choose' && call.step !== 'pickTime') call.wantTime = r.timeAsked;
   const u = merge(r, ai, call.step, text);
   // Said before a repeated question (payload): Claude's own answer to what they said, or a short
   // fixed line when they sound fed up. Never when they asked to hear it again.
@@ -1501,6 +1598,14 @@ async function understandTurn(call, rawText, heardLang) {
   // Insurance, flood damage, an engine rebuild: more than we can quote on the phone (before a booking only).
   if (u.complex && !call.bookingsMade.length && call.kind !== 'reminder') return handoff(call, 'complex', u.handoffNote);
   if (u.repeat && call.lastQuestion) return payload(call, lastQuestionNow(call));
+  call.turnAi = ai || null; // answerAside: Claude's one-line answer to a question or an aside
+  call.turnAsked = rules.asksSomething(text);
+  // A question at any step ("do you also repair bikes?" at the car question) is answered before
+  // the step's own "didn't get that" path, which would count it as a miss (13 Dec).
+  // A question with a fixed answer (u.faq, from the rules or Claude) too: before the step's miss path.
+  const plain = !(u.jobCodes.length || u.car || u.area || u.yesNo || u.choice || u.timeDay != null || u.timePart);
+  const aside = call.kind === 'reminder' ? null : answerAside(call, u) || (u.faq && plain ? commonSide(call, u) : null);
+  if (aside) return aside;
   const edge = edgeTurn(call, u, r, text);
   if (edge) return edge;
 
@@ -2144,6 +2249,13 @@ function pastDay(call) {
   return ask(call, offerLine(call));
 }
 
+/** "At 4:30": the free window that holds that hour (3 to 5 pm), on the day asked, or null. */
+function slotAtHour(call, { day = null, part = null, hour = null } = {}) {
+  if (hour == null) return null;
+  const list = freeSlots(call, { count: 12, day, part });
+  return list.find((s) => s.startHour <= hour && hour < s.startHour + (s.hours || 2)) || null;
+}
+
 /** "Can it be tomorrow evening?": that time if a mechanic is free, else the next three free times. */
 function offerTimes(call, u) {
   const o = call.offer;
@@ -2153,7 +2265,8 @@ function offerTimes(call, u) {
   // A day turned down ("not today", "இன்னைக்கு வேணாம்") is never offered again: the next day's times.
   if (u.timeDeclined && u.timeDay !== null && !u.timePart && u.yesNo !== 'yes') return offerList(call, '', { day: u.timeDay + 1 });
   releaseHolds(call);
-  const found = bookings.findSlot({ city: call.area.city, area, day: u.timeDay, part: u.timePart, after: later ? o.slot : null, holder: call.id });
+  const atHour = u.timeHour != null ? slotAtHour(call, { day: u.timeDay, part: u.timePart, hour: u.timeHour }) : null;
+  const found = atHour || bookings.findSlot({ city: call.area.city, area, day: u.timeDay, part: u.timePart, after: later ? o.slot : null, holder: call.id });
   // The day already offered, turned down ("not today", "இன்னைக்கு வேணாம்"): never the same
   // line again; the next day's free times instead. "Can you come tomorrow?" for the offered
   // tomorrow is not turned down, and a yes still books it.
@@ -2618,6 +2731,8 @@ function manageWhichTurn(call, u, r) {
 /** A visit kept, moved or cancelled on an inbound call: say so, then "anything else?". */
 function finishManage(call, outcome, key, values) {
   call.outcome = outcome;
+  // A visit booked on this call, then cancelled on it: no longer this call's booking.
+  if (outcome === 'cancelled') call.bookingsMade = call.bookingsMade.filter((b) => b.id !== call.reminderFor);
   const MANAGE_KEY = { remindKept: 'manageKept', remindMoved: 'manageMoved', remindCancelled: 'manageCancelled' };
   call.manage = false; // done with that visit; the call goes on
   call.step = 'anythingElse';

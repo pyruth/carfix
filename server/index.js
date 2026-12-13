@@ -401,6 +401,11 @@ const PAGES = { '/desk': 'desk.html', '/mechanic': 'mechanic.html', '/partner': 
 const pageFor = (pathname) => PAGES[pathname] || (/^\/go\/[A-Za-z0-9-]{1,32}$/.test(pathname) ? 'go.html' : null);
 
 function serveStatic(req, res, pathname) {
+  // The homepage is the on-demand page (/go); the old booking page is gone (Ruthran, 13 Dec 2026).
+  if (pathname === '/' || pathname === '/index.html') {
+    const q = req.url.indexOf('?');
+    return send(res, 302, undefined, { Location: `/go${q >= 0 ? req.url.slice(q) : ''}`, 'Cache-Control': 'no-store' });
+  }
   let relative;
   try {
     relative = pathname === '/' ? 'index.html' : pageFor(pathname) || decodeURIComponent(pathname).replace(/^\/+/, '');
