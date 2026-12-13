@@ -98,7 +98,9 @@ const quietLog = () => {
 async function voiceServer(deps = {}) {
   const log = deps.log || quietLog();
   const server = http.createServer((req, res) => res.writeHead(404).end());
-  const gateway = attach(server, { log, ...deps });
+  // Tests drive speech by hand, without playing the agent's voice: the echo guard is
+  // off unless a test turns it on (test/voice-echo.test.js).
+  const gateway = attach(server, { log, ...deps, options: { echoGuard: false, ...(deps.options || {}) } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `ws://127.0.0.1:${server.address().port}`;
   return {

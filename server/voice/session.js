@@ -122,6 +122,7 @@ const DEFAULTS = {
   ttsTimeoutMs: 10_000,
   ttsFailuresBeforeSwitch: 2,
   conductorTimeoutMs: 20_000,
+  echoGuard: true, // drop the agent's own voice coming back, and talk over the agent that never interrupted it
   silenceMs: [9000, 20000, 35000], // a caller looking up their car's name needs more than 5 s
   mediaGapMs: 3000, // no microphone frames for this long: the line is down, not quiet
   endDrainMs: 8000, // after the conductor ends the call, time allowed to finish sending its last words
@@ -430,6 +431,10 @@ function startCaller(g, conn, claims, visitor = 'unknown') {
     ttsFailures: 0,
     userSpeaking: false,
     muted: false,
+    agentSaid: [], // { words, at }: what the agent said lately, to spot its own voice coming back
+    agentQuietAt: 0, // when the agent's voice last stopped playing
+    startedOverAgent: false, // this speech began while the agent was talking
+    bargedAt: 0, // when the caller last interrupted the agent
     lastVoiceAt: null,
     lastAudioAt: 0,
     lastSeq: -1,
@@ -827,7 +832,16 @@ function onEarsPartial(g, s, x) {
 }
 
 function onEarsFinal(g, s, x) {
-  const { text, lang } = heard(x, s.lang);
+  const heardNow = heard(x, s.lang);
+  const echo = heardNow.text ? echoReason(g, s, heardNow.text) : null;
+  if (echo) {
+    // The agent's own voice through the caller's speaker, or talk in the room while the
+    // agent spoke: never a turn. The words still show on the desk screen as ignored.
+    callEvent(g, s, 'call.turn.ignored', { reason: echo, chars: heardNow.text.length });
+    toDesk(s, { type: 'ignored', text: heardNow.text, reason: echo });
+    return;
+  }
+  const { text, lang } = heardNow;
   s.merger.segment(text, lang);
   if (!text) return;
   const held = s.merger.peek();
@@ -840,6 +854,8 @@ function onEarsFinal(g, s, x) {
 
 function onSpeechStart(g, s) {
   s.userSpeaking = true;
+  // Over the agent, or just after the caller cut it off (the speech that did the cutting).
+  s.startedOverAgent = agentAudible(g, s) || (s.bargedAt > 0 && g.clock.now() - s.bargedAt < 1500);
   // Nothing held and the last voice long gone: this speech starts a new turn. A breath
   // in the middle of a description (no final yet) keeps the turn's clock running.
   const quietFor = s.lastVoiceAt === null ? Infinity : g.clock.now() - s.lastVoiceAt;
@@ -944,6 +960,7 @@ function onPlayed(g, s, msg) {
   if (msg.state === 'started' && msg.genId > s.turnGenFloor) s.timing.mark('playedStarted');
   if (msg.state === 'ended' && msg.genId === s.gen) {
     s.unplayed.delete(msg.clauseId);
+    if (!s.unplayed.size) s.agentQuietAt = g.clock.now();
     updateSilence(g, s);
   }
   return run(g, s, 'onPlayback', [{ genId: msg.genId, clauseId: msg.clauseId, state: msg.state, playedMs: nonNegative(msg.playedMs) }]);
@@ -951,6 +968,7 @@ function onPlayed(g, s, msg) {
 
 function onBargeIn(g, s, msg) {
   if (!isU32(msg.genId) || !isU16(msg.clauseId)) return protocolError(g, s.conn, 'bad_barge_in');
+  s.bargedAt = g.clock.now(); // a real interruption: what the caller says now counts
   stopSpeech(s, Math.min(msg.genId, s.gen)); // the client already stopped: send nothing more of it
   callerActive(g, s);
   return run(g, s, 'onPlayback', [{ genId: msg.genId, clauseId: msg.clauseId, state: 'interrupted', playedMs: nonNegative(msg.playedMs) }]);
@@ -959,6 +977,48 @@ function onBargeIn(g, s, msg) {
 function stopSpeech(s, genId) {
   if (genId > s.stoppedGen) s.stoppedGen = genId;
   if (genId >= s.gen) s.unplayed.clear();
+  s.agentQuietAt = Date.now();
+}
+
+/* ---------- the agent's own voice coming back ---------- */
+// Browsers cancel most echo, but not all: laptop speakers leak the agent's voice into the
+// microphone, speech to text writes it down, and the agent would answer itself.
+
+const ECHO_MEMORY_MS = 30_000;
+const wordsOf = (text) =>
+  String(text || '')
+    .toLowerCase()
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 1 || /\p{N}/u.test(w));
+
+function rememberSaid(g, s, text) {
+  const now = g.clock.now();
+  s.agentSaid = s.agentSaid.filter((x) => now - x.at < ECHO_MEMORY_MS);
+  s.agentSaid.push({ words: new Set(wordsOf(text)), at: now });
+}
+
+/** The agent's voice is playing (the client has not reported its last clause ended). Not after: quick answers count. */
+const agentAudible = (g, s) => s.unplayed.size > 0;
+
+/**
+ * Why a final is not the caller talking to us ('echo' | 'over_agent'), or null.
+ * Echo can only begin while the agent is speaking, so speech that began after the agent
+ * stopped always counts, even "yes, book it" (the agent's own words).
+ */
+function echoReason(g, s, text) {
+  if (!g.opts.echoGuard || personHasFloor(s) || !s.startedOverAgent) return null;
+  const words = wordsOf(text);
+  if (!words.length) return null;
+  const now = g.clock.now();
+  const barged = s.bargedAt && now - s.bargedAt < 15_000;
+  // Began over the agent and never interrupted it: its own voice, or someone else in the room.
+  if (!barged) return 'over_agent';
+  // It did interrupt: still ignored when it is mostly the agent's own words (its echo set off the interruption).
+  const recent = s.agentSaid.filter((x) => now - x.at < ECHO_MEMORY_MS);
+  const overlap = words.filter((w) => recent.some((x) => x.words.has(w))).length / words.length;
+  return overlap >= 0.6 ? 'echo' : null;
 }
 
 /* ---------- silence ---------- */
@@ -1104,6 +1164,7 @@ function onSay(g, s, a) {
   const lang = LANGUAGE_IDS.includes(a.lang) ? a.lang : s.lang;
   const promptId = a.promptId == null ? null : String(a.promptId).slice(0, 64);
   s.conn.send({ type: 'say', genId: a.genId, promptId, lang, lane: SAY_LANES.has(a.lane) ? a.lane : 'template', clauses });
+  rememberSaid(g, s, clauses.map((c) => c.text).join(' '));
   for (const c of clauses) s.unplayed.add(c.clauseId);
   updateSilence(g, s);
   if (s.lane.speak !== 'server') return null; // the client speaks it with its own voice
