@@ -89,6 +89,10 @@ test('fixtures: one per state, valid options, states from the contract', () => {
     if (j.state === 'quoted') assert.ok([1, 3].includes(j.options.length));
   }
   assert.equal(fixtures.get('battery-quoted').options.length, 3);
+  for (const o of fixtures.get('battery-quoted').options) assert.ok(o.brand && Number.isInteger(o.warrantyYears) && o.title.includes(o.brand), `battery option ${o.id} names its brand`);
+  assert.equal(fixtures.get('quoted').pick.onScreen, false, 'options are read out on the call by default');
+  assert.equal(fixtures.get('quoted-onscreen').pick.onScreen, true, 'the screen fallback has its own fixture');
+  for (const j of fixtures.all()) assert.ok(j.pick && typeof j.pick.onScreen === 'boolean', `${j.id} has pick`);
   assert.equal(fixtures.get('breakdown-quoted').options.length, 1);
   assert.equal(fixtures.get('breakdown-quoted').options[0].payNowPaise, services.visitFeePaise);
 });

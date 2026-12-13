@@ -74,6 +74,13 @@
     }
   ],
   "chosenOptionId": "wash-full",
+  "pick": {
+    "onScreen": false,
+    "reason": null,
+    "shownAt": null,
+    "heardTries": 1,
+    "via": "voice"
+  },
   "payment": {
     "mode": "full",
     "amountPaise": 49900,

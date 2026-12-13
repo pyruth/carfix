@@ -33,6 +33,11 @@
       "oldBatteryCreditPaise": 100000,
       "tiers": ["budget", "standard", "premium"],
       "tierNames": { "budget": "Budget (2-year warranty)", "standard": "Standard (3-year warranty)", "premium": "Premium (4-year warranty)" },
+      "brands": {
+        "budget": { "brand": "Livguard", "warrantyYears": 2 },
+        "standard": { "brand": "Exide", "warrantyYears": 3 },
+        "premium": { "brand": "Amaron", "warrantyYears": 4 }
+      },
       "specs": {
         "35Ah": { "budget": 480000, "standard": 540000, "premium": 640000 },
         "45Ah": { "budget": 560000, "standard": 630000, "premium": 750000 },

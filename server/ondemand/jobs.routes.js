@@ -12,7 +12,7 @@
  *   GET  /api/od/fixtures/:name              one fixture job
  *   GET  /api/od/jobs/:id                    a job (fx-<name>: that fixture)
  *   GET  /api/od/jobs/:id/stream             the customer's live stream
- *   POST /api/od/jobs, PATCH /api/od/jobs/:id, POST .../quote|choose|pay|cancel|rate|extras/:extraId
+ *   POST /api/od/jobs, PATCH /api/od/jobs/:id, POST .../quote|choose|show-options|pay|cancel|rate|extras/:extraId
  *   POST /api/od/jobs/:id/enroute|arrive|start|complete|extras       (the partner)
  *   POST /api/od/desk/jobs/:id/refund|resolve                        (the desk)
  */

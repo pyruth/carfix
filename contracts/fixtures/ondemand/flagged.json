@@ -1,6 +1,6 @@
 {
   "id": "fx-flagged",
-  "ref": "CF-1444",
+  "ref": "CF-1481",
   "version": 1,
   "service": "breakdown",
   "state": "draft",
@@ -32,6 +32,13 @@
   "details": {},
   "options": [],
   "chosenOptionId": null,
+  "pick": {
+    "onScreen": false,
+    "reason": null,
+    "shownAt": null,
+    "heardTries": 0,
+    "via": null
+  },
   "payment": {
     "mode": "visit_fee",
     "amountPaise": 0,

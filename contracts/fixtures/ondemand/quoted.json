@@ -74,6 +74,13 @@
     }
   ],
   "chosenOptionId": null,
+  "pick": {
+    "onScreen": false,
+    "reason": null,
+    "shownAt": null,
+    "heardTries": 0,
+    "via": null
+  },
   "payment": {
     "mode": "full",
     "amountPaise": 0,

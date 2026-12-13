@@ -55,16 +55,19 @@ function batteryOptions(car) {
   const spec = b.fitment[`${car.carId}|${car.fuel}`] || b.segmentSpec[car.segment];
   return b.tiers.map((tier) => {
     const price = b.specs[spec][tier];
+    const { brand, warrantyYears } = b.brands[tier];
     return {
       id: `bat-${spec}-${tier}`,
-      title: b.tierNames[tier],
+      title: `${brand} ${spec}, ${warrantyYears}-year warranty`,
+      brand,
+      warrantyYears,
       lines: [
-        { name: `${spec} battery, ${tier}`, pricePaise: price },
+        { name: `${brand} ${spec} battery`, pricePaise: price },
         { name: 'Old battery credit', pricePaise: -b.oldBatteryCreditPaise },
       ],
       totalPaise: price - b.oldBatteryCreditPaise,
       payNowPaise: price - b.oldBatteryCreditPaise,
-      note: 'Fitting included',
+      note: 'Fitting included; we take the old battery',
     };
   });
 }
@@ -90,6 +93,7 @@ function base(id, service, car, extra = {}) {
     details: {},
     options: [],
     chosenOptionId: null,
+    pick: { onScreen: false, reason: null, shownAt: null, heardTries: 0, via: null },
     payment: { mode: services.services[service].pay, amountPaise: 0, status: 'none', ref: null },
     dispatch: { wave: 0, startedAt: null, offers: [], assignedPartnerId: null, scoreBreakdown: null },
     partner: null,
@@ -127,8 +131,18 @@ j.options = washOptions(swift.segment);
 move(j, 'quoted', 70, 'agent');
 fixtures.quoted = clone(j);
 
+// The same quote, sent to the screen: two picks the assistant couldn't understand.
+const onScreen = clone(j);
+onScreen.id = 'fx-quoted-onscreen';
+onScreen.pick = { onScreen: true, reason: 'not_understood', shownAt: at(88), heardTries: 2, via: null };
+onScreen.version += 1;
+onScreen.updatedAt = at(88);
+fixtures['quoted-onscreen'] = onScreen;
+
 j.id = 'fx-paid';
 j.chosenOptionId = 'wash-full';
+j.pick.via = 'voice';
+j.pick.heardTries = 1;
 j.details.packageId = 'wash-full';
 j.payment = { mode: 'full', amountPaise: j.options[1].payNowPaise, status: 'paid', ref: 'DEMO-UPI-7741' };
 j.otp = { start: '4821' };
@@ -193,6 +207,7 @@ j = base('extra_pending', 'breakdown', city);
 j.details = { jobId: 'bd-jump', what: 'Car will not start, clicking sound' };
 j.options = breakdownOption('bd-jump');
 j.chosenOptionId = 'bd-jump';
+j.pick = { onScreen: false, reason: null, shownAt: null, heardTries: 1, via: 'voice' };
 j.payment = { mode: 'visit_fee', amountPaise: services.visitFeePaise, status: 'paid', ref: 'DEMO-UPI-7790' };
 j.otp = { start: '1937' };
 j.partner = partnerCard(ravi, 0, HOME.lat, HOME.lng);
@@ -225,6 +240,7 @@ fixtures['battery-quoted'] = clone(j);
 j.id = 'fx-no_partner';
 j.chosenOptionId = j.options[1].id;
 j.details.tier = 'standard';
+j.pick = { onScreen: false, reason: null, shownAt: null, heardTries: 1, via: 'voice' };
 j.payment = { mode: 'full', amountPaise: j.options[1].payNowPaise, status: 'paid', ref: 'DEMO-UPI-7802' };
 j.otp = { start: '6650' };
 j.dispatch = {

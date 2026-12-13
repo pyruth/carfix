@@ -1,6 +1,6 @@
 {
   "id": "fx-refunded",
-  "ref": "CF-1481",
+  "ref": "CF-1518",
   "version": 6,
   "service": "battery",
   "state": "refunded",
@@ -36,10 +36,12 @@
   "options": [
     {
       "id": "bat-65Ah-budget",
-      "title": "Budget (2-year warranty)",
+      "title": "Livguard 65Ah, 2-year warranty",
+      "brand": "Livguard",
+      "warrantyYears": 2,
       "lines": [
         {
-          "name": "65Ah battery, budget",
+          "name": "Livguard 65Ah battery",
           "pricePaise": 780000
         },
         {
@@ -49,14 +51,16 @@
       ],
       "totalPaise": 680000,
       "payNowPaise": 680000,
-      "note": "Fitting included"
+      "note": "Fitting included; we take the old battery"
     },
     {
       "id": "bat-65Ah-standard",
-      "title": "Standard (3-year warranty)",
+      "title": "Exide 65Ah, 3-year warranty",
+      "brand": "Exide",
+      "warrantyYears": 3,
       "lines": [
         {
-          "name": "65Ah battery, standard",
+          "name": "Exide 65Ah battery",
           "pricePaise": 880000
         },
         {
@@ -66,14 +70,16 @@
       ],
       "totalPaise": 780000,
       "payNowPaise": 780000,
-      "note": "Fitting included"
+      "note": "Fitting included; we take the old battery"
     },
     {
       "id": "bat-65Ah-premium",
-      "title": "Premium (4-year warranty)",
+      "title": "Amaron 65Ah, 4-year warranty",
+      "brand": "Amaron",
+      "warrantyYears": 4,
       "lines": [
         {
-          "name": "65Ah battery, premium",
+          "name": "Amaron 65Ah battery",
           "pricePaise": 1020000
         },
         {
@@ -83,10 +89,17 @@
       ],
       "totalPaise": 920000,
       "payNowPaise": 920000,
-      "note": "Fitting included"
+      "note": "Fitting included; we take the old battery"
     }
   ],
   "chosenOptionId": "bat-65Ah-standard",
+  "pick": {
+    "onScreen": false,
+    "reason": null,
+    "shownAt": null,
+    "heardTries": 1,
+    "via": "voice"
+  },
   "payment": {
     "mode": "full",
     "amountPaise": 780000,

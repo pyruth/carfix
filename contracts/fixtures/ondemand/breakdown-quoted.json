@@ -1,6 +1,6 @@
 {
   "id": "fx-breakdown-quoted",
-  "ref": "CF-1407",
+  "ref": "CF-1444",
   "version": 2,
   "service": "breakdown",
   "state": "quoted",
@@ -48,6 +48,13 @@
     }
   ],
   "chosenOptionId": null,
+  "pick": {
+    "onScreen": false,
+    "reason": null,
+    "shownAt": null,
+    "heardTries": 0,
+    "via": null
+  },
   "payment": {
     "mode": "visit_fee",
     "amountPaise": 0,

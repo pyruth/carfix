@@ -1,6 +1,6 @@
 {
   "id": "fx-extra_pending",
-  "ref": "CF-1370",
+  "ref": "CF-1407",
   "version": 9,
   "service": "breakdown",
   "state": "extra_pending",
@@ -48,6 +48,13 @@
     }
   ],
   "chosenOptionId": "bd-jump",
+  "pick": {
+    "onScreen": false,
+    "reason": null,
+    "shownAt": null,
+    "heardTries": 1,
+    "via": "voice"
+  },
   "payment": {
     "mode": "visit_fee",
     "amountPaise": 19900,
