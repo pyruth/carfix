@@ -124,6 +124,9 @@ const DEFAULTS = {
   ttsFailuresBeforeSwitch: 2,
   conductorTimeoutMs: 20_000,
   farVoiceRatio: 0.2, // a voice under a quarter of the caller's own level is someone else
+  // Words said over the greeting: dropped (default; live test 13 Dec 2026, random talk over the
+  // greeting was answered and confused the caller), or true: kept and answered when it ends.
+  holdOverGreeting: /^(1|true|yes|on)$/i.test(String(process.env.CARFIX_HOLD_OVER_GREETING || '')),
   echoGuard: true, // drop the agent's own voice coming back, and talk over the agent that never interrupted it
   silenceMs: [9000, 20000, 35000], // a caller looking up their car's name needs more than 5 s
   mediaGapMs: 3000, // no microphone frames for this long: the line is down, not quiet
@@ -875,9 +878,12 @@ function onEarsFinal(g, s, x) {
   if (heardNow.text) s.heardWords = true;
   let echo = heardNow.text ? echoReason(g, s, heardNow.text) : null;
   if (echo === 'after_greeting') {
-    // Said over the greeting: kept, and handed on the moment the greeting ends (gap 1).
-    s.heldOverGreeting.push(x);
-    return;
+    if (g.opts.holdOverGreeting) {
+      // Said over the greeting: kept, and handed on the moment the greeting ends (gap 1).
+      s.heldOverGreeting.push(x);
+      return;
+    }
+    echo = 'over_greeting'; // dropped: the caller answers the greeting's question after it
   }
   if (!echo && heardNow.text) echo = farVoice(g, s);
   if (echo) {
@@ -1151,7 +1157,8 @@ function farVoice(g, s) {
 /** Speech that went on for a while with no words at all, twice: ask them to speak up (gap 9). */
 function checkFaint(g, s) {
   const long = g.clock.now() - s.speechStartedAt >= 600;
-  if (!long || personHasFloor(s) || s.phase !== 'agent') return;
+  // Talk over the greeting is not the caller trying to answer: never "speak louder" for it.
+  if (!long || personHasFloor(s) || s.phase !== 'agent' || s.startedOverGreeting) return;
   g.clock.setTimeout(() => {
     if (s.phase === 'ended' || s.heardWords || s.userSpeaking) return;
     s.faintCount += 1;

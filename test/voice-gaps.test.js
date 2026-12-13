@@ -50,8 +50,30 @@ const played = (c, say, state) => {
 const loud = (seq, fill = 40) => h.upFrame(seq, 320, fill); // 0x2828 ≈ 10280 RMS
 const quiet = (seq) => h.upFrame(seq, 320, 1); // 0x0101 = 257 RMS: below the voiced level
 
-test('Gap 1: what the caller says over the greeting is kept and answered when the greeting ends', async () => {
+test('Default: what the caller says over the greeting is dropped; what they say after it counts', async () => {
   const { srv, c, e, first } = await setup('v1.greet', "Hello, this is CarFix. What's the problem with your car?");
+  try {
+    played(c, first, 'started');
+    await settle();
+    e.onSpeechStart(); // random talk while the greeting plays (live test, 13 Dec 2026)
+    e.onSpeechEnd();
+    e.onFinal({ text: 'alone phone nahi', lang: 'en' });
+    await settle();
+    played(c, first, 'ended');
+    await settle();
+    assert.equal(c.all('final').length, 0, 'never answered');
+    e.onSpeechStart();
+    e.onSpeechEnd();
+    e.onFinal({ text: 'my brakes squeak', lang: 'en' });
+    assert.equal((await c.json('final')).text, 'my brakes squeak');
+  } finally {
+    c.close();
+    await srv.close();
+  }
+});
+
+test('CARFIX_HOLD_OVER_GREETING: what the caller says over the greeting is kept and answered when it ends', async () => {
+  const { srv, c, e, first } = await setup('v1.greet', "Hello, this is CarFix. What's the problem with your car?", { holdOverGreeting: true });
   try {
     played(c, first, 'started');
     await settle();
