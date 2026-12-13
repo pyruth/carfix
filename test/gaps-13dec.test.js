@@ -4,8 +4,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const config = require('../server/config');
+// The helpers first: they blank the API keys before the settings load (else the real .env key is used).
 const { call, bookings, play, customer, booked } = require('./helpers');
+const config = require('../server/config');
 const brain = require('../server/brain');
 
 test('Only English, Hindi and Tamil: another language is told once, and the call keeps its language', async () => {
@@ -85,4 +86,28 @@ test('Live 13 Dec 14:00: three English-letter words never switch a Tamil call to
   } finally {
     config.languages = before;
   }
+});
+
+test('Live 13 Dec 14:13: nonsense at the times list gets "didn\'t catch that"; a second car miss is worded differently; an asked-for language stays', async () => {
+  const { PHRASES } = require('../server/phrases');
+  // To the list of times: the same way past-day.test.js gets there ("yesterday" twice).
+  const r = await play('ta', ['Ennoda windscreen udainju pochu.', 'Swift', 'Koramangala']);
+  await call.handleTurn(r.callId, 'இல்லை, எனக்கு இன்னைக்கு வேணாம், நேற்று தான் வேணும்.');
+  const list = await call.handleTurn(r.callId, 'இல்லை, நேற்று காலையில் 10 மணிக்கு வரணும்.');
+  assert.equal(list.agent.step, 'pickTime');
+  const odd = await call.handleTurn(r.callId, 'Ranchha Ranchha Ranch');
+  assert.ok(odd.say.startsWith(PHRASES.ta.didNotUnderstand), odd.say);
+  assert.equal(odd.agent.step, 'pickTime');
+
+  // Two car misses: two different lines.
+  const c = await play('ta', ['பிரேக் சத்தம் வருது', 'hmm wait']);
+  const second = await call.handleTurn(c.callId, 'hmm wait');
+  assert.notEqual(second.say, c.say, `first: ${c.say}`);
+  assert.ok(second.say.startsWith(PHRASES.ta.carUnclearTeam2.slice(0, 20)), `first: ${c.say} | second: ${second.say}`);
+
+  // "Tamil la pesu", then English words: still Tamil.
+  const t = await play('hi', ['Tamil la pesu']);
+  assert.equal(call.getCall(t.callId).lang, 'ta');
+  await call.handleTurn(t.callId, 'Friday next week Friday correct', 'en');
+  assert.equal(call.getCall(t.callId).lang, 'ta');
 });

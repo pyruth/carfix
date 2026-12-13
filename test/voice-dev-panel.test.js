@@ -5,8 +5,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const config = require('../server/config');
+// The helpers first: they blank the API keys before the settings load.
 const h = require('./voice-helpers');
+const config = require('../server/config');
 
 async function callWith(dev) {
   const ears = h.fakeEars();

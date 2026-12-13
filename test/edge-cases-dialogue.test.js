@@ -432,7 +432,7 @@ test('row 10: two symptoms of one fault: quoted once, and said clearly', async (
 
 test('rows 11 and 13: unclear twice, then three free times read out (each held); the second one is booked', async () => {
   const r = await talk('en', [...QUOTED, 'maybe', 'let me think'], { keep: true });
-  assert.equal(r.says[4], 'Shall I book it? Please say yes or no.');
+  assert.equal(r.says[4], "Sorry, I didn't understand that. Shall I book it? Please say yes or no.");
   assert.match(r.says[5], /^The free times are today, \d.*, .* or .*\. Which one suits you\?$/);
   assert.equal(r.agent.step, 'pickTime');
   assert.equal(r.agent.offeredTimes.length, 3);

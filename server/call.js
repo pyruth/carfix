@@ -248,7 +248,46 @@ const average = (list) => (list.length ? Math.round(list.reduce((a, b) => a + b,
 // "Why do you keep asking the same thing?", in our languages.
 const REPEAT_COMPLAINT = /same (thing|question)|again and again|keep asking|already told|told you|baar baar|phir se wahi|बार बार|वही सवाल|திரும்ப திரும்ப|அதையே|மறுபடியும் மறுபடியும்|ಮತ್ತೆ ಮತ್ತೆ|మళ్ళీ మళ్ళీ/i;
 
+/** Something in the caller's words we could use: then a re-ask is not a "sorry, I didn't understand". */
+function hasSignal(u, r, ai) {
+  return Boolean(
+    (u.jobCodes && u.jobCodes.length) || u.car || u.area || u.yesNo || u.choice || u.timeDay !== null || u.timePart || u.otherTime ||
+      u.timePast || u.faq || u.dontKnow || u.carSize || u.done || u.wantsHuman || u.complaint || u.emergency || u.complex || u.removal ||
+      u.change || u.changeWhat || u.goBack || u.repeat || u.offTopic || u.frustrated || (u.problems && u.problems.length) ||
+      (ai && ai.followUp) || r.carYear || r.yearAsked || r.contact || r.pincode || r.languageAsked || r.yesNo || rules.brandOnly(r.norm || '') ||
+      (r.norm && rules.detectPick(r.norm) !== null && rules.detectPick(r.norm) !== undefined),
+  );
+}
+
+/** What a turn can change. Equal before and after: nothing the caller said was used. */
+function callSnapshot(call) {
+  return JSON.stringify([
+    call.step, call.status, call.lang, call.job, (call.jobs || []).join(','), call.car && call.car.name, call.area && call.area.name,
+    call.offer && call.offer.slot && `${call.offer.slot.date} ${call.offer.slot.startHour}`, (call.offered || []).length,
+    (call.bookingsMade || []).length, call.manageIntent || null, call.carYear && call.carYear.year,
+    JSON.stringify(call.contact || null), call.brandMake || null, call.carTeamOffered || false,
+  ]);
+}
+
+// A reply that already says sorry needs no second one.
+const SAYS_SORRY = /^(sorry|माफ़|माफ|ಕ್ಷಮಿಸಿ|மன்னிக்கவும்|క్షమించండి)/i;
+
+/**
+ * The general rule (Ruthran, 13 Dec): when the caller said something and nothing changed,
+ * and it was not a question we answered, a repeat they asked for, a hello or a goodbye, the
+ * reply starts with "Sorry, I didn't understand that." before the question, at every step.
+ */
+function notUnderstood(call, text) {
+  const before = call.turnBefore;
+  call.turnBefore = null;
+  if (!before || !text || call.status !== 'in_progress') return false;
+  if (call.turnKind === 'side' || call.turnRepeat || call.turnHello || call.turnSignal) return false;
+  if (SAYS_SORRY.test(text.trim())) return false;
+  return callSnapshot(call) === before;
+}
+
 function payload(call, text, extra = {}) {
+  if (notUnderstood(call, text)) text = `${say(call.lang, 'didNotUnderstand')} ${text}`;
   text = edgePayload(call, text);
   // The same words as last time would ignore what the caller just said: answer it first (live test, 13 Dec).
   const recent = (call.replies || []).slice(-3).map((r) => r.text);
@@ -451,7 +490,7 @@ function carMissed(call) {
     return null;
   }
   call.carTeamOffered = true;
-  return ask(call, say(call.lang, 'carUnclearTeam'));
+  return ask(call, say(call.lang, call.carAsks >= 2 ? 'carUnclearTeam2' : 'carUnclearTeam'));
 }
 
 const carNotGiven = (size = null) => ({
@@ -783,7 +822,9 @@ function merge(r, ai, step, text) {
     attack: r.attack,
     timeDay: decides ? ai?.timeDay ?? r.timeDay ?? weekdayOffset(ai?.timeWeekday ?? r.timeWeekday) : null,
     timePart: decides ? ai?.timePart || r.timePart : null,
-    otherTime: decides && (r.otherTime || ai?.intent === 'other_time'),
+    // At the list of times, Claude's "another time" counts only with time words the rules heard:
+    // "Ranchha Ranchha Ranch" was taken as a time request (live, 13 Dec).
+    otherTime: decides && (r.otherTime || (ai?.intent === 'other_time' && (step !== 'pickTime' || r.timeDay !== null || Boolean(r.timePart) || r.timeWeekday != null))),
     // "Yesterday", when it is the last day named (rules.namesPastLast).
     timePast: decides && Boolean(r.timePast),
     // "Not today", "இன்னைக்கு வேணாம்", "aaj nahi": the time named is turned down, not asked for.
@@ -831,6 +872,9 @@ const ROMAN_WORDS = {
 const romanCount = (text, id) => (ROMAN_WORDS[id] ? (String(text || '').match(ROMAN_WORDS[id]) || []).length : 0);
 
 function followLanguage(call, detected, text, mix = null) {
+  // The caller asked for this language ("Tamil la pesu"): only another request, or a real sentence
+  // in another script, changes it ("Friday next week Friday correct" switched a Tamil call to English).
+  if (call.langPinned && !scriptOf(text)) return;
   if (!scriptOf(text)) {
     // In English letters: Tamil or Hindi words decide, not the detector's guess.
     const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
@@ -1335,6 +1379,8 @@ async function handleTurn(callId, rawText, heardLang = null) {
   call.turnMs = null;
   call.turnTokens = null;
   call.turnKind = null;
+  call.turnRepeat = false;
+  call.turnHello = false;
   const result = await understandTurn(call, rawText, heardLang);
   if (call.turnBy) {
     const kind = call.turnKind || (call.kind === 'reminder' ? 'remind' : step);
@@ -1348,6 +1394,9 @@ async function understandTurn(call, rawText, heardLang) {
   if (call.status !== 'in_progress') return payload(call, '');
 
   const text = cleanText(rawText);
+  // What the call knew before this turn: if nothing changes, the caller was not understood (payload).
+  call.turnBefore = text ? callSnapshot(call) : null;
+  call.turnSignal = true; // until the words are read: early answers (safety, driving) never apologise
   // Only real words count toward the turn limit: silence or noise never sends a call to a person.
   if (text && !rules.isNoise(text)) call.turns += 1;
   // The caller's words are kept before any limit, so the team always sees them.
@@ -1387,6 +1436,7 @@ async function understandTurn(call, rawText, heardLang) {
   // "Hello?" alone: greet them back (a different line each time), then the question we are
   // on (live test, 13 Dec 2026: "hello" got silence, or "Sorry, I did not catch that").
   if (onlyHello(text)) {
+    call.turnHello = true; // a hello back, not a "sorry"
     const question = call.step === 'problem' && !call.job ? say(call.lang, 'askProblemPlain') : lastQuestionNow(call);
     call.hellos = (call.hellos || 0) + 1;
     call.prefix = say(call.lang, `helloBack${((call.hellos - 1) % 3) + 1}`);
@@ -1432,11 +1482,14 @@ async function understandTurn(call, rawText, heardLang) {
   const why = /\b(why|ethukku|edhukku|yen|kyun|kyon|yaake|endhuku)\b|क्यों|ஏன்|எதுக்கு|ಯಾಕೆ|ఎందుకు/i.test(text);
   if (r.languageAsked && !(why && r.languageAsked === call.lang) && r.languageAsked !== call.lang && LANGUAGE_IDS.includes(r.languageAsked) && !(why && !scriptOf(text) && romanCount(text, r.languageAsked) < 1)) {
     call.lang = r.languageAsked;
+    call.langPinned = true; // asked for: English-letter speech never switches away from it
     if (!call.languagesHeard.includes(call.lang)) call.languagesHeard.push(call.lang);
   }
   const u = merge(r, ai, call.step, text);
   // Said before a repeated question (payload): Claude's own answer to what they said, or a short
   // fixed line when they sound fed up. Never when they asked to hear it again.
+  call.turnRepeat = Boolean(u.repeat); // "say that again": the same question, no apology
+  call.turnSignal = hasSignal(u, r, ai);
   const fedUp = u.frustrated || REPEAT_COMPLAINT.test(text);
   call.pendingReply = u.repeat && !fedUp ? null : ai && ai.reply ? ai.reply : fedUp ? say(call.lang, 'askingAgain') : null;
   edgeMerge(call, u, r, ai);
@@ -2166,6 +2219,10 @@ function pickTimeTurn(call, u, r, text = '') {
     call.personAsks = 0;
     return ask(call, say(call.lang, 'offerPerson'));
   }
+  // Nothing we can use: say so first, so it is never the same words with no reason.
+  if (call.offered && call.offered.length) {
+    return ask(call, say(call.lang, 'timesOffer', { slots: joinOr(call.lang, call.offered.map((s) => label(call, s))) }));
+  }
   return ask(call, lastQuestionNow(call));
 }
 
@@ -2399,10 +2456,12 @@ function yearTurn(call, u, r) {
     const first = !call.carYear;
     if (first || correcting) call.carYear = r.carYear;
     if (onlyYear) {
+      call.turnKind = 'side'; // their year, read back: an answer, not a miss
       const key = first || correcting ? 'yearUpdated' : 'yearReadBack';
       return sayThenAgain(call, say(call.lang, key, { year: call.carYear.year }));
     }
   }
+  if (r.yearAsked && call.carYear && !u.jobCodes.length && !u.yesNo) call.turnKind = 'side';
   if (r.yearAsked && call.carYear && !u.jobCodes.length && !u.yesNo) return sayThenAgain(call, say(call.lang, 'yearReadBack', { year: call.carYear.year }));
   return null;
 }
@@ -2507,6 +2566,7 @@ function upcomingVisits(call) {
 function startManage(call, intent, u, text) {
   const list = upcomingVisits(call);
   if (!list.length) {
+    call.turnKind = 'side'; // understood: they want to change a visit, and there is none
     if (call.step === 'anythingElse') return askAnythingElse(call, say(call.lang, 'manageNone').split(/(?<=[.।?])\s/)[0]);
     return ask(call, say(call.lang, 'manageNone'));
   }

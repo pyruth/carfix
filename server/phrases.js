@@ -60,7 +60,7 @@ const PHRASES = {
     faqTime: 'Most doorstep jobs take one to two hours. Clutch and body work need the workshop, so the garage picks up the car and drops it back.',
     faqPickup: 'For clutch and body work, the garage picks up the car and drops it back. Other jobs are done at your doorstep.',
     faqPay: 'You pay the garage after the work is done, once you have approved the final price.',
-    faqAbout: 'I am the {brand} voice assistant. I find a trusted mechanic for your car and book the visit, and a person from our team can take over anytime.',
+    faqAbout: "I'm {brand}'s assistant.",
     askProblemNext: 'Got it. And what is the problem with the car?',
     faqGarages: 'We send a trusted mechanic from a partner garage near you, at the earliest time they are free.',
     noInput: 'I could not hear you. Please say that again.',
@@ -161,6 +161,9 @@ const PHRASES = {
     sameSlotBooked: "That time is already booked for your {car}, so I have not booked it again.",
     handoffManage: "I cannot see a booking on this number. I am connecting you to our team; they can find it with your booking number or the number you booked from.",
     askingAgain: 'Sorry, I just need this one detail.',
+    didNotCatch: "Sorry, I didn't catch that.",
+    carUnclearTeam2: "Sorry, I still couldn't get the car name. Shall I connect you to our team, or will you try once more?",
+    didNotUnderstand: "Sorry, I didn't understand that.",
   },
 
   hi: {
@@ -203,7 +206,7 @@ const PHRASES = {
     faqTime: 'घर पर होने वाले ज़्यादातर काम एक से दो घंटे में हो जाते हैं। क्लच और बॉडी का काम वर्कशॉप में होता है, इसलिए गैराज गाड़ी ले जाकर वापस छोड़ देता है।',
     faqPickup: 'क्लच और बॉडी के काम के लिए गैराज गाड़ी ले जाकर वापस छोड़ देता है। बाकी काम आपके घर पर ही होते हैं।',
     faqPay: 'काम पूरा होने के बाद, फ़ाइनल कीमत मंज़ूर करने पर आप गैराज को पेमेंट करते हैं।',
-    faqAbout: 'मैं {brand} की वॉइस असिस्टेंट हूँ। मैं आपकी गाड़ी के लिए भरोसेमंद मैकेनिक ढूँढकर विज़िट बुक करती हूँ, और कभी भी हमारी टीम का कोई व्यक्ति बात कर सकता है।',
+    faqAbout: 'मैं {brand} की असिस्टेंट हूँ।',
     askProblemNext: 'ठीक है। और गाड़ी में क्या दिक्कत है?',
     faqGarages: 'हम आपके पास के पार्टनर गैराज से एक भरोसेमंद मैकेनिक भेजते हैं, जो सबसे जल्दी खाली हो।',
     noInput: 'आपकी आवाज़ नहीं आई। कृपया फिर से बोलिए।',
@@ -304,6 +307,9 @@ const PHRASES = {
     sameSlotBooked: "आपकी {car} के लिए यह समय पहले से बुक है, इसलिए मैंने दोबारा बुक नहीं किया।",
     handoffManage: "इस नंबर पर मुझे कोई बुकिंग नहीं दिख रही। मैं आपको हमारी टीम से जोड़ रही हूँ; वे आपके बुकिंग नंबर या जिस नंबर से बुक किया था, उससे ढूँढ लेंगे।",
     askingAgain: 'माफ़ कीजिए, मुझे बस यह एक जानकारी चाहिए।',
+    didNotCatch: "माफ़ कीजिए, मैं समझ नहीं पाई।",
+    carUnclearTeam2: "माफ़ कीजिए, अब भी गाड़ी का नाम समझ नहीं आया। क्या मैं आपको टीम से जोड़ दूँ, या आप एक बार और बताएँगे?",
+    didNotUnderstand: "माफ़ कीजिए, मैं समझ नहीं पाई।",
   },
 
   kn: {
@@ -346,7 +352,7 @@ const PHRASES = {
     faqTime: 'ಮನೆಯ ಬಳಿ ಮಾಡುವ ಹೆಚ್ಚಿನ ಕೆಲಸಗಳು ಒಂದರಿಂದ ಎರಡು ಗಂಟೆ ತೆಗೆದುಕೊಳ್ಳುತ್ತವೆ. ಕ್ಲಚ್ ಮತ್ತು ಬಾಡಿ ಕೆಲಸಕ್ಕೆ ಗ್ಯಾರೇಜ್ ಕಾರನ್ನು ತೆಗೆದುಕೊಂಡು ಹೋಗಿ ವಾಪಸ್ ಬಿಡುತ್ತದೆ.',
     faqPickup: 'ಕ್ಲಚ್ ಮತ್ತು ಬಾಡಿ ಕೆಲಸಕ್ಕೆ ಗ್ಯಾರೇಜ್ ಕಾರನ್ನು ತೆಗೆದುಕೊಂಡು ಹೋಗಿ ವಾಪಸ್ ಬಿಡುತ್ತದೆ. ಉಳಿದ ಕೆಲಸಗಳು ನಿಮ್ಮ ಮನೆ ಬಳಿಯೇ ಆಗುತ್ತವೆ.',
     faqPay: 'ಕೆಲಸ ಮುಗಿದ ಮೇಲೆ, ಅಂತಿಮ ಬೆಲೆ ಒಪ್ಪಿದ ನಂತರ ನೀವು ಗ್ಯಾರೇಜ್‌ಗೆ ಹಣ ಕೊಡುತ್ತೀರಿ.',
-    faqAbout: 'ನಾನು {brand} ವಾಯ್ಸ್ ಅಸಿಸ್ಟೆಂಟ್. ನಿಮ್ಮ ಕಾರಿಗೆ ನಂಬಿಕೆಯ ಮೆಕ್ಯಾನಿಕ್ ಹುಡುಕಿ ವಿಸಿಟ್ ಬುಕ್ ಮಾಡುತ್ತೇನೆ. ಯಾವಾಗ ಬೇಕಾದರೂ ನಮ್ಮ ತಂಡದ ವ್ಯಕ್ತಿ ಮಾತಾಡಬಹುದು.',
+    faqAbout: 'ನಾನು {brand} ಅಸಿಸ್ಟೆಂಟ್.',
     askProblemNext: 'ಸರಿ. ಕಾರಿನಲ್ಲಿ ಏನು ಸಮಸ್ಯೆ ಇದೆ?',
     faqGarages: 'ನಿಮ್ಮ ಹತ್ತಿರದ ಪಾಲುದಾರ ಗ್ಯಾರೇಜ್‌ನಿಂದ ನಂಬಿಕೆಯ ಮೆಕ್ಯಾನಿಕ್ ಅನ್ನು, ಅವರು ಬೇಗ ಸಿಗುವ ಸಮಯಕ್ಕೆ ಕಳುಹಿಸುತ್ತೇವೆ.',
     noInput: 'ನಿಮ್ಮ ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.',
@@ -447,6 +453,9 @@ const PHRASES = {
     sameSlotBooked: "That time is already booked for your {car}, so I have not booked it again.",
     handoffManage: "I cannot see a booking on this number. I am connecting you to our team; they can find it with your booking number or the number you booked from.",
     askingAgain: 'ಕ್ಷಮಿಸಿ, ನನಗೆ ಈ ಒಂದು ವಿವರ ಮಾತ್ರ ಬೇಕು.',
+    didNotCatch: "ಕ್ಷಮಿಸಿ, ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ.",
+    carUnclearTeam2: "ಕ್ಷಮಿಸಿ, ಈಗಲೂ ಕಾರಿನ ಹೆಸರು ಅರ್ಥವಾಗಲಿಲ್ಲ. ನಿಮ್ಮನ್ನು ತಂಡಕ್ಕೆ ಸಂಪರ್ಕಿಸಲೇ, ಅಥವಾ ಇನ್ನೊಮ್ಮೆ ಹೇಳುತ್ತೀರಾ?",
+    didNotUnderstand: "ಕ್ಷಮಿಸಿ, ನನಗೆ ಅದು ಅರ್ಥವಾಗಲಿಲ್ಲ.",
   },
 
   ta: {
@@ -489,7 +498,7 @@ const PHRASES = {
     faqTime: 'வீட்டிலேயே செய்யும் பெரும்பாலான வேலைகள் ஒன்று முதல் இரண்டு மணி நேரம் ஆகும். கிளட்ச் மற்றும் பாடி வேலைக்கு கேரேஜ் காரை எடுத்துச் சென்று திரும்ப விட்டுவிடும்.',
     faqPickup: 'கிளட்ச் மற்றும் பாடி வேலைக்கு கேரேஜ் காரை எடுத்துச் சென்று திரும்ப விட்டுவிடும். மற்ற வேலைகள் உங்க வீட்டிலேயே நடக்கும்.',
     faqPay: 'வேலை முடிந்து, இறுதி விலையை ஒப்புக்கொண்ட பிறகு கேரேஜுக்கு பணம் கொடுக்கலாம்.',
-    faqAbout: 'நான் {brand} குரல் உதவியாளர். உங்க காருக்கு நம்பகமான மெக்கானிக்கை கண்டுபிடித்து விசிட் புக் செய்வேன். எப்போ வேண்டுமானாலும் எங்க டீமில் ஒருவர் பேசலாம்.',
+    faqAbout: 'நான் {brand} உதவியாளர்.',
     askProblemNext: 'சரி. காரில் என்ன பிரச்சனை?',
     faqGarages: 'உங்க பக்கத்தில் உள்ள பார்ட்னர் கேரேஜிலிருந்து நம்பகமான மெக்கானிக்கை, அவர் சீக்கிரம் கிடைக்கும் நேரத்தில் அனுப்புவோம்.',
     noInput: 'உங்க குரல் கேட்கவில்லை. மறுபடியும் சொல்லுங்க.',
@@ -590,6 +599,9 @@ const PHRASES = {
     sameSlotBooked: "உங்க {car}-க்கு இந்த நேரம் ஏற்கனவே புக் ஆகியிருக்கு, அதனால மறுபடியும் புக் செய்யல.",
     handoffManage: "இந்த நம்பரில் எனக்கு புக்கிங் எதுவும் தெரியல. உங்களை எங்க டீமோட இணைக்கிறேன்; உங்க புக்கிங் எண் அல்லது புக் செய்த நம்பர் வெச்சு அவங்க கண்டுபிடிப்பாங்க.",
     askingAgain: 'மன்னிக்கவும், எனக்கு இந்த ஒரு விவரம் மட்டும் வேணும்.',
+    didNotCatch: "மன்னிக்கவும், எனக்குப் புரியல.",
+    carUnclearTeam2: "மன்னிக்கவும், இன்னும் கார் பெயர் புரியல. டீமோட இணைக்கட்டுமா, இல்ல இன்னொரு தடவை சொல்றீங்களா?",
+    didNotUnderstand: "மன்னிக்கவும், நீங்க சொன்னது எனக்குப் புரியல.",
   },
 
   te: {
@@ -632,7 +644,7 @@ const PHRASES = {
     faqTime: 'ఇంటి దగ్గర చేసే చాలా పనులు ఒకటి నుండి రెండు గంటలు పడతాయి. క్లచ్ మరియు బాడీ పనికి గ్యారేజ్ కారును తీసుకెళ్లి తిరిగి వదిలిపెడుతుంది.',
     faqPickup: 'క్లచ్ మరియు బాడీ పనికి గ్యారేజ్ కారును తీసుకెళ్లి తిరిగి వదిలిపెడుతుంది. మిగతా పనులు మీ ఇంటి దగ్గరే జరుగుతాయి.',
     faqPay: 'పని పూర్తయ్యాక, తుది ధర ఒప్పుకున్న తర్వాత మీరు గ్యారేజ్‌కి డబ్బు చెల్లిస్తారు.',
-    faqAbout: 'నేను {brand} వాయిస్ అసిస్టెంట్. మీ కారుకి నమ్మకమైన మెకానిక్‌ని వెతికి విజిట్ బుక్ చేస్తాను. ఎప్పుడైనా మా టీమ్‌లో ఒకరు మాట్లాడవచ్చు.',
+    faqAbout: 'నేను {brand} అసిస్టెంట్.',
     askProblemNext: 'సరే. కారుకి ఏం సమస్య?',
     faqGarages: 'మీ దగ్గర ఉన్న పార్ట్‌నర్ గ్యారేజీ నుండి నమ్మకమైన మెకానిక్‌ని, వారు త్వరగా దొరికే సమయానికి పంపుతాం.',
     noInput: 'మీ మాట వినిపించలేదు. దయచేసి మళ్ళీ చెప్పండి.',
@@ -733,6 +745,9 @@ const PHRASES = {
     sameSlotBooked: "That time is already booked for your {car}, so I have not booked it again.",
     handoffManage: "I cannot see a booking on this number. I am connecting you to our team; they can find it with your booking number or the number you booked from.",
     askingAgain: 'క్షమించండి, నాకు ఈ ఒక్క వివరం మాత్రమే కావాలి.',
+    didNotCatch: "క్షమించండి, నాకు అర్థం కాలేదు.",
+    carUnclearTeam2: "క్షమించండి, ఇంకా కారు పేరు అర్థం కాలేదు. టీమ్‌కి కలపమంటారా, లేక ఇంకోసారి చెబుతారా?",
+    didNotUnderstand: "క్షమించండి, మీరు చెప్పింది నాకు అర్థం కాలేదు.",
   },
 };
 
