@@ -26,8 +26,8 @@ import { staffHeaders, staffQuery } from '../staff-session.js';
 
 const COLORS = { green: '#0F7A5A', light: '#9FD0BB', rest: '#D9D2C4', blue: '#5B6FB5', amber: '#C98A1B', plum: '#A0527A', red: '#C8372D' };
 const LANGS = ['en', 'hi', 'kn', 'ta', 'te'];
-const LANG = { en: 'English', hi: 'Hindi', kn: 'Kannada', ta: 'Tamil', te: 'Telugu' };
-const SERVICE = { wash: 'Car wash', breakdown: 'Breakdown', battery: 'Battery' };
+export const LANG = { en: 'English', hi: 'Hindi', kn: 'Kannada', ta: 'Tamil', te: 'Telugu' };
+export const SERVICE = { wash: 'Car wash', breakdown: 'Breakdown', battery: 'Battery' };
 const JOB_STATE = {
   draft: ['Draft', 'grey'],
   quoted: ['Quoted', 'grey'],
@@ -49,7 +49,7 @@ const DONE = new Set(['completed', 'rated', 'cancelled', 'refunded']);
 const FLAG = { safety: 'Not safe', handover: 'Handed over', no_partner: 'No one free', partner_cancelled: 'Mechanic cancelled', late: 'Running late', payment_failed: 'Payment failed', cancelled_after_assign: 'Cancelled after assign', out_of_area: 'Out of area', otp_locked: 'OTP locked' };
 const RING = { ringing: ['Ringing', 'amber'], answered: ['Answered', 'green'], declined: ['Declined', 'grey'], missed: ['Missed', 'red'], spoken_in_call: ['Said in a call', 'green-soft'] };
 const RING_REASON = { assigned: 'mechanic found', late: 'running late', no_partner: 'no one free', partner_cancelled: 'mechanic cancelled' };
-const OUTCOME = { paid: ['Paid', 'green'], picked_not_paid: ['Picked, not paid', 'amber'], quoted_not_picked: ['Quoted, not picked', 'amber'], cancelled: ['Cancelled', 'grey'], handover: ['Handed to a person', 'amber'], status_given: ['Status given', 'green-soft'], keep_trying: ['Keep trying', 'grey'], dropped: ['Dropped', 'red'], hung_up: ['Hung up', 'red'] };
+export const OUTCOME = { paid: ['Paid', 'green'], picked_not_paid: ['Picked, not paid', 'amber'], quoted_not_picked: ['Quoted, not picked', 'amber'], cancelled: ['Cancelled', 'grey'], handover: ['Handed to a person', 'amber'], status_given: ['Status given', 'green-soft'], keep_trying: ['Keep trying', 'grey'], dropped: ['Dropped', 'red'], hung_up: ['Hung up', 'red'] };
 const KIND = { booking: 'Booking', status: 'Status call', ring: 'CarFix called' };
 const TAG = { rules_words: 'Rules words', prompt: 'Prompt', speech_to_text: 'Speech to text', speed: 'Speed', flow: 'Flow', other: 'Other' };
 const BACKUP = { not_understood: 'Not understood', silence: 'Silence', weak_connection: 'Weak connection', call_dropped: 'Call dropped', no_mic: 'No microphone', asked: 'Caller asked' };
@@ -141,8 +141,12 @@ const fromTally = (obj, names, color) =>
 
 const EVENT_TYPES = ['job.updated', 'dispatch.wave', 'dispatch.offer', 'dispatch.answer', 'job.assigned', 'partner.moved', 'job.flagged', 'job.resolved', 'call.summary', 'call.lesson'];
 const live = { es: null, open: false, drawJobs: null, learn: null };
+/** Other pages listen for each call.summary here (the Voice AI page: its "Latest call"). */
+export const summaryListeners = new Set();
+/** The pages that keep this live line open: On demand, and Voice AI (it shows the jobs board). */
+const LIVE_PAGES = ['ondemand', 'voiceai'];
 
-function ensureStream() {
+export function ensureStream() {
   if (live.es && live.es.readyState !== 2) return;
   live.es = new EventSource(`/api/od/desk/stream?${staffQuery()}`);
   live.es.onopen = () => {
@@ -163,10 +167,14 @@ function closeStream() {
 }
 
 window.addEventListener('hashchange', () => {
-  if (!/^#ondemand(\/|$)/.test(location.hash)) closeStream();
+  const p = location.hash.replace(/^#/, '').split('/')[0];
+  if (p && !LIVE_PAGES.includes(p)) closeStream();
 });
 
-const onPage = () => state.route.page === 'ondemand';
+const onPage = () => LIVE_PAGES.includes(state.route.page);
+const onVoiceAi = () => state.route.page === 'voiceai';
+/** A call link: on the Voice AI page it opens there, elsewhere in Voice learning. */
+const goCall = (callId) => (onVoiceAi() ? go('voiceai', 'calls', callId) : go('ondemand', 'voice', callId));
 
 function onEvent(msg) {
   if (!onPage()) return closeStream();
@@ -179,12 +187,21 @@ function onEvent(msg) {
   const job = e.data && e.data.job;
   if (job && job.id) upsertJob(job);
   else if (e.type === 'partner.moved' && e.jobId) movePartner(e.jobId, e.data || {});
+  if (e.type === 'call.summary') {
+    for (const fn of summaryListeners) {
+      try {
+        fn(e.data || {});
+      } catch (err) {
+        console.warn('[ondemand] a call.summary listener failed', err);
+      }
+    }
+  }
   if (e.type === 'call.summary' || e.type === 'call.lesson') {
     view.learnKey = '';
     view.jobCalls = null;
     clearTimeout(live.learn);
     live.learn = setTimeout(() => {
-      if (view.tab === 'voice') loadLearning();
+      if (view.tab === 'voice' && state.route.page === 'ondemand') loadLearning();
       const callId = e.data && (e.data.callId || (e.data.summary && e.data.summary.callId) || (e.data.lesson && e.data.lesson.callId));
       if (view.openCall && callId === view.openCall) reloadCall(callId);
     }, 300);
@@ -211,18 +228,24 @@ function movePartner(jobId, d) {
 
 function scheduleJobs() {
   clearTimeout(live.drawJobs);
-  live.drawJobs = setTimeout(() => view.tab === 'jobs' && onPage() && drawBody(), 120);
+  live.drawJobs = setTimeout(drawJobs, 120);
+}
+
+/** Draw the jobs board wherever it is showing: On demand's Jobs tab, or the Voice AI page's Live tab. */
+function drawJobs() {
+  if (onVoiceAi()) fill(document.getElementById('va-jobs'), jobsBody());
+  else if (state.route.page === 'ondemand' && view.tab === 'jobs') drawBody();
 }
 
 function drawPill() {
   const el = document.getElementById('od-pill');
   if (el) el.replaceWith(pill());
 }
-const pill = () => h('span', { id: 'od-pill', class: `live-pill ${live.open ? '' : 'off'}`.trim(), title: 'On-demand events, live' }, h('span', { class: 'dot' }), live.open ? 'Live' : 'Connecting…');
+export const pill = () => h('span', { id: 'od-pill', class: `live-pill ${live.open ? '' : 'off'}`.trim(), title: 'On-demand events, live' }, h('span', { class: 'dot' }), live.open ? 'Live' : 'Connecting…');
 
 /* ---------- loading ---------- */
 
-async function loadJobs() {
+export async function loadJobs() {
   try {
     const r = await api('/api/od/desk/jobs');
     view.jobs = r.jobs || [];
@@ -231,11 +254,11 @@ async function loadJobs() {
   } catch (err) {
     view.jobsError = err.message;
   }
-  if (onPage() && view.tab === 'jobs') drawBody();
+  drawJobs();
   if (view.openJob) refreshJobDrawer();
 }
 
-async function loadPartners() {
+export async function loadPartners() {
   if (view.partners) return;
   try {
     const r = await api('/api/od/partners');
@@ -314,8 +337,8 @@ function render(main, params) {
 }
 
 /** The desk's 10 s refresh: only needed when the live line is down. */
-function refresh() {
-  if (view.tab === 'jobs' && !live.open) loadJobs();
+export function refresh() {
+  if ((view.tab === 'jobs' || onVoiceAi()) && !live.open) loadJobs();
   if (!live.es || live.es.readyState === 2) ensureStream();
 }
 
@@ -342,7 +365,7 @@ const FILTERS = [
 const lastStep = (j) => (j.timeline && j.timeline.length ? j.timeline[j.timeline.length - 1] : null);
 const isLate = (p) => Boolean(p && p.etaAt && p.promisedEtaAt && ms(p.etaAt) - ms(p.promisedEtaAt) >= 10 * 60_000);
 
-function jobsBody() {
+export function jobsBody() {
   if (view.jobsError && !view.jobs) return card('', empty('Couldn’t load the jobs', view.jobsError), h('div', { class: 'od-center' }, btn('Try again', { kind: 'outline', size: 'sm', on: loadJobs })));
   if (!view.jobs) return h('div', { class: 'ins-loading' }, h('span', { class: 'ins-spinner' }), 'Loading the jobs…');
   const all = [...view.jobs].sort((a, b) => ms(b.createdAt) - ms(a.createdAt));
@@ -357,7 +380,7 @@ function jobsBody() {
         f.id,
         (id) => {
           view.jobFilter = id;
-          drawBody();
+          drawJobs();
         },
       ),
       view.jobsSource === 'fixtures' ? h('span', { class: 'ins-sample', title: 'The jobs backend isn’t merged yet: these are the sample jobs in contracts/fixtures/ondemand' }, 'Sample jobs') : null,
@@ -384,7 +407,7 @@ function jobRow(j) {
   const ring = (j.rings || []).at(-1);
   const d = j.dispatch || {};
   const wave = (d.waves || []).at(-1);
-  const open = () => go('ondemand', 'jobs', j.id);
+  const open = () => (onVoiceAi() ? openJob(j.id) : go('ondemand', 'jobs', j.id));
   return h(
     'tr',
     { class: `click ${needsEye(j) ? 'od-eye' : ''}`.trim(), tabindex: '0', on: { click: open, keydown: (e) => e.key === 'Enter' && open() } },
@@ -431,7 +454,7 @@ function refreshJobDrawer() {
   const box = document.getElementById('od-job-drawer');
   const j = view.jobs && view.jobs.find((x) => x.id === view.openJob);
   if (!box) {
-    if (view.openJob && j && !drawer.isOpen && onPage() && view.tab === 'jobs') openJob(view.openJob);
+    if (view.openJob && j && !drawer.isOpen && state.route.page === 'ondemand' && view.tab === 'jobs') openJob(view.openJob);
     return;
   }
   if (!j) return;
@@ -507,7 +530,7 @@ function jobDrawer(j) {
               chip(text(RING, r.state), tone(RING, r.state), 'sm'),
               h('span', {}, cap((r.reasons || []).map((x) => RING_REASON[x] || words(x)).join(', then '))),
               h('span', { class: 'muted' }, timeOf(ms(r.at))),
-              r.callId ? btn('Open the call', { kind: 'link', on: () => go('ondemand', 'voice', r.callId) }) : null,
+              r.callId ? btn('Open the call', { kind: 'link', on: () => goCall(r.callId) }) : null,
             ),
           ),
         )
@@ -522,7 +545,7 @@ function jobDrawer(j) {
             calls.map((c) =>
               h(
                 'li',
-                { class: 'click', tabindex: '0', on: { click: () => go('ondemand', 'voice', c.callId), keydown: (e) => e.key === 'Enter' && go('ondemand', 'voice', c.callId) } },
+                { class: 'click', tabindex: '0', on: { click: () => goCall(c.callId), keydown: (e) => e.key === 'Enter' && goCall(c.callId) } },
                 h('span', {}, h('b', {}, KIND[c.kind] || words(c.kind)), ` in ${LANG[c.lang] || c.lang} · ${timeOf(ms(c.startedAt))}`),
                 chip(text(OUTCOME, c.outcome), tone(OUTCOME, c.outcome), 'sm'),
                 chip(ptsText(c.points), ptsTone(c.points), 'sm'),
@@ -725,8 +748,16 @@ function callsCard() {
 
 /* ---------- lessons ---------- */
 
-function lessonsCard() {
-  const all = view.learn.lessons;
+/** The lessons alone, for a page that doesn't load the whole Voice learning tab (Voice AI's Quality tab). */
+export async function loadLessons() {
+  const r = await api('/api/od/desk/lessons');
+  view.lessonsOnly = r.lessons || [];
+  if (view.learn) view.learn.lessons = view.lessonsOnly;
+  return view.lessonsOnly;
+}
+
+export function lessonsCard() {
+  const all = (view.learn && view.learn.lessons) || view.lessonsOnly || [];
   const open = all.filter((l) => !l.fixed);
   const fixed = all.filter((l) => l.fixed);
   const list = view.lessonTab === 'fixed' ? fixed : open;
@@ -762,7 +793,7 @@ function lessonItem(l, withCall) {
     h(
       'div',
       { class: 'od-lesson-foot' },
-      withCall ? btn(l.call ? `${KIND[l.call.kind] || 'Call'} in ${LANG[l.call.lang] || l.call.lang}` : l.callId, { kind: 'link', on: () => go('ondemand', 'voice', l.callId) }) : null,
+      withCall ? btn(l.call ? `${KIND[l.call.kind] || 'Call'} in ${LANG[l.call.lang] || l.call.lang}` : l.callId, { kind: 'link', on: () => goCall(l.callId) }) : null,
       l.fixed ? h('span', { class: 'muted od-small' }, l.fixedAt ? `Fixed ${when(ms(l.fixedAt))}${l.fixedBy ? ` by ${l.fixedBy}` : ''}` : 'Fixed') : btn('Mark fixed', { kind: 'outline', size: 'sm', icon: 'check', on: (e) => markFixed(l, e.currentTarget) }),
     ),
   );
@@ -784,12 +815,13 @@ async function markFixed(l, button) {
 async function afterLessonChange(callId) {
   try {
     const r = await api('/api/od/desk/lessons');
-    if (view.learn) view.learn.lessons = r.lessons || [];
+    view.lessonsOnly = r.lessons || [];
+    if (view.learn) view.learn.lessons = view.lessonsOnly;
   } catch {
     /* the stream will catch up */
   }
   const box = document.getElementById('od-lessons');
-  if (box && view.learn) box.replaceWith(lessonsCard());
+  if (box) box.replaceWith(lessonsCard());
   if (view.openCall === callId) reloadCall(callId);
   if (view.learn) loadCalls();
 }
@@ -894,8 +926,6 @@ async function reloadCall(callId, whole = false) {
 }
 
 function callDrawer({ call: s, lessons }) {
-  const missedTexts = new Set((s.missed || []).map((m) => String(m.text || '').trim()));
-  const lane = (t) => (t.lane === 'rules' ? ['Rules', 'green-soft'] : t.lane === 'claude' ? ['Claude', 'blue'] : ['Not understood', 'red']);
   const tag = h('select', { class: 'od-select', id: 'od-lesson-tag', 'aria-label': 'Tag' }, Object.entries(TAG).map(([k, t]) => h('option', { value: k, selected: k === suggestTag(s) }, t)));
   const box = h('textarea', { class: 'input', id: 'od-lesson-text', rows: 3, maxlength: 1000, placeholder: 'What should change? For example: add “beech wali” to the Hindi pick words.' });
   const save = btn('Save lesson', { kind: 'primary', size: 'sm' });
@@ -942,11 +972,29 @@ function callDrawer({ call: s, lessons }) {
       h('p', {}, [when(ms(s.startedAt)), `${clockText(s.seconds)} long`, `in ${LANG[s.lang] || s.lang}`].join(' · ')),
     ),
     s.jobId ? h('p', { class: 'od-joblink' }, icon('wrench', 16), btn(`Job ${s.jobId}`, { kind: 'link', on: () => go('ondemand', 'jobs', s.jobId) })) : null,
-    s.breakdown && s.breakdown.length
-      ? h('div', { class: `ops-box ${s.points >= 5 ? 'red' : 'amber'}` }, h('b', {}, `Why it scored ${ptsText(s.points)}`), h('ul', { class: 'od-reasons' }, s.breakdown.map((r) => h('li', {}, h('span', { class: 'od-pts' }, `+${r.points}`), r.label))))
-      : h('div', { class: 'ops-box green' }, h('b', {}, 'A clean call'), h('p', {}, 'Nothing on the points table happened.')),
+    whyBox(s),
     rows(facts),
     s.missed && s.missed.length ? [label('Missed words'), h('div', { class: 'od-chips' }, s.missed.map((m) => h('span', { class: 'od-missed-chip', lang: m.lang || s.lang, title: `${STAGE[m.stage] || words(m.stage)} · ${m.at ? timeOf(ms(m.at)) : ''}` }, `“${m.text}”`, h('small', {}, STAGE[m.stage] || words(m.stage)))))] : null,
+    transcriptBlock(s),
+    label('Lessons'),
+    h('div', { id: 'od-call-lessons' }, callLessons(lessons)),
+    h('div', { class: 'od-lesson-form' }, label('Write a lesson'), box, h('div', { class: 'od-form-row' }, tag, save)),
+  ];
+}
+
+/** Why a call scored its points (or "A clean call"). */
+export function whyBox(s) {
+  return s.breakdown && s.breakdown.length
+    ? h('div', { class: `ops-box ${s.points >= 5 ? 'red' : 'amber'}` }, h('b', {}, `Why it scored ${ptsText(s.points)}`), h('ul', { class: 'od-reasons' }, s.breakdown.map((r) => h('li', {}, h('span', { class: 'od-pts' }, `+${r.points}`), r.label))))
+    : h('div', { class: 'ops-box green' }, h('b', {}, 'A clean call'), h('p', {}, 'Nothing on the points table happened.'));
+}
+
+/** The call, line by line: English under each line, how each caller turn was understood, missed words in red. */
+export function transcriptBlock(s) {
+  const missedTexts = new Set((s.missed || []).map((m) => String(m.text || '').trim()));
+  const lane = (t) => (t.lane === 'rules' ? ['Rules', 'green-soft'] : t.lane === 'claude' ? ['Claude', 'blue'] : ['Not understood', 'red']);
+  s = { ...s, transcript: s.transcript || [] };
+  return [
     label(`The call · ${plural(s.transcript.length, 'line')}`),
     s.transcript.length
       ? h(
@@ -964,13 +1012,10 @@ function callDrawer({ call: s, lessons }) {
           }),
         )
       : h('p', { class: 'muted' }, 'No transcript saved.'),
-    label('Lessons'),
-    h('div', { id: 'od-call-lessons' }, callLessons(lessons)),
-    h('div', { class: 'od-lesson-form' }, label('Write a lesson'), box, h('div', { class: 'od-form-row' }, tag, save)),
   ];
 }
 
-const callLessons = (lessons) => (lessons.length ? h('ul', { class: 'od-lessons' }, lessons.map((l) => lessonItem(l, false))) : h('p', { class: 'muted od-p' }, 'No lesson for this call yet.'));
+export const callLessons = (lessons) => (lessons.length ? h('ul', { class: 'od-lessons' }, lessons.map((l) => lessonItem(l, false))) : h('p', { class: 'muted od-p' }, 'No lesson for this call yet.'));
 
 /** A good first guess for the tag, from what went wrong. */
 function suggestTag(s) {

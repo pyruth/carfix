@@ -3,8 +3,9 @@
 
   Sign in as yourself (your own CarFix email and password) -> the rail on the
   left (pages, counts, the assistant today, your status) -> the page from the
-  address (#needs, #call/<id>, #live, #bookings, #notserv, #calls,
-  #analytics, #ai, #team, #ondemand).
+  address (#voiceai, the default; #ondemand; and, not in the rail any more
+  but still working: #needs, #call/<id>, #live, #bookings, #notserv, #calls,
+  #analytics, #ai, #team).
 
   The server only says "something changed" (server-sent events); the desk
   then fetches /api/desk again. It also refreshes every 10 seconds in case
@@ -22,24 +23,28 @@ import './desk/needs.js';
 import './desk/ops.js';
 import './desk/insights.js';
 import './desk/ondemand.js';
+import './desk/voiceai.js';
 
 const POLL_MS = 10_000;
+// hidden: out of the rail for the Voice AI pitch; the page and its address still work.
 const NAV = [
   [
-    { id: 'needs', text: 'Needs you', icon: 'headset' },
-    { id: 'live', text: 'Live calls', icon: 'phone' },
+    { id: 'voiceai', text: 'Voice AI', icon: 'speak' },
     { id: 'ondemand', text: 'On demand', icon: 'wrench' },
-    { id: 'bookings', text: 'Bookings', icon: 'cal' },
-    { id: 'notserv', text: 'Not serviceable', icon: 'pinOff' },
-    { id: 'calls', text: 'All calls', icon: 'history' },
+    { id: 'needs', text: 'Needs you', icon: 'headset', hidden: true },
+    { id: 'live', text: 'Live calls', icon: 'phone', hidden: true },
+    { id: 'bookings', text: 'Bookings', icon: 'cal', hidden: true },
+    { id: 'notserv', text: 'Not serviceable', icon: 'pinOff', hidden: true },
+    { id: 'calls', text: 'All calls', icon: 'history', hidden: true },
   ],
   [
-    { id: 'analytics', text: 'Analytics', icon: 'chart' },
-    { id: 'ai', text: 'AI and cost', icon: 'chip' },
+    { id: 'analytics', text: 'Analytics', icon: 'chart', hidden: true },
+    { id: 'ai', text: 'AI and cost', icon: 'chip', hidden: true },
   ],
-  [{ id: 'team', text: 'Team', icon: 'users' }],
+  [{ id: 'team', text: 'Team', icon: 'users', hidden: true }],
 ];
 const HEADS = ['', 'Insights', 'People'];
+const DEFAULT_PAGE = 'voiceai';
 const PAGE_OF = { call: 'needs' }; // which rail item a page belongs to
 
 /* ---------- signing in ---------- */
@@ -274,7 +279,7 @@ hooks.refreshData = refresh;
 
 function readRoute() {
   const parts = location.hash.replace(/^#/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  const id = pages.has(parts[0]) ? parts[0] : 'needs';
+  const id = pages.has(parts[0]) ? parts[0] : DEFAULT_PAGE;
   return { page: id, params: parts.slice(1) };
 }
 
@@ -331,15 +336,17 @@ function drawRail() {
   const people = state.data.people.filter((p) => p.state !== 'off');
   const nav = h('div', { class: 'nav' });
   NAV.forEach((group, gi) => {
+    const shown = group.filter((item) => !item.hidden);
+    if (!shown.length) return; // no empty heading
     if (HEADS[gi]) nav.append(h('span', { class: 'label' }, HEADS[gi]));
-    for (const item of group) {
+    for (const item of shown) {
       const current = (PAGE_OF[state.route.page] || state.route.page) === item.id;
       let count = null;
       if (item.id === 'needs') count = n.needs ? h('span', { class: `badge ${n.needsRed ? 'red' : ''} ${n.ringing || fresh.count ? 'ring' : ''}`.trim(), title: fresh.count ? `${fresh.count} new since you looked` : null }, String(n.needs)) : h('span', { class: 'count' }, '0');
       else if (item.id === 'live') count = h('span', { class: 'count' }, n.live ? h('span', { class: 'dot' }) : null, String(n.live));
       else if (item.id === 'team') count = h('span', { class: 'team-dots' }, people.slice(0, 3).map((p) => avatar(p, 24)));
       else if (n[item.id] != null) count = h('span', { class: 'count' }, String(n[item.id]));
-      nav.append(h('a', { href: `#${item.id}`, 'aria-current': current ? 'page' : null }, icon(item.icon, 19), h('span', { class: 'text' }, item.text), count));
+      nav.append(h('a', { href: `#${item.id}`, title: item.text, 'aria-current': current ? 'page' : null }, icon(item.icon, 19), h('span', { class: 'text' }, item.text), count));
     }
   });
   const t = state.data.today;
