@@ -112,3 +112,10 @@ test('A question at the car step is answered, not counted as a car miss (rules o
     assert.match(x.say, /Which car is it/, `${said}: ${x.say}`);
   }
 });
+
+test('Opening hours in Tamil and Hindi get the fixed answer (no Claude needed)', async () => {
+  const rules = require('../server/rules');
+  for (const said of ['எத்தனை மணிக்கு திறப்பீங்க?', 'aap kitne baje khulte ho?', 'कितने बजे खुलते हो?']) {
+    assert.equal(rules.ruleUnderstand(said, 'car').faq, 'hours', said);
+  }
+});

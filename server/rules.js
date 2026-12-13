@@ -937,7 +937,8 @@ const FAQ_LISTS = [
   ])],
   ['hours', makeList([
     'what time do you open', 'when do you open', 'opening time', 'opening hours', 'working hours', 'your timings', 'what are your timings', 'open on sunday', 'work on sunday', 'open today',
-    'kitne baje khulta', 'timing kya hai', 'eppo open', 'evlo neram open', 'timing enna', 'कितने बजे खुलता', 'टाइमिंग', 'எப்போ திறப்பீங்க', 'டைமிங் என்ன', 'ಎಷ್ಟು ಹೊತ್ತಿಗೆ ತೆರೆಯುತ್ತೀರಿ', 'టైమింగ్స్',
+    'kitne baje khulta', 'kitne baje khulte', 'kitne baje aate', 'kab khulta', 'timing kya hai', 'ethana manikku open', 'eththanai manikku open', 'ethana manikku thirappeenga', 'eththanai manikku thirappeenga',
+    'कितने बजे खुलते', 'कब खुलता', 'कब खुलते', 'எத்தனை மணிக்கு திறப்பீங்க', 'எத்தனை மணிக்கு ஓபன்', 'எப்போ ஓபன்', 'ಎಷ್ಟು ಗಂಟೆಗೆ ತೆರೆಯುತ್ತೀರಿ', 'ఎన్ని గంటలకు తెరుస్తారు', 'eppo open', 'evlo neram open', 'timing enna', 'कितने बजे खुलता', 'टाइमिंग', 'எப்போ திறப்பீங்க', 'டைமிங் என்ன', 'ಎಷ್ಟು ಹೊತ್ತಿಗೆ ತೆರೆಯುತ್ತೀರಿ', 'టైమింగ్స్',
   ])],
   ['warranty', makeList(['warranty', 'guarantee', 'guaranty', 'vaaranti', 'gaaranti', 'वारंटी', 'गारंटी', 'வாரண்டி', 'கேரண்டி', 'உத்தரவாதம்', 'ವಾರಂಟಿ', 'ಗ್ಯಾರಂಟಿ', 'వారంటీ', 'గ్యారంటీ'])],
   ['mechanicPhone', makeList([
