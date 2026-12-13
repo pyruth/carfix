@@ -37,9 +37,13 @@ function claudeUsd(tokens = {}, price = claudePrice()) {
   );
 }
 
-/** Rupees for one call's AI use, split by service. `usage` is a call's desk view `usage`. */
-function callCost(usage = {}) {
-  const claude = claudeUsd(usage.claude || {}) * USD_INR;
+/**
+ * Rupees for one call's AI use, split by service. `usage` is a call's desk view `usage`.
+ * `model` prices Claude with that model instead of config.claudeModel (the on-demand
+ * agent reads with its own model, Haiku by default).
+ */
+function callCost(usage = {}, { model } = {}) {
+  const claude = claudeUsd(usage.claude || {}, claudePrice(model || undefined)) * USD_INR;
   const listening = ((usage.listenSec || 0) / 3600) * SARVAM.listenPerHour;
   const speaking = Object.entries(usage.spoken || {}).reduce((sum, [model, chars]) => sum + (chars / 1000) * (SARVAM.speakPer1000[model] || 2), 0);
   return { claude, listening, speaking, total: claude + listening + speaking };

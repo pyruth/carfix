@@ -8,7 +8,7 @@
  *   createConductor({ callId, session: { lang, jobId, listen? }, emit, clock?, client?, reader?,
  *                     assignWaitMs?, modelTimeoutMs?, publish? })
  *     start() onFinal() onPartial() onPlayback() onSilence() onQueue() end()
- *     onSttFailure() onTiming() pause() resume() inspect()
+ *     onSttFailure() onTiming() onUsage() pause() resume() inspect()
  *
  * The kind of call comes from the job:
  *   booking  draft or quoted: greet, (breakdown) the safety question first, the
@@ -384,7 +384,18 @@ function createAgent({
   const lang = LANGS.includes(session.lang) ? session.lang : 'en';
   const jobId = session.jobId || null;
   const read = reader === undefined ? prompts.defaultReader() : reader;
-  const sum = createCallSummary({ callId, jobId, lang, clock, publish, translate: read && read.translate ? (t) => read.translate(t) : null });
+  // Every Claude reply's tokens go on this call's summary (its cost on the desk).
+  const onUsage = (u, m) => sum.claude(u, m);
+  const sum = createCallSummary({
+    callId,
+    jobId,
+    lang,
+    clock,
+    publish,
+    translate: read && read.translate ? (t) => read.translate(t, { onUsage }) : null,
+    model: (read && read.model) || null,
+    promptVersion: prompts.PROMPT_VERSION || null,
+  });
   if (session.listen === 'client') sum.set({ browserSpeech: true });
 
   let job = null;
@@ -854,7 +865,7 @@ function createAgent({
     const question = st.lastAsk && st.lastAsk.key ? P.line('en', st.lastAsk.key, st.lastAsk.params || {}).text : st.lastAsk === 'options' ? 'Which option?' : null;
     const out = await Promise.race([
       Promise.resolve()
-        .then(() => read.read({ text, lang, stage: STAGE_OF[stage] || 'other', question, options: optionsInfo() }, { signal: ac ? ac.signal : undefined }))
+        .then(() => read.read({ text, lang, stage: STAGE_OF[stage] || 'other', question, options: optionsInfo() }, { signal: ac ? ac.signal : undefined, onUsage }))
         .catch(() => null),
       new Promise((resolve) => {
         timer = clock.setTimeout(() => {
@@ -884,7 +895,7 @@ function createAgent({
     let timer = null;
     const out = await Promise.race([
       Promise.resolve()
-        .then(() => read.carSize(text, { signal: ac ? ac.signal : undefined }))
+        .then(() => read.carSize(text, { signal: ac ? ac.signal : undefined, onUsage }))
         .catch(() => null),
       new Promise((resolve) => {
         timer = clock.setTimeout(() => {
@@ -1311,6 +1322,11 @@ function createAgent({
     /** A turn's timing from the voice session (call.timing): the first-word delay. */
     onTiming(data) {
       sum.timing(data);
+    },
+
+    /** Paid speech used on the call (session.js, just before end): { listenSec, spoken: { ttsModel: chars } }. */
+    onUsage(data) {
+      sum.usage(data);
     },
 
     pause() {},
