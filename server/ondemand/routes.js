@@ -30,7 +30,7 @@ const config = require('../config');
 const events = require('./events');
 const fixtures = require('./fixtures');
 
-const MODULES = [require('./jobs.routes'), require('./dispatch.routes'), require('./metrics.routes')];
+const MODULES = [require('./jobs.routes'), require('./dispatch.routes'), require('./replay.routes'), require('./metrics.routes')];
 
 // Typed failures (contracts/app-commands.md) and the HTTP status each gets.
 const STATUS_OF = { stale_version: 409, not_allowed: 409, invalid: 400, not_found: 404, unavailable: 503 };
