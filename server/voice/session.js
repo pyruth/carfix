@@ -174,6 +174,8 @@ function attach(httpServer, deps = {}) {
     queue: deps.queue || createQueue({ clock, timings: holdTimingsFromEnv(), prefer: deps.preferDesks || null }),
     ownQueue: !deps.queue,
     createConductor: deps.createConductor || stubConductor.createConductor,
+    // The on-demand agent (server/ondemand/agent.js), for sessions whose claims say mode "ondemand".
+    createOnDemand: deps.createOnDemand || null,
     createEars: deps.createEars || defaultEars(deps.log || console),
     mouth: deps.mouth === undefined ? defaultMouth() : deps.mouth,
     onCallEvent: deps.onCallEvent || null,
@@ -697,7 +699,10 @@ function startConductor(g, s) {
   const link = { s, parked: null };
   s.link = link;
   try {
-    s.conductor = g.createConductor({
+    // A call from the on-demand page (/go): the on-demand agent for claims.jobId.
+    const ondemand = s.claims.mode === 'ondemand';
+    const create = ondemand ? g.createOnDemand || require('../ondemand/agent').createConductor : g.createConductor;
+    s.conductor = create({
       callId: s.callId,
       session: {
         role: 'customer',
@@ -707,6 +712,7 @@ function startConductor(g, s) {
         direction: s.claims.direction,
         visitId: s.claims.visitId || null,
         visitor: s.visitor,
+        ...(ondemand ? { mode: 'ondemand', jobId: s.claims.jobId || null, listen: s.lane.listen } : {}),
       },
       clock: g.clock,
       emit: (action) => (link.parked ? onParkedAction(g, link.parked, action) : onAction(g, link.s, action)),
@@ -870,6 +876,8 @@ function onEarsError(g, s, err) {
       g.log.error(`[voice] marking the speech credit used up failed: ${e.message}`);
     }
   }
+  // The on-demand agent counts these for its call summary (and puts the options on screen while picking).
+  if (s.conductor && typeof s.conductor.onSttFailure === 'function') run(g, s, 'onSttFailure', [{ fatal: Boolean(err && (err.fatal || usedUp)) }]);
   if (!(err && (err.fatal || usedUp))) return s.conn.send({ type: 'error', code: 'stt_error', retry: true });
   if (!s.ears && s.lane.listen === 'client') return null; // already off
   closeEars(g, s);
@@ -1360,6 +1368,14 @@ function toDesk(s, msg) {
 
 function callEvent(g, s, name, data) {
   if (typeof name !== 'string' || !name) return;
+  // Turn timings for the on-demand agent's call summary (the first-word delay).
+  if (name === 'call.timing' && s.conductor && typeof s.conductor.onTiming === 'function') {
+    try {
+      s.conductor.onTiming(data);
+    } catch (err) {
+      g.log.warn(`[voice] ${tag(s)} conductor.onTiming failed: ${err.message}`);
+    }
+  }
   if (name === 'call.view') {
     // The caller's own screen: the step, the "Book this visit?" offer, the booking (call-conductor's customerView).
     if (s.phase !== 'ended' && data && typeof data === 'object') s.conn.send({ type: 'call', view: data });
