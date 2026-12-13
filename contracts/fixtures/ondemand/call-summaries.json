@@ -890,7 +890,7 @@
       "callId": "call-od-sample-9",
       "jobId": "od-sample-9",
       "service": "wash",
-      "lang": "kn",
+      "lang": "hi",
       "kind": "booking",
       "ringReasons": null,
       "startedAt": "2026-12-13T07:22:00.000Z",
@@ -920,34 +920,34 @@
       "transcript": [
         {
           "who": "agent",
-          "text": "ನಮಸ್ಕಾರ, ಇದು CarFix. ನಿಮ್ಮ Nexon ಗೆ ವಾಶ್ ಬೇಕಾ?",
-          "en": "Hello, this is CarFix. Is it a wash for your Nexon?"
+          "text": "Namaste, main CarFix se. Aapki Nexon ke liye wash chahiye, abhi ya aaj baad mein?",
+          "en": "Hello, this is CarFix. A wash for your Nexon, now or later today?"
         },
         {
           "who": "caller",
-          "text": "ಹೌದು, ವಾಶ್ ಬೇಕು.",
-          "en": "Yes, I need a wash.",
+          "text": "Haan, abhi wash chahiye.",
+          "en": "Yes, I need a wash now.",
           "lane": "rules"
         },
         {
           "who": "agent",
-          "text": "Foam wash ₹349, ಸುಮಾರು 30 ನಿಮಿಷ. ಒಳಗೆ ಹೊರಗೆ ₹549, ಒಂದು ಗಂಟೆ. Deep clean ₹1,499. ಯಾವುದು ಬೇಕು?",
-          "en": "Foam wash ₹349, about 30 minutes. Inside and outside ₹549, an hour. Deep clean ₹1,499. Which one?"
+          "text": "Foam wash ₹299, lagbhag 30 minute. Andar aur bahar ₹499, ek ghanta. Deep clean ₹1,299. Kaunsa chahiye?",
+          "en": "Foam wash ₹299, about 30 minutes. Inside and outside ₹499, an hour. Deep clean ₹1,299. Which one?"
         },
         {
           "who": "caller",
-          "text": "ಒಳಗೂ ಹೊರಗೂ ಮಾಡಿಬಿಡಿ.",
-          "en": "Do inside and outside.",
+          "text": "Doosra wala, andar aur bahar.",
+          "en": "The second one, inside and outside.",
           "lane": "claude"
         },
         {
           "who": "agent",
-          "text": "ಒಳಗೆ ಹೊರಗೆ, ₹549. ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿ Pay ಒತ್ತಿ.",
-          "en": "Inside and outside, ₹549. Press Pay on your screen."
+          "text": "Andar aur bahar, ₹499. Screen par Pay dabaiye.",
+          "en": "Inside and outside, ₹499. Press Pay on your screen."
         },
         {
           "who": "agent",
-          "text": "ಬುಕ್ ಆಯ್ತು. ಸುರೇಶ್ ಬರ್ತಿದ್ದಾರೆ, ಸುಮಾರು 6 ನಿಮಿಷ.",
+          "text": "Booking ho gayi. Suresh aa rahe hain, lagbhag 6 minute.",
           "en": "Booked. Suresh is on the way, about 6 minutes."
         }
       ],
@@ -1017,8 +1017,8 @@
       "outcome": "paid",
       "turns": {
         "caller": 3,
-        "rules": 2,
-        "claude": 1,
+        "rules": 3,
+        "claude": 0,
         "unclear": 0
       },
       "fallbackReplies": 0,
@@ -1038,46 +1038,38 @@
       "transcript": [
         {
           "who": "agent",
-          "text": "Hi, this is CarFix. What's happened to the car?",
-          "en": null
+          "text": "Hi, this is CarFix. First, are you somewhere safe, away from traffic?"
         },
         {
           "who": "caller",
-          "text": "Tyre's gone flat near Indiranagar metro.",
-          "en": null,
+          "text": "Yeah I have pulled over by the side, it is fine.",
           "lane": "rules"
         },
         {
           "who": "agent",
-          "text": "Are you somewhere safe, off the main road?",
-          "en": null
+          "text": "What happened? Won't start, a flat tyre, locked out, out of fuel, or does it need towing?"
         },
         {
           "who": "caller",
-          "text": "Yeah I've pulled over by the side, it's fine.",
-          "en": null,
-          "lane": "claude"
-        },
-        {
-          "who": "agent",
-          "text": "Flat tyre help: ₹399 to fit your spare, or ₹649 with a puncture repair on the spot. Which one?",
-          "en": null
-        },
-        {
-          "who": "caller",
-          "text": "First one.",
-          "en": null,
+          "text": "Flat tyre.",
           "lane": "rules"
         },
         {
           "who": "agent",
-          "text": "Spare fitted, ₹399. Tap Pay on your screen.",
-          "en": null
+          "text": "Fitting your spare is ₹399. You pay the ₹199 visit fee now. Shall I book it?"
+        },
+        {
+          "who": "caller",
+          "text": "Yes, book it.",
+          "lane": "rules"
         },
         {
           "who": "agent",
-          "text": "Booked. Imran is on the way, about 9 minutes.",
-          "en": null
+          "text": "Fitting your spare, ₹199 visit fee now. Tap Pay on your screen."
+        },
+        {
+          "who": "agent",
+          "text": "Booked. Imran is on the way, about 9 minutes."
         }
       ],
       "promptVersion": "421311be",

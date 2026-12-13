@@ -284,7 +284,7 @@ test('calls, one call, voice numbers and missed words over HTTP (samples)', asyn
   assert.equal(worst.body.calls[0].openLessons, 1);
   const newest = await get('/api/od/desk/calls?sort=newest&range=all');
   assert.equal(newest.body.calls[0].callId, 'call-od-sample-10');
-  assert.deepEqual((await get('/api/od/desk/calls?lang=hi&range=all')).body.calls.map((c) => c.callId), ['call-od-sample-2']);
+  assert.deepEqual((await get('/api/od/desk/calls?lang=hi&range=all')).body.calls.map((c) => c.callId), ['call-od-sample-2', 'call-od-sample-9']);
   assert.deepEqual((await get('/api/od/desk/calls?outcome=dropped&range=all')).body.calls.map((c) => c.callId), ['call-od-sample-4']);
 
   const one = await get('/api/od/desk/calls/call-od-sample-2');
@@ -295,7 +295,7 @@ test('calls, one call, voice numbers and missed words over HTTP (samples)', asyn
 
   const voice = await get('/api/od/desk/voice?range=all');
   assert.equal(voice.body.overall.calls, SAMPLES.summaries.length);
-  assert.equal(voice.body.byLang.hi.calls, 1);
+  assert.equal(voice.body.byLang.hi.calls, 2);
   const missed = await get('/api/od/desk/learning/missed?range=all');
   assert.deepEqual(missed.body.missed.map((g) => [g.stage, g.lang, g.count]), [['pick', 'hi', 2]]);
 });
