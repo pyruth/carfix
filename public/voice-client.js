@@ -49,6 +49,9 @@
     duckGain: 0.25,
     jitterMs: 100, // the live line to a person: how far ahead to play
     jitterMaxMs: 250, // further ahead than this, frames are dropped
+    // The native-audio lane (Gemini Live): the agent's voice comes as a stream, faster than
+    // real time, so it is queued (never dropped) and starts this far ahead.
+    agentStreamMs: 80,
     holdVolume: 0.1,
     holdDipVolume: 0.03, // under a waiting line
     drainMs: 15000, // after the agent ends the call, time allowed to finish its last words
@@ -223,6 +226,10 @@
       },
       reset() {
         started = false;
+      },
+      /** Seconds of audio still to play from `now` (0 when dry). */
+      ahead(now) {
+        return started ? Math.max(0, next - now) : 0;
       },
       stats,
     };
@@ -498,6 +505,7 @@
     const player = createPlayer();
     const hold = createHoldMusic();
     const line = createLine();
+    const agentLine = createLine({ targetMs: set.agentStreamMs, maxMs: 10 * 60 * 1000 }); // the native-audio lane's voice
     const detector = createBargeDetector(set.barge);
     const recognizer = role === 'customer' ? createRecognizer() : null;
 
@@ -533,7 +541,8 @@
             v: PROTOCOL,
             client: 'web',
             in: c.micOk ? 'pcm16/16000' : 'none', // no microphone: the server will not listen
-            out: c.ctx ? ['audio/mpeg'] : ['none'], // no audio output: the server sends text only
+            // audio/pcm: we can play the native-audio lane's stream (the agent's voice from Gemini Live).
+            out: c.ctx ? ['audio/mpeg', 'audio/pcm;rate=16000'] : ['none'], // no audio output: the server sends text only
             echoCancel: c.echoCancel,
           });
         }
@@ -631,6 +640,8 @@
         case 'state':
           return onState(m);
         case 'say':
+          // The native-audio lane: the voice is the stream; the text is only for captions.
+          if (m.lane === 'native-audio') return emit('say', m);
           // The greeting plays to the end: talking over it does not stop it (a phone call's opening line).
           c.noBarge = m.promptId === 'v1.greet' || m.promptId === 'v1.remind_greet';
           player.say(m, c.lane.speak !== 'server' || !c.ctx);
@@ -641,6 +652,7 @@
           return player.audioEnd(m);
         case 'clear':
           player.clear(m.genId);
+          agentLine.stop(); // the native-audio lane: the caller talked over it
           return emit('clear', m);
         case 'hold':
           if (m.state === 'waiting') hold.start();
@@ -670,6 +682,7 @@
       if (prev === 'holding' && c.state !== 'holding') hold.stop();
       if (c.state === 'with_person') {
         player.stopAll(); // the person has the floor
+        agentLine.stop();
         line.stop();
       } else if (prev === 'with_person') {
         line.stop();
@@ -714,6 +727,8 @@
       }
       // Messages are in order: the decoder switches exactly at the state message.
       if (c.state === 'with_person') return line.push(data);
+      // …and at the lane message: on native-audio, [seq u32][genId u32][PCM16] of the agent's voice.
+      if (c.lane.value === 'native-audio') return agentLine.push(data);
       return player.chunk(unpackAudioChunk(data));
     }
 
@@ -1316,8 +1331,9 @@
 
     /* ----- the live line to a person (and, on the desk, to the caller) ----- */
 
-    function createLine() {
-      const planner = createJitterPlanner({ targetMs: set.jitterMs, maxMs: set.jitterMaxMs });
+    function createLine(opts) {
+      const o = opts || {};
+      const planner = createJitterPlanner({ targetMs: o.targetMs || set.jitterMs, maxMs: o.maxMs || set.jitterMaxMs });
       const sources = new Set();
       let native16k = true;
 
@@ -1383,6 +1399,11 @@
             }
           }
           sources.clear();
+        },
+        /** Resolves once what is queued has played (at most `ms`). */
+        drain(ms) {
+          const left = c.ctx ? planner.ahead(c.ctx.currentTime) * 1000 : 0;
+          return new Promise((resolve) => setTimeout(resolve, Math.min(ms, left + 50)));
         },
         stats: planner.stats,
       };
@@ -1493,13 +1514,14 @@
       }
       const done = () => {
         player.stopAll();
+        agentLine.stop();
         releaseAudio();
         const info = { reason: d.reason, caseRef: c.endInfo ? c.endInfo.caseRef : null, code };
         emit('ended', info);
         resolveEnded(info);
       };
       // The agent ended the call: its last words were sent before `ended`; let them play.
-      if (role === 'customer' && c.endInfo && !c.hangingUp && code === 1000) player.drain(set.drainMs).then(done);
+      if (role === 'customer' && c.endInfo && !c.hangingUp && code === 1000) Promise.all([player.drain(set.drainMs), agentLine.drain(set.drainMs)]).then(done);
       else done();
     }
 

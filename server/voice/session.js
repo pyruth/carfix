@@ -98,6 +98,7 @@ const stubConductor = require('./stub-conductor');
 
 const PROTOCOL_VERSION = 1;
 const INPUT_FORMAT = 'pcm16/16000';
+const LIVE_FORMAT = 'audio/pcm;rate=16000'; // a client that lists this in hello.out can play the native-audio stream
 const SESSION_TTL_SECONDS = 5 * 60; // the token only has to be good until the socket opens
 const OPEN = 1;
 const CONNECTING = 0;
@@ -511,8 +512,10 @@ function onCallerHello(g, s, msg) {
   s.phase = 'agent';
   s.merger = createTurnMerger({ clock: g.clock, holds: g.opts.holds, fastAnswers: g.speed.fastAnswers, onTurn: (turn) => onMergedTurn(g, s, turn) });
   s.timing = createCallTiming({ callId: s.callId, clock: g.clock, emit: (data) => callEvent(g, s, 'call.timing', data) });
-  if (s.hello.in === INPUT_FORMAT) s.ears = openEars(g, s);
-  s.lane.listen = s.ears ? 'server' : 'client';
+  // A native-audio dialogue (createConductor.nativeAudio) hears the caller itself: no ears.
+  s.native = Boolean(g.createConductor.nativeAudio) && s.hello.in === INPUT_FORMAT && s.hello.out.includes(LIVE_FORMAT);
+  if (s.hello.in === INPUT_FORMAT && !s.native) s.ears = openEars(g, s);
+  s.lane.listen = s.ears || s.native ? 'server' : 'client';
   s.lane.speak = mouthFits(g.mouth, s.hello.out) ? 'server' : 'client';
   s.conn.send({
     type: 'ready',
@@ -726,6 +729,7 @@ function startConductor(g, s) {
         direction: s.claims.direction,
         visitId: s.claims.visitId || null,
         visitor: s.visitor,
+        nativeAudio: Boolean(s.native),
       },
       clock: g.clock,
       emit: (action) => (link.parked ? onParkedAction(g, link.parked, action) : onAction(g, link.s, action)),
@@ -806,6 +810,7 @@ function onCallerAudio(g, s, data) {
   s.lastSeq = frame.seq;
   s.lastAudioAt = g.clock.now();
   if (s.bridge) s.bridge.fromCustomer(data);
+  if (s.native) return liveAudioIn(g, s, frame.pcm);
   if (s.ears) {
     try {
       s.ears.push(frame.pcm, { seq: frame.seq, captureMs: frame.captureMs });
@@ -1210,6 +1215,8 @@ function onAction(g, s, a) {
         return onHandoffCancel(g, s, a.reason);
       case 'event':
         return callEvent(g, s, a.name, a.data);
+      case 'live':
+        return onLive(g, s, a);
       case 'ended':
         return onConductorEnded(g, s, a);
       default:
@@ -1277,6 +1284,7 @@ function onSay(g, s, a) {
   }
   const lang = LANGUAGE_IDS.includes(a.lang) ? a.lang : s.lang;
   const promptId = a.promptId == null ? null : String(a.promptId).slice(0, 64);
+  if (a.lane === 'native-audio') return sayNative(g, s, a.genId, promptId, lang, clauses);
   s.conn.send({ type: 'say', genId: a.genId, promptId, lang, lane: SAY_LANES.has(a.lane) ? a.lane : 'template', clauses });
   rememberSaid(g, s, clauses.map((c) => c.text).join(' '));
   if (promptId === 'v1.greet' || promptId === 'v1.remind_greet') s.greetingGen = a.genId;
@@ -1383,6 +1391,62 @@ function onClear(g, s, genId) {
   stopSpeech(s, genId);
   s.conn.send({ type: 'clear', genId });
   updateSilence(g, s);
+}
+
+/* ---------- the native-audio lane (hybrid-conductor.js: Gemini Live talks, our tools decide) ---------- */
+// While s.native: microphone frames go to the conductor, not to speech to text, and the
+// agent's voice comes back as a stream. `live` actions from the conductor:
+//   audio {genId, pcm}   PCM16 16 kHz, sent DOWN as [seq u32][genId u32][PCM16] (lane native-audio)
+//   clear {genId}        the caller talked over it: the client drops what it has queued
+//   heard {text, final}  the caller's words, as partial and final
+//   cascade {reason}     the cascade has the call from now on: ears open, lane cascade
+
+function liveAudioIn(g, s, pcm) {
+  if (s.phase !== 'agent' || !s.conductor || typeof s.conductor.onAudio !== 'function') return null;
+  try {
+    s.conductor.onAudio(pcm);
+  } catch (err) {
+    g.log.error(`[voice] ${tag(s)} conductor.onAudio failed: ${err.message}`);
+  }
+  return null;
+}
+
+function onLive(g, s, a) {
+  if (a.kind === 'cascade') {
+    s.native = false;
+    if (s.hello.in === INPUT_FORMAT && !s.ears && s.lane.listen === 'server') s.ears = openEars(g, s);
+    s.lane.listen = s.ears ? 'server' : 'client';
+    return sendLane(s, a.reason ? String(a.reason).slice(0, 64) : 'fallback');
+  }
+  if (!s.native || s.phase !== 'agent') return null; // on hold or with a person, the cascade has the call
+  if (a.kind === 'audio' && Buffer.isBuffer(a.pcm) && isU32(a.genId)) {
+    for (let off = 0; off < a.pcm.length; off += g.opts.audioChunkBytes) {
+      const head = Buffer.alloc(8);
+      head.writeUInt32LE((s.liveSeq = ((s.liveSeq || 0) + 1) >>> 0), 0);
+      head.writeUInt32LE(a.genId, 4);
+      s.conn.sendBinary(Buffer.concat([head, a.pcm.subarray(off, off + g.opts.audioChunkBytes)]));
+    }
+    return null;
+  }
+  if (a.kind === 'clear' && isU32(a.genId)) return s.conn.send({ type: 'clear', genId: a.genId });
+  if (a.kind === 'heard' && typeof a.text === 'string' && a.text.trim()) {
+    const msg = { type: a.final ? 'final' : 'partial', text: a.text.trim().slice(0, g.opts.maxTurnChars), lang: LANGUAGE_IDS.includes(a.lang) ? a.lang : s.lang, turnSeq: s.turnSeq };
+    if (a.final) {
+      msg.source = 'stt';
+      s.turnSeq += 1;
+    }
+    s.conn.send(msg);
+    toDesk(s, msg);
+    return callerActive(g, s);
+  }
+  return null;
+}
+
+/** The agent's words on the native-audio lane: captions only (the voice is the stream). */
+function sayNative(g, s, genId, promptId, lang, clauses) {
+  s.conn.send({ type: 'say', genId, promptId, lang, lane: 'native-audio', clauses });
+  rememberSaid(g, s, clauses.map((c) => c.text).join(' '));
+  return null;
 }
 
 /* ---------- the desk queue, as the caller sees it ---------- */
