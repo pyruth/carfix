@@ -29,12 +29,12 @@
  *   - silence is call.js's own empty turn: it asks again, then ends or hands over;
  *   - a call that may not use the paid voice today (call.js's daily limits) asks
  *     the session to use the caller's own browser voice and recognition;
- *   - CARFIX_THINKING_ACK (on by default): a turn that will wait for Claude
- *     (call.willAskClaude, the same decision handleTurn makes) first says a short
- *     fixed line, "Okay, one moment.", cached, so the caller hears something at
- *     once. The reply then continues the same generation (it never cuts the line
- *     off), unless the caller talked over the line. Never before a safety handoff
- *     the rules hear (willAskClaude is false then).
+ *   - fillers, CARFIX_THINKING_ACK (on by default): only for a reply that is really late.
+ *     If the reply is not out 1.8 s after the caller's turn (CARFIX_FILLER_AFTER_MS), a short
+ *     cached line ("Okay, one moment.", rotated); if still not out 4 s later
+ *     (CARFIX_FILLER_AGAIN_MS), one "Still checking, bear with me." and no more. The reply
+ *     continues the same generation after them (it never cuts one off). The caller talking
+ *     again, or over a filler, stops them for that turn (startGapFill).
  *   - interruptions (edge case 20): when the caller talks over a reply, the session
  *     stops it (nothing more of it is sent) and this tells call.js which prompt was
  *     cut off, call.noteInterrupted(id, { promptKind }) when call.js has it ('choose'
@@ -60,9 +60,21 @@
  */
 
 const P = require('./prompts');
+
+// Fillers (startGapFill): the first after the caller's turn, then "still checking" lines.
+const FILLERS = ['filler_1', 'filler_2', 'filler_3', 'filler_4', 'filler_5'];
+const STILL_FILLERS = ['still_1', 'still_2', 'still_3'];
+// Sparse on purpose: a filler on every turn annoyed the caller in live tests (13 Dec 2026).
+// Only a reply that is really late gets one; CARFIX_FILLER_AFTER_MS tunes it.
+const msFromEnv = (name, fallback) => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+const FILL_FIRST_MS = msFromEnv('CARFIX_FILLER_AFTER_MS', 1800);
+const FILL_AGAIN_MS = msFromEnv('CARFIX_FILLER_AGAIN_MS', 4000);
+const FILL_MAX_STILL = 1;
 const config = require('../config');
 const pricing = require('../pricing');
-const { say: phrase } = require('../phrases');
 const { splitSentences } = require('../speech');
 
 const ENDINGS = new Set(['booked', 'quoted', 'not_served', 'done', 'abandoned']);
@@ -133,7 +145,9 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
   let followUps = 0;
   let agent = null; // the latest desk view of the call
   let chain = Promise.resolve();
-  let ack = null; // { genId, stopped }: "Okay, one moment." said, its reply not yet
+  let gap = null; // { timer, count }: the turn now being waited on, and the fillers said in it
+  let fillerTurn = 0; // rotates the fillers so the caller never hears the same one twice in a row
+  let ack = null; // { genId, stopped, next }: a filler ("Okay, one moment.") said, its reply not yet
   let paused = false; // the caller's line dropped; the session keeps the call a while
   let resumePending = false; // "Shall we continue?" was asked: the next turn answers it
   let holdsReleased = false;
@@ -165,8 +179,8 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     if (held) {
       // After "Okay, one moment.": the same generation, the next clause ids, so the
       // reply plays after the acknowledgement instead of cutting it off.
-      clauses = clauses.map((c, i) => ({ ...c, clauseId: i + 1 }));
-      speaking = { genId: held.genId, last: clauses.length, promptId };
+      clauses = clauses.map((c, i) => ({ ...c, clauseId: held.next + i }));
+      speaking = { genId: held.genId, last: held.next + clauses.length - 1, promptId };
     } else {
       genId += 1;
       speaking = { genId, last: clauses.length - 1, promptId };
@@ -180,18 +194,43 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
   }
 
   /**
-   * "Okay, one moment.", before a turn that will wait for Claude. Only when
-   * call.js says this turn will ask Claude: never for a turn the rules answer,
-   * and never before a safety handoff the rules hear.
+   * Fillers, only for a reply that is really late: one after FILL_FIRST_MS, then at most
+   * FILL_MAX_STILL "still checking" lines, FILL_AGAIN_MS apart. Cached fixed lines from
+   * prompts.js, the first rotated. The reply continues the same generation after them,
+   * so it never cuts one off. CARFIX_THINKING_ACK=off turns them all off.
    */
-  function sayThinkingAck(said) {
-    if (!config.thinkingAck || typeof call.willAskClaude !== 'function') return;
-    if (!call.willAskClaude(v1, said)) return;
-    genId += 1;
-    ack = { genId, stopped: false };
-    speaking = { genId, last: null, promptId: 'v1.thinking_ack' }; // the reply says when this generation is done
+  function startGapFill(said) {
+    stopGapFill();
+    if (!config.thinkingAck || mode !== 'talk' || paused) return;
+    const turn = { timer: null, count: 0 };
+    gap = turn;
+    const fire = () => {
+      turn.timer = null;
+      if (gap !== turn || mode !== 'talk' || paused || (ack && ack.stopped)) return;
+      // The first rotates across turns; the "still" lines go in order: checking, almost, a few seconds.
+      sayFiller(turn.count === 0 ? FILLERS[fillerTurn++ % FILLERS.length] : STILL_FILLERS[turn.count - 1]);
+      turn.count += 1;
+      if (turn.count <= FILL_MAX_STILL) turn.timer = timers.setTimeout(fire, FILL_AGAIN_MS);
+    };
+    turn.timer = timers.setTimeout(fire, FILL_FIRST_MS);
+  }
+
+  function stopGapFill() {
+    if (gap && gap.timer) timers.clearTimeout(gap.timer);
+    gap = null;
+  }
+
+  function sayFiller(id) {
+    if (!ack) {
+      genId += 1;
+      ack = { genId, stopped: false, next: 0 };
+    }
+    const clauseId = ack.next;
+    ack.next += 1;
+    speaking = { genId: ack.genId, last: null, promptId: 'v1.thinking_ack' }; // the reply says when this generation is done
     send({ type: 'state', value: 'speaking' });
-    send({ type: 'say', genId, promptId: 'v1.thinking_ack', lang, lane: 'template', clauses: [{ clauseId: 0, text: phrase(lang, 'thinkingAck') }], cache: true });
+    send({ type: 'say', genId: ack.genId, promptId: 'v1.thinking_ack', lang, lane: 'template', clauses: [{ clauseId, text: P.text(id, lang) }], cache: true });
+    event('call.filler', { callId: v1, id, n: clauseId });
   }
 
   /** One reply from call.js, sentence by sentence. */
@@ -250,6 +289,7 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
   function finish(reason, caseRef = caseRefOf(agent)) {
     if (mode === 'ended') return;
     mode = 'ended';
+    stopGapFill();
     dropWaiting();
     releaseHolds();
     event('call.ended', { callId: v1, reason, caseRef });
@@ -396,9 +436,14 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
         return null;
       }
       send({ type: 'state', value: 'processing' });
-      sayThinkingAck(said);
+      startGapFill(said);
       // Only speech recognition detects a language; typed text keeps the call's own.
-      const reply = await call.handleTurn(v1, said, source === 'stt' ? heard || null : null);
+      let reply;
+      try {
+        reply = await call.handleTurn(v1, said, source === 'stt' ? heard || null : null);
+      } finally {
+        stopGapFill();
+      }
       if (mode === 'ended') return null; // hung up while call.js was thinking
       if (ack && !(reply && reply.say)) {
         // Nothing follows the acknowledgement: its generation is done.
@@ -454,7 +499,10 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
 
   function onPlayback({ genId: played, clauseId, state } = {}) {
     // The caller talked over "Okay, one moment.": the reply comes as a new generation.
-    if (ack && played === ack.genId && state === 'interrupted') ack.stopped = true;
+    if (ack && played === ack.genId && state === 'interrupted') {
+      ack.stopped = true;
+      stopGapFill(); // the caller is talking: no more fillers this turn
+    }
     if (!speaking || played !== speaking.genId) return;
     if (state === 'interrupted') noteInterrupted(speaking.promptId);
     if (state === 'interrupted' || (state === 'ended' && clauseId === speaking.last)) {
@@ -467,6 +515,7 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
   async function end(reason) {
     const wasLive = mode !== 'ended';
     mode = 'ended';
+    stopGapFill();
     dropWaiting();
     if (wasLive && v1 && (reason === 'server_restart' || reason === 'server_shutdown')) {
       // Our side is going down: save the call as it is (still in progress), so the same
@@ -506,6 +555,7 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
   /** The caller's line dropped; the session keeps this call for a while. */
   function pause() {
     paused = true;
+    stopGapFill();
     ack = null;
     speaking = null;
     dropWaiting();
@@ -633,7 +683,10 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
 
   return {
     start,
-    onPartial() {},
+    onPartial() {
+      // The caller is talking again: no filler may start over them this turn.
+      if (gap) stopGapFill();
+    },
     onFinal,
     onPlayback,
     onSilence,

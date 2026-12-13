@@ -81,3 +81,58 @@ test('Echo guard: a real interruption counts; one set off by the agent\'s own wo
     await srv.close();
   }
 });
+
+/** A conductor that greets, then answers every turn with only a filler (the reply still "on its way"). */
+function fillerConductor({ emit }) {
+  let genId = 0;
+  return {
+    async start() {
+      genId += 1;
+      emit({ type: 'say', genId, promptId: 'greet', lang: 'en', lane: 'template', clauses: [{ clauseId: 0, text: 'Which car is it?' }] });
+    },
+    async onFinal() {
+      genId += 1;
+      emit({ type: 'say', genId, promptId: 'v1.thinking_ack', lang: 'en', lane: 'template', clauses: [{ clauseId: 0, text: 'Okay, one moment.' }], cache: true });
+    },
+    onPartial() {},
+    onPlayback() {},
+    onSilence() {},
+    end() {},
+  };
+}
+
+test('Echo guard: over a filler, a short answer counts; the filler coming back does not', async () => {
+  const ears = h.fakeEars();
+  const srv = await h.voiceServer({ mouth: h.fakeMouth(), createEars: ears.createEars, createConductor: fillerConductor, options: { echoGuard: true, holds: { short: 20, long: 60 } } });
+  const c = await h.callIn(srv.url(h.customerToken({ lang: 'en' })));
+  try {
+    const greet = await c.json('say');
+    await h.until(() => ears.made.length === 1);
+    const e = ears.made[0].opts;
+    played(c, greet, 'started');
+    played(c, greet, 'ended');
+    await settle();
+    e.onSpeechStart();
+    e.onSpeechEnd();
+    e.onFinal({ text: 'my brakes squeak', lang: 'en' });
+    assert.equal((await c.json('final')).text, 'my brakes squeak');
+
+    const filler = await c.json('say', (m) => m.promptId === 'v1.thinking_ack');
+    played(c, filler, 'started');
+    await settle();
+    e.onSpeechStart(); // the filler is still playing
+    e.onSpeechEnd();
+    e.onFinal({ text: 'okay one moment', lang: 'en' }); // the filler's own voice
+    await settle();
+    assert.equal(c.all('final').length, 1, 'the filler coming back is not a turn');
+
+    e.onSpeechStart(); // still playing: the caller adds the car
+    e.onSpeechEnd();
+    e.onFinal({ text: 'Swift', lang: 'en' });
+    await h.until(() => c.all('final').length === 2);
+    assert.equal(c.all('final')[1].text, 'Swift');
+  } finally {
+    c.close();
+    await srv.close();
+  }
+});

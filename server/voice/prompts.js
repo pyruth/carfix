@@ -22,6 +22,63 @@ const LANGS = ['en', 'hi', 'kn', 'ta', 'te'];
 
 /* eslint-disable max-len */
 const PROMPTS = {
+  /* ---------- fillers: said while the caller waits for a reply (call-conductor's gap fill) ---------- */
+  filler_1: {
+    en: "Okay, one moment.",
+    hi: "ठीक है, एक पल।",
+    kn: "ಸರಿ, ಒಂದು ನಿಮಿಷ.",
+    ta: "சரி, ஒரு நிமிஷம்.",
+    te: "సరే, ఒక్క నిమిషం.",
+  },
+  filler_2: {
+    en: "Got it, let me check.",
+    hi: "समझ गई, देखती हूँ।",
+    kn: "ಅರ್ಥ ಆಯ್ತು, ನೋಡ್ತೀನಿ.",
+    ta: "புரிஞ்சது, பார்க்கிறேன்.",
+    te: "అర్థమైంది, చూస్తాను.",
+  },
+  filler_3: {
+    en: "Sure, just a second.",
+    hi: "जी, बस एक सेकंड।",
+    kn: "ಹಾಂ, ಒಂದು ಸೆಕೆಂಡ್.",
+    ta: "சரி, ஒரு செகண்ட்.",
+    te: "అలాగే, ఒక్క సెకను.",
+  },
+  filler_4: {
+    en: "Right, give me a moment.",
+    hi: "अच्छा, एक मिनट दीजिए।",
+    kn: "ಸರಿ, ಸ್ವಲ್ಪ ಇರಿ.",
+    ta: "சரி, கொஞ்சம் இருங்க.",
+    te: "సరే, కొంచెం ఆగండి.",
+  },
+  filler_5: {
+    en: "Hmm, okay.",
+    hi: "हम्म, ठीक है।",
+    kn: "ಹ್ಮ್, ಸರಿ.",
+    ta: "ம்ம், சரி.",
+    te: "హ్మ్, సరే.",
+  },
+  still_1: {
+    en: "Still checking, bear with me.",
+    hi: "अभी देख रही हूँ, बस थोड़ा रुकिए।",
+    kn: "ಇನ್ನೂ ನೋಡ್ತಾ ಇದ್ದೀನಿ, ಸ್ವಲ್ಪ ಇರಿ.",
+    ta: "இன்னும் பார்க்கிறேன், கொஞ்சம் இருங்க.",
+    te: "ఇంకా చూస్తున్నాను, కొంచెం ఆగండి.",
+  },
+  still_2: {
+    en: "Almost there.",
+    hi: "बस हो गया।",
+    kn: "ಬಹುತೇಕ ಆಯ್ತು.",
+    ta: "கிட்டத்தட்ட முடிஞ்சது.",
+    te: "దాదాపు అయిపోయింది.",
+  },
+  still_3: {
+    en: "Just a few more seconds.",
+    hi: "बस कुछ ही सेकंड।",
+    kn: "ಇನ್ನು ಕೆಲವೇ ಸೆಕೆಂಡ್.",
+    ta: "இன்னும் சில செகண்ட்.",
+    te: "ఇంకొన్ని సెకన్లు.",
+  },
   /* ---------- opening, problem, car and year ---------- */
   greeting: {
     en: "Welcome to CarFix. We're currently available only in Bengaluru. I'm an automated assistant. What's the problem with your car?",

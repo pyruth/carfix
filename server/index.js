@@ -1182,7 +1182,15 @@ const server = http.createServer((req, res) => {
 // as /api/call/* (call.js) unless CARFIX_VOICE_ENGINE says otherwise.
 // A caller waiting for a person is offered first to one free desk person who speaks
 // their language (server/team.js); after 45 seconds, or for an emergency, to everyone free.
-const voiceGateway = voice.attach(server, { createConductor: voiceEngine(), visitorOf: clientIp, preferDesks: (ticket, free) => team.preferDesks(ticket, free) });
+// VOICE_TEST_LOG=1 (your own machine only): every voice call is written to logs/voice-tests/ for scripts/voice-report.js.
+const testRecorder = require('./voice/recorder').createRecorder();
+if (testRecorder) console.log(`[voice] test recorder on: ${testRecorder.root}`);
+const voiceGateway = voice.attach(server, {
+  createConductor: testRecorder ? testRecorder.wrap(voiceEngine()) : voiceEngine(),
+  onCallEvent: testRecorder ? testRecorder.onCallEvent : undefined,
+  visitorOf: clientIp,
+  preferDesks: (ticket, free) => team.preferDesks(ticket, free),
+});
 
 // Every change reaches the screens that may see it.
 bookings.events.on('change', live.publish);

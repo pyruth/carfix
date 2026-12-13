@@ -153,6 +153,7 @@ const STATES = new Set(['listening', 'processing', 'speaking', 'holding', 'with_
 const SESSION_STATES = new Set(['holding', 'with_person', 'ended']);
 const LANES = new Set(['cascade', 'native-audio', 'browser-voice', 'typing']);
 const SAY_LANES = new Set(['template', 'model', 'native-audio']);
+const FILLER_PROMPT = 'v1.thinking_ack'; // call-conductor's fillers ("Okay, one moment.")
 const CUSTOMER_ONLY = new Set(['text', 'played', 'barge_in', 'dtmf', 'hangup', 'mute']);
 const DESK_ONLY = new Set(['accept', 'end']);
 
@@ -434,6 +435,9 @@ function startCaller(g, conn, claims, visitor = 'unknown') {
     agentSaid: [], // { words, at }: what the agent said lately, to spot its own voice coming back
     agentQuietAt: 0, // when the agent's voice last stopped playing
     startedOverAgent: false, // this speech began while the agent was talking
+    startedOverFiller: false, // ...and all it was saying was a filler ("Okay, one moment.")
+    fillerClauses: new Set(), // clause ids of the current generation that are fillers
+    fillerWords: new Set(), // the words of those fillers: the only echo a caller's word over a filler can be
     bargedAt: 0, // when the caller last interrupted the agent
     lastVoiceAt: null,
     lastAudioAt: 0,
@@ -856,6 +860,7 @@ function onSpeechStart(g, s) {
   s.userSpeaking = true;
   // Over the agent, or just after the caller cut it off (the speech that did the cutting).
   s.startedOverAgent = agentAudible(g, s) || (s.bargedAt > 0 && g.clock.now() - s.bargedAt < 1500);
+  s.startedOverFiller = s.startedOverAgent && onlyFillerAudible(s);
   // Nothing held and the last voice long gone: this speech starts a new turn. A breath
   // in the middle of a description (no final yet) keeps the turn's clock running.
   const quietFor = s.lastVoiceAt === null ? Infinity : g.clock.now() - s.lastVoiceAt;
@@ -1002,6 +1007,9 @@ function rememberSaid(g, s, text) {
 /** The agent's voice is playing (the client has not reported its last clause ended). Not after: quick answers count. */
 const agentAudible = (g, s) => s.unplayed.size > 0;
 
+/** All that is playing is a filler: the caller is waiting for us, and may well add "yes" or "Swift". */
+const onlyFillerAudible = (s) => s.unplayed.size > 0 && [...s.unplayed].every((id) => s.fillerClauses.has(id));
+
 /**
  * Why a final is not the caller talking to us ('echo' | 'over_agent'), or null.
  * Echo can only begin while the agent is speaking, so speech that began after the agent
@@ -1014,7 +1022,12 @@ function echoReason(g, s, text) {
   const now = g.clock.now();
   const barged = s.bargedAt && now - s.bargedAt < 15_000;
   // Began over the agent and never interrupted it: its own voice, or someone else in the room.
-  if (!barged) return 'over_agent';
+  if (!barged && !s.startedOverFiller) return 'over_agent';
+  if (!barged) {
+    // Over a filler only: the caller's own answer ("yes", "Swift") counts unless it is the filler coming back.
+    const own = words.filter((w) => s.fillerWords.has(w)).length / words.length;
+    return own >= 0.6 ? 'echo' : null;
+  }
   // It did interrupt: still ignored when it is mostly the agent's own words (its echo set off the interruption).
   const recent = s.agentSaid.filter((x) => now - x.at < ECHO_MEMORY_MS);
   const overlap = words.filter((w) => recent.some((x) => x.words.has(w))).length / words.length;
@@ -1160,12 +1173,18 @@ function onSay(g, s, a) {
     s.gen = a.genId;
     s.unplayed.clear();
     s.speech = { genId: a.genId, clauses: [], next: 0, busy: false, done: Promise.resolve() };
+    s.fillerClauses.clear();
+    s.fillerWords.clear();
   }
   const lang = LANGUAGE_IDS.includes(a.lang) ? a.lang : s.lang;
   const promptId = a.promptId == null ? null : String(a.promptId).slice(0, 64);
   s.conn.send({ type: 'say', genId: a.genId, promptId, lang, lane: SAY_LANES.has(a.lane) ? a.lane : 'template', clauses });
   rememberSaid(g, s, clauses.map((c) => c.text).join(' '));
   for (const c of clauses) s.unplayed.add(c.clauseId);
+  if (promptId === FILLER_PROMPT) {
+    for (const c of clauses) s.fillerClauses.add(c.clauseId);
+    for (const w of wordsOf(clauses.map((c) => c.text).join(' '))) s.fillerWords.add(w);
+  }
   updateSilence(g, s);
   if (s.lane.speak !== 'server') return null; // the client speaks it with its own voice
   for (const c of clauses) s.speech.clauses.push({ ...c, lang, promptId, cache: Boolean(a.cache), job: null });

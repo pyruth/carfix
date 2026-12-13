@@ -840,17 +840,23 @@ function freeTextAnswer(text) {
 
 /* ---------- asking for a language ---------- */
 
+// Indic names match only at the start of a word, with their endings ("ஹிந்தில", "ஹிந்தியில"
+// = in Hindi), never inside one: "மஹிந்திரா" (Mahindra) holds "ஹிந்தி" and switched a Tamil call
+// to Hindi in a live test (13 Dec 2026).
 const LANGUAGE_NAMES = [
-  ['en', makeList(['english', 'angrezi', 'इंग्लिश', 'अंग्रेज़ी', 'अंग्रेजी', 'ಇಂಗ್ಲಿಷ್', 'ஆங்கிலம்', 'இங்கிலீஷ்', 'ఇంగ్లీష్', 'ఇంగ్లిష్'])],
-  ['hi', makeList(['hindi', 'हिंदी', 'हिन्दी', 'ಹಿಂದಿ', 'ஹிந்தி', 'இந்தி', 'హిందీ'])],
-  ['kn', makeList(['kannada', 'कन्नड़', 'कन्नड', 'ಕನ್ನಡ', 'கன்னடம்', 'కన్నడ'])],
-  ['ta', makeList(['tamil', 'तमिल', 'ತಮಿಳು', 'ತಮಿಳ', 'தமிழ்', 'தமிழ', 'తమిళం', 'తమిళ'])],
-  ['te', makeList(['telugu', 'तेलुगु', 'ತೆಲುಗು', 'தெலுங்கு', 'తెలుగు'])],
+  ['en', makeFinder(['english', 'angrezi', 'इंग्लिश', 'अंग्रेज़ी', 'अंग्रेजी', 'ಇಂಗ್ಲಿಷ್', 'ஆங்கிலம்', 'இங்கிலீஷ்', 'ఇంగ్లీష్', 'ఇంగ్లిష్'], 'start')],
+  ['hi', makeFinder(['hindi', 'हिंदी', 'हिन्दी', 'ಹಿಂದಿ', 'ஹிந்தி', 'இந்தி', 'హిందీ'], 'start')],
+  ['kn', makeFinder(['kannada', 'कन्नड़', 'कन्नड', 'ಕನ್ನಡ', 'கன்னடம்', 'కన్నడ'], 'start')],
+  ['ta', makeFinder(['tamil', 'तमिल', 'ತಮಿಳು', 'ತಮಿಳ', 'தமிழ்', 'தமிழ', 'తమిళం', 'తమిళ'], 'start')],
+  ['te', makeFinder(['telugu', 'तेलुगु', 'ತೆಲುಗು', 'தெலுங்கு', 'తెలుగు'], 'start')],
 ];
+// Words that start like a language name but are not one: India, Indian, Indira (Tamil),
+// "previous" (ಹಿಂದಿನ) and glasses (ಕನ್ನಡಕ) in Kannada.
+const NOT_A_LANGUAGE = /^(?:[ஹஇ]ந்திய(?:ா|ன்|ர்|$)|[ஹஇ]ந்திர|ಹಿಂದಿನ|ಕನ್ನಡಕ)/;
 
 /** The one language the caller named ("in English please"), or null. */
 function detectLanguageAsked(norm) {
-  const named = LANGUAGE_NAMES.filter(([, find]) => find(norm)).map(([id]) => id);
+  const named = LANGUAGE_NAMES.filter(([, find]) => find(norm).some((hit) => !NOT_A_LANGUAGE.test(around(norm, hit).word))).map(([id]) => id);
   return named.length === 1 ? named[0] : null;
 }
 

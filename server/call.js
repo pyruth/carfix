@@ -121,6 +121,7 @@ function createCall({ lang, deskId, visitor, customer = null, kind = 'booking' }
     claudeMs: [],
     claudeTokens: {}, // input, cacheRead, cacheWrite, output: what this call cost in Claude
     lastQuestion: '',
+    lastQuestionLang: null, // the language lastQuestion was asked in
     carChoices: null, // two cars named and not yet which one: [{ name, segment, known }]
     secondCar: null, // the other car named, offered after the booking
     bookingsMade: [], // every booking made on this call: { id, mechanic, years, slot, car, codes }
@@ -272,9 +273,25 @@ function payload(call, text, extra = {}) {
 /** Ask a question and remember it, so "say that again" can replay it. */
 function ask(call, text, extra) {
   call.lastQuestion = text;
+  call.lastQuestionLang = call.lang;
   const said = call.prefix ? `${call.prefix} ${text}` : text;
   call.prefix = '';
   return payload(call, said, extra);
+}
+
+/**
+ * The last question, in the language the call is in now. The question is kept as text, so
+ * after the caller switched language it is asked afresh for the step we are on, or a Tamil
+ * caller would hear it again in Hindi (live test, 13 Dec 2026). Steps without a fresh form
+ * keep the old text.
+ */
+function lastQuestionNow(call) {
+  if (!call.lastQuestion || !call.lastQuestionLang || call.lastQuestionLang === call.lang) return call.lastQuestion;
+  const { lang } = call;
+  if (call.step === 'problem') return say(lang, 'askProblemPlain');
+  if (call.step === 'car') return say(lang, 'askCarAgain');
+  if (call.step === 'area') return areaQuestion(call, 'again');
+  return call.lastQuestion;
 }
 
 /** All the problems in this visit, in the caller's language: "AC service and brake service". */
@@ -895,8 +912,8 @@ const MAX_JOBS = 3;
 function whenAnswer(call) {
   const { lang } = call;
   if (call.step === 'choose' && call.offer && call.offer.slot) return payload(call, say(lang, 'faqWhenOffer', { slot: fullLabel(call, call.offer.slot) }));
-  if (call.lastSlot) return payload(call, [say(lang, 'faqWhenBooked', { slot: fullLabel(call, call.lastSlot) }), call.lastQuestion].filter(Boolean).join(' '));
-  return payload(call, [say(lang, 'faqWhenNone'), call.lastQuestion].filter(Boolean).join(' '));
+  if (call.lastSlot) return payload(call, [say(lang, 'faqWhenBooked', { slot: fullLabel(call, call.lastSlot) }), lastQuestionNow(call)].filter(Boolean).join(' '));
+  return payload(call, [say(lang, 'faqWhenNone'), lastQuestionNow(call)].filter(Boolean).join(' '));
 }
 
 function sayThenAgain(call, text) {
@@ -909,7 +926,7 @@ function sayThenAgain(call, text) {
         ? say(call.lang, 'askCarAgain')
         : call.step === 'problem' && !call.job
           ? say(call.lang, 'askProblemPlain') // never the whole greeting again
-          : call.lastQuestion;
+          : lastQuestionNow(call);
   return payload(call, [text, again].filter(Boolean).join(' '));
 }
 
@@ -1218,7 +1235,7 @@ function secondCarTurn(call, u, text) {
     call.secondCar = null;
     return askAnythingElse(call);
   }
-  return ask(call, call.lastQuestion);
+  return ask(call, lastQuestionNow(call));
 }
 
 /**
@@ -1289,7 +1306,7 @@ async function understandTurn(call, rawText, heardLang) {
       return payload(call, say(call.lang, 'noInputBye'));
     }
     // The second time, ask the question again in other words than "I could not hear you".
-    if (call.silences === 2 && call.lastQuestion) return payload(call, call.lastQuestion);
+    if (call.silences === 2 && call.lastQuestion) return payload(call, lastQuestionNow(call));
     return payload(call, say(call.lang, 'noInput'));
   }
   call.silences = 0;
@@ -1342,7 +1359,7 @@ async function understandTurn(call, rawText, heardLang) {
   if (u.wantsHuman) return handoff(call, 'caller_asked', u.handoffNote);
   // Insurance, flood damage, an engine rebuild: more than we can quote on the phone (before a booking only).
   if (u.complex && !call.bookingsMade.length && call.kind !== 'reminder') return handoff(call, 'complex', u.handoffNote);
-  if (u.repeat && call.lastQuestion) return payload(call, call.lastQuestion);
+  if (u.repeat && call.lastQuestion) return payload(call, lastQuestionNow(call));
   const edge = edgeTurn(call, u, r, text);
   if (edge) return edge;
 
@@ -1446,7 +1463,7 @@ async function understandTurn(call, rawText, heardLang) {
       const at = pickedByPosition(r);
       let pick = call.car || (at !== null ? choices[at] : null) || (u.cars.length > 1 ? choices[0] : null);
       if (!pick) {
-        if (++call.carAsks < 2) return ask(call, call.lastQuestion);
+        if (++call.carAsks < 2) return ask(call, lastQuestionNow(call));
         pick = choices[0];
         call.prefix = say(call.lang, 'carPickFirst', { car: pricing.spokenCar(pick, call.lang) });
       }
@@ -2003,7 +2020,7 @@ function pickTimeTurn(call, u, r, text = '') {
     call.personAsks = 0;
     return ask(call, say(call.lang, 'offerPerson'));
   }
-  return ask(call, call.lastQuestion);
+  return ask(call, lastQuestionNow(call));
 }
 
 /** "Would you like me to connect you to a person?" */
@@ -2013,7 +2030,7 @@ function offerPersonTurn(call, u) {
     call.offer = null;
     return askAnythingElse(call, say(call.lang, 'nothingBooked'));
   }
-  return ask(call, call.lastQuestion);
+  return ask(call, lastQuestionNow(call));
 }
 
 /* ----- the price and the yes (rows 3, 9, 11, 20) ----- */
@@ -2387,7 +2404,7 @@ function manageWhichTurn(call, u, r) {
   if (b) return manageVisit(call, b, { ...u, timeDay: null, timePart: null, otherTime: false }, call.manageIntent === 'cancel' ? 'cancel' : 'change');
   call.manageAsks += 1;
   if (call.manageAsks >= 2) return handoff(call, 'unsure');
-  return ask(call, call.lastQuestion);
+  return ask(call, lastQuestionNow(call));
 }
 
 /** A visit kept, moved or cancelled on an inbound call: say so, then "anything else?". */
