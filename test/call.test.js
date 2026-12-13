@@ -229,8 +229,9 @@ test('The spoken offer is short: the price, one time, one question, no garage na
     assert.equal(r.agent.step, 'choose', lang);
     const sentences = r.say.split(/(?<=[.?!।])\s+/);
     assert.ok(sentences.length <= 5, `${lang}: ${sentences.length} sentences`);
-    assert.ok(r.say.length < 260, `${lang}: ${r.say.length} characters`);
-    assert.doesNotMatch(r.say, new RegExp(String(r.agent.offer.high)), `${lang}: an inspection speaks the visit fee, not the repair range`);
+    assert.ok(r.say.length < 330, `${lang}: ${r.say.length} characters`);
+    // 13 Dec: an inspection says the likely cost too, then the visit fee ("the same 299 for all").
+    assert.match(r.say, new RegExp(String(r.agent.offer.high)), `${lang}: an inspection speaks the likely range`);
     assert.match(r.say, /299/);
     for (const name of garageNames) assert.ok(!r.say.includes(name), `${lang} names a garage: ${name}`);
   }
