@@ -5,17 +5,139 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CarFix</title>
   <meta name="description" content="Car wash, breakdown help or a new battery: share your location and talk to CarFix.">
-  <meta name="theme-color" content="#15181c">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f2c230'/%3E%3Crect x='2.5' y='2.5' width='27' height='27' rx='5' fill='none' stroke='%2314171a' stroke-width='2.5'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='Arial,sans-serif' font-weight='800' font-size='14' fill='%2314171a'%3ECF%3C/text%3E%3C/svg%3E">
+  <meta name="theme-color" content="#F6F3EC">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%230F7A5A'/%3E%3Cpath d='M23 21h1.6c.5 0 .8-.3.8-.8v-2.4c0-.7-.6-1.4-1.2-1.5-1.4-.4-3.6-.9-3.6-.9s-1-1.1-1.8-1.8c-.4-.3-.9-.6-1.4-.6H11c-.5 0-.9.3-1.1.7l-1.1 2.3a3 3 0 0 0-.2 1.1v3.1c0 .5.3.8.8.8H11' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3Ccircle cx='12.6' cy='21' r='1.6' fill='none' stroke='%23fff' stroke-width='1.6'/%3E%3Ccircle cx='21.4' cy='21' r='1.6' fill='none' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@300;400;500;600;700&family=Anek+Devanagari:wght@400;500;600&display=swap">
   <!-- Absolute paths: this page is served at /go and /go/<code>. -->
   <link rel="stylesheet" href="/go.css">
+  <script src="/voice-client.js"></script>
   <script type="module" src="/go.js"></script>
 </head>
 <body>
-  <!-- W4 owns go.html, go.js and go.css (docs/ondemand/PLAN.md). Today: a stub. -->
-  <main class="go" id="app" aria-live="polite">
-    <h1>CarFix</h1>
-    <p id="status">Loading…</p>
+  <!-- W4 owns go.html, go.js and go.css (docs/ondemand/PLAN.md, contracts/ondemand.md sections 3 and 9). -->
+  <main class="go" id="app" data-screen="loading" data-phase="idle">
+
+    <!-- ============ loading ============ -->
+    <section class="screen screen-loading on" data-name="loading" aria-label="Loading">
+      <span class="mark big" data-icon="car" data-size="40"></span>
+      <p class="fine">Loading…</p>
+    </section>
+
+    <!-- ============ welcome: the car, then the location ============ -->
+    <section class="screen screen-welcome" data-name="welcome" id="screenWelcome">
+      <header class="home-head">
+        <span class="logo"><i class="logo-dot"></i><b>CarFix</b></span>
+      </header>
+      <div class="scroll">
+        <p class="car-chip" id="carLine" hidden><span data-icon="car" data-size="18"></span><span id="carText"></span></p>
+        <h1 class="hero">Car wash, breakdown help or a new battery</h1>
+        <p class="lede">Share where your car is, then tell CarFix what you need, in your own language. It takes about a minute.</p>
+
+        <div class="card row-card done" id="locDone" hidden>
+          <span class="tile green" data-icon="check" data-size="20"></span>
+          <span><b>Location shared</b><span id="locDoneText"></span></span>
+        </div>
+        <p class="form-error" id="locError" role="alert" hidden></p>
+
+        <form class="stack" id="addrForm" autocomplete="on" novalidate hidden>
+          <p class="or"><span>or type the address</span></p>
+          <label class="field"><span>Where is the car?</span><input id="addrInput" type="text" maxlength="200" autocomplete="street-address" placeholder="4th Cross, 6th Block, Koramangala"></label>
+          <label class="field"><span>Landmark <i>optional</i></span><input id="landmarkInput" type="text" maxlength="100" placeholder="Near Sony World signal"></label>
+          <button type="submit" class="sr-only" tabindex="-1">Call CarFix</button>
+        </form>
+
+        <ol class="how-steps" aria-label="How it works">
+          <li><b>Share where the car is</b><span>One tap, so the mechanic finds it</span></li>
+          <li><b>Talk to CarFix</b><span>Kannada, Hindi, Tamil, Telugu or English</span></li>
+          <li><b>Pay, and a mechanic comes</b><span>You see who is coming and when</span></li>
+        </ol>
+      </div>
+      <div class="bottom">
+        <button type="button" class="btn primary big" id="shareBtn"><span data-icon="locate" data-size="22"></span><span id="shareLabel">Share location</span></button>
+        <button type="button" class="link center" id="typeAddr">Type the address instead</button>
+      </div>
+    </section>
+
+    <!-- ============ on the call (the same look as the customer app's call) ============ -->
+    <section class="screen screen-call" data-name="call" id="screenCall">
+      <header class="call-head">
+        <span class="mark" data-icon="car" data-size="22"></span>
+        <span class="call-who"><b>CarFix assistant</b><span id="callStatus">Calling…</span></span>
+        <span class="lang-chip" id="langChip">Any language</span>
+      </header>
+
+      <div class="calling" id="calling">
+        <span class="calling-mark"><span class="mark big" data-icon="car" data-size="44"></span></span>
+        <b class="calling-name">CarFix</b>
+        <span class="calling-state">Calling…</span>
+        <p class="calling-sub">An AI assistant answers.<br>Your mechanic is a real person.</p>
+        <div class="card row-card">
+          <span class="tile green" data-icon="mic" data-size="20"></span>
+          <span><b>Tap “Allow” when your phone asks</b><span>So the assistant can hear you. It listens only during the call.</span></span>
+        </div>
+      </div>
+
+      <p class="label live-label">Live captions</p>
+      <ol class="captions" id="captions" aria-label="Live captions" aria-live="polite"></ol>
+
+      <div class="paybar" id="payBar" hidden></div>
+
+      <button type="button" class="turn" id="turn" aria-live="polite">
+        <span class="wave" id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="turn-text" id="turnText"></span>
+      </button>
+
+      <form class="type-row" id="typeForm" autocomplete="off" hidden>
+        <label class="sr-only" for="typeInput">Type what you want to say</label>
+        <input id="typeInput" type="text" maxlength="300" placeholder="Type your reply">
+        <button type="submit" aria-label="Send"><span data-icon="chev" data-size="22"></span></button>
+      </form>
+
+      <div class="controls">
+        <button type="button" class="ctl" id="muteBtn" aria-pressed="false">
+          <span class="ctl-btn" data-icon="micOff" data-size="24"></span><span id="muteLabel">Mute</span>
+        </button>
+        <button type="button" class="ctl" id="keyboardBtn" aria-pressed="false">
+          <span class="ctl-btn" data-icon="keys" data-size="24"></span><span>Type</span>
+        </button>
+        <button type="button" class="ctl end" id="endBtn">
+          <span class="ctl-btn" data-icon="hangup" data-size="26"></span><span>End</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ============ the job: pick, pay, finding, on the way, done, cancelled ============ -->
+    <section class="screen screen-job" data-name="job" id="screenJob">
+      <header class="home-head">
+        <span class="logo"><i class="logo-dot"></i><b>CarFix</b></span>
+        <span class="ref" id="jobRef"></span>
+      </header>
+      <div class="scroll" id="jobBody" aria-live="polite"></div>
+      <div class="bottom" id="jobBottom"></div>
+    </section>
+
+    <!-- ============ CarFix is calling (contract section 9) ============ -->
+    <section class="ring" id="ring" role="alertdialog" aria-labelledby="ringTitle" aria-describedby="ringWhy" hidden>
+      <div class="ring-who">
+        <span class="calling-mark ringing"><span class="mark big" data-icon="car" data-size="44"></span></span>
+        <b id="ringTitle">CarFix</b>
+        <span>is calling</span>
+        <span class="ring-when" id="ringWhy"></span>
+      </div>
+      <p class="fine center">Answer to hear the news, ask anything, or change your booking.</p>
+      <div class="ring-actions">
+        <button type="button" class="ctl" id="ringDecline"><span class="ctl-btn red" data-icon="hangup" data-size="28"></span><span>Decline</span></button>
+        <button type="button" class="ctl" id="ringAnswer"><span class="ctl-btn green" data-icon="phone" data-size="28"></span><span>Answer</span></button>
+      </div>
+    </section>
+
+    <!-- the demo UPI sheet -->
+    <div class="sheet-wrap" id="sheet" hidden></div>
+
+    <p class="notice" id="notice" role="status" hidden></p>
   </main>
 </body>
 </html>
