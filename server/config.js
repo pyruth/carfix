@@ -87,6 +87,12 @@ const config = {
   maxListenSec: num('MAX_LISTEN_SEC_PER_CALL', EVENT ? 300 : 120), // Sarvam listening per call; then the browser's voice
   logTurns: process.env.LOG_TURNS ? /^(1|true|yes)$/i.test(process.env.LOG_TURNS) : process.env.NODE_ENV !== 'production',
 
+  // On demand (server/ondemand/). Every dispatch wait (waves, the pick window, bot
+  // answers) is divided by this: 6 runs the whole demo in about 3 minutes.
+  odDemoSpeed: Math.max(1, num('CARFIX_OD_DEMO_SPEED', 1)),
+  // POST /api/od/dev/replay and the screens' ?fixture= (off in production unless set to on).
+  odDevTools: /^(1|true|yes|on)$/i.test(str('CARFIX_OD_DEV_TOOLS', process.env.NODE_ENV === 'production' ? 'off' : 'on')),
+
   // Bookings, customers and call history. A file on disk; ':memory:' keeps nothing.
   databaseFile: str('DATABASE_FILE', path.join(__dirname, '..', 'db', 'carfix.sqlite')),
   // The service desk and mechanic screens ask for this. Empty: open (only for your own machine).

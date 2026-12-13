@@ -1,0 +1,199 @@
+{
+  "id": "fx-no_partner",
+  "ref": "CF-1666",
+  "version": 5,
+  "service": "battery",
+  "state": "no_partner",
+  "customer": {
+    "id": "cust-demo",
+    "phone": "+91 90000 00001",
+    "name": "Demo customer"
+  },
+  "car": {
+    "carId": "hyundai-creta",
+    "name": "Hyundai Creta",
+    "segment": "suv",
+    "fuel": "diesel",
+    "year": 2022
+  },
+  "location": {
+    "lat": 12.8452,
+    "lng": 77.6602,
+    "accuracyM": 22,
+    "address": "Electronic City Phase 1",
+    "landmark": "Near the main bus stop",
+    "via": "web"
+  },
+  "safety": {
+    "asked": false,
+    "safe": null
+  },
+  "details": {
+    "spec": "65Ah",
+    "tier": "standard",
+    "symptoms": "Slow to start in the morning"
+  },
+  "options": [
+    {
+      "id": "bat-65Ah-budget",
+      "title": "Livguard 65Ah, 2-year warranty",
+      "brand": "Livguard",
+      "warrantyYears": 2,
+      "lines": [
+        {
+          "name": "Livguard 65Ah battery",
+          "pricePaise": 780000
+        },
+        {
+          "name": "Old battery credit",
+          "pricePaise": -100000
+        }
+      ],
+      "totalPaise": 680000,
+      "payNowPaise": 680000,
+      "note": "Fitting included; we take the old battery"
+    },
+    {
+      "id": "bat-65Ah-standard",
+      "title": "Exide 65Ah, 3-year warranty",
+      "brand": "Exide",
+      "warrantyYears": 3,
+      "lines": [
+        {
+          "name": "Exide 65Ah battery",
+          "pricePaise": 880000
+        },
+        {
+          "name": "Old battery credit",
+          "pricePaise": -100000
+        }
+      ],
+      "totalPaise": 780000,
+      "payNowPaise": 780000,
+      "note": "Fitting included; we take the old battery"
+    },
+    {
+      "id": "bat-65Ah-premium",
+      "title": "Amaron 65Ah, 4-year warranty",
+      "brand": "Amaron",
+      "warrantyYears": 4,
+      "lines": [
+        {
+          "name": "Amaron 65Ah battery",
+          "pricePaise": 1020000
+        },
+        {
+          "name": "Old battery credit",
+          "pricePaise": -100000
+        }
+      ],
+      "totalPaise": 920000,
+      "payNowPaise": 920000,
+      "note": "Fitting included; we take the old battery"
+    }
+  ],
+  "chosenOptionId": "bat-65Ah-standard",
+  "pick": {
+    "onScreen": false,
+    "reason": null,
+    "shownAt": null,
+    "heardTries": 1,
+    "via": "voice"
+  },
+  "payment": {
+    "mode": "full",
+    "amountPaise": 780000,
+    "status": "paid",
+    "ref": "DEMO-UPI-7802"
+  },
+  "dispatch": {
+    "rule": "nearest",
+    "round": 1,
+    "wave": 3,
+    "startedAt": "2026-12-13T05:01:41.000Z",
+    "waves": [
+      {
+        "n": 1,
+        "radiusKm": 3,
+        "asked": 0,
+        "startedAt": "2026-12-13T05:01:41.000Z",
+        "endedAt": "2026-12-13T05:01:50.000Z"
+      },
+      {
+        "n": 2,
+        "radiusKm": 6,
+        "asked": 0,
+        "startedAt": "2026-12-13T05:01:50.000Z",
+        "endedAt": "2026-12-13T05:01:59.000Z"
+      },
+      {
+        "n": 3,
+        "radiusKm": 10,
+        "asked": 0,
+        "startedAt": "2026-12-13T05:01:59.000Z",
+        "endedAt": "2026-12-13T05:02:08.000Z"
+      }
+    ],
+    "offers": [],
+    "assignedPartnerId": null,
+    "excludedPartnerIds": [],
+    "scoreBreakdown": null
+  },
+  "partner": null,
+  "rings": [
+    {
+      "id": "rg-1",
+      "reasons": [
+        "no_partner"
+      ],
+      "state": "ringing",
+      "at": "2026-12-13T05:02:08.000Z",
+      "endedAt": null,
+      "callId": null
+    }
+  ],
+  "cancel": null,
+  "otp": {
+    "start": null
+  },
+  "extras": [],
+  "flags": [
+    {
+      "reason": "no_partner",
+      "at": "2026-12-13T05:02:08.000Z"
+    }
+  ],
+  "timeline": [
+    {
+      "state": "draft",
+      "at": "2026-12-13T05:00:00.000Z",
+      "by": "customer"
+    },
+    {
+      "state": "quoted",
+      "at": "2026-12-13T05:01:20.000Z",
+      "by": "agent"
+    },
+    {
+      "state": "paid",
+      "at": "2026-12-13T05:01:40.000Z",
+      "by": "customer"
+    },
+    {
+      "state": "dispatching",
+      "at": "2026-12-13T05:01:41.000Z",
+      "by": "system"
+    },
+    {
+      "state": "no_partner",
+      "at": "2026-12-13T05:02:08.000Z",
+      "by": "system"
+    }
+  ],
+  "callId": "call-fx-battery-quoted",
+  "callIds": [
+    "call-fx-battery-quoted"
+  ],
+  "createdAt": "2026-12-13T05:00:00.000Z",
+  "updatedAt": "2026-12-13T05:02:08.000Z"
+}

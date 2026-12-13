@@ -66,6 +66,26 @@ const SCHEMA = `
     data TEXT NOT NULL,
     created_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS od_jobs (
+    id TEXT PRIMARY KEY,
+    state TEXT NOT NULL,
+    service TEXT NOT NULL,
+    partner_id TEXT,
+    data TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS od_jobs_by_state ON od_jobs (state, updated_at);
+  CREATE INDEX IF NOT EXISTS od_jobs_by_partner ON od_jobs (partner_id);
+  CREATE TABLE IF NOT EXISTS od_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT,
+    type TEXT NOT NULL,
+    data TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS od_events_by_job ON od_events (job_id, id);
+  CREATE INDEX IF NOT EXISTS od_events_by_time ON od_events (at);
   CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     data TEXT NOT NULL,

@@ -1,0 +1,23 @@
+[
+  "draft",
+  "quoted",
+  "quoted-onscreen",
+  "cancelled",
+  "paid",
+  "dispatching",
+  "assigned",
+  "assigned-ringing",
+  "en_route",
+  "late",
+  "arrived",
+  "started",
+  "completed",
+  "rated",
+  "partner_cancelled",
+  "breakdown-quoted",
+  "flagged",
+  "extra_pending",
+  "battery-quoted",
+  "no_partner",
+  "refunded"
+]

@@ -1,0 +1,1158 @@
+{
+  "summaries": [
+    {
+      "callId": "call-fx-draft",
+      "jobId": "fx-assigned",
+      "service": "wash",
+      "lang": "en",
+      "kind": "booking",
+      "ringReasons": null,
+      "startedAt": "2026-12-13T06:00:00.000Z",
+      "endedAt": "2026-12-13T06:01:36.000Z",
+      "seconds": 96,
+      "outcome": "paid",
+      "turns": {
+        "caller": 2,
+        "rules": 2,
+        "claude": 0,
+        "unclear": 0
+      },
+      "fallbackReplies": 0,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": null,
+      "claudeTimeouts": 0,
+      "sttFailures": 0,
+      "browserSpeech": false,
+      "reconnects": 0,
+      "firstWordMs": {
+        "median": 820,
+        "p95": 1240
+      },
+      "handover": null,
+      "missed": [],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "Hi, this is CarFix. I can see your Swift. Is it a wash today?",
+          "en": null
+        },
+        {
+          "who": "caller",
+          "text": "Yes, a wash please.",
+          "en": null,
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Foam wash ₹299, about 30 minutes. Inside and outside ₹499, an hour. Or deep clean ₹1,299, two and a half hours. Which one?",
+          "en": null
+        },
+        {
+          "who": "caller",
+          "text": "The second one.",
+          "en": null,
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Inside and outside, ₹499. Tap Pay on your screen when you're ready.",
+          "en": null
+        },
+        {
+          "who": "agent",
+          "text": "Booked. Ravi is on the way, about 2 minutes from you. You'll see it on your screen too.",
+          "en": null
+        }
+      ],
+      "promptVersion": "b7e4c210",
+      "booked": true,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 0,
+          "input": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "output": 0
+        },
+        "listenSec": 52.8,
+        "spoken": {
+          "bulbul:v4-flash": 539
+        }
+      },
+      "cost": {
+        "claude": 0,
+        "claudeParts": {
+          "input": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "output": 0
+        },
+        "listening": 0.44,
+        "speaking": 1.078,
+        "total": 1.518
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "rules",
+            "endpointMs": 378,
+            "conductorMs": 15,
+            "firstAudioMs": 465,
+            "deliveryMs": 170,
+            "totalMs": 917
+          },
+          {
+            "turnSeq": 2,
+            "lane": "rules",
+            "endpointMs": 392,
+            "conductorMs": 32,
+            "firstAudioMs": 488,
+            "deliveryMs": 171,
+            "totalMs": 1051
+          }
+        ],
+        "medianMs": 917,
+        "p90Ms": 1051
+      }
+    },
+    {
+      "callId": "call-od-sample-2",
+      "jobId": "od-sample-2",
+      "service": "battery",
+      "lang": "hi",
+      "kind": "booking",
+      "ringReasons": null,
+      "startedAt": "2026-12-13T06:12:00.000Z",
+      "endedAt": "2026-12-13T06:14:31.000Z",
+      "seconds": 151,
+      "outcome": "paid",
+      "turns": {
+        "caller": 3,
+        "rules": 1,
+        "claude": 0,
+        "unclear": 2
+      },
+      "fallbackReplies": 1,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": "not_understood",
+      "claudeTimeouts": 2,
+      "sttFailures": 0,
+      "browserSpeech": false,
+      "reconnects": 0,
+      "firstWordMs": {
+        "median": 1900,
+        "p95": 3400
+      },
+      "handover": null,
+      "missed": [
+        {
+          "text": "वो बीच वाली।",
+          "lang": "hi",
+          "stage": "pick",
+          "at": "2026-12-13T06:12:20.000Z"
+        },
+        {
+          "text": "बीच वाली दे दो।",
+          "lang": "hi",
+          "stage": "pick",
+          "at": "2026-12-13T06:12:20.000Z"
+        }
+      ],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "नमस्ते, यह CarFix है। आपकी Creta की बैटरी बदलनी है?",
+          "en": "Hello, this is CarFix. Is it a battery change for your Creta?"
+        },
+        {
+          "who": "caller",
+          "text": "हाँ, गाड़ी स्टार्ट नहीं हो रही।",
+          "en": "Yes, the car isn't starting.",
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Livguard ₹6,800, दो साल की वारंटी। Exide ₹7,800, तीन साल। Amaron ₹9,200, चार साल। पुरानी बैटरी के ₹1,000 कम कर दिए हैं, और फिटिंग शामिल है। कौन सी चाहिए?",
+          "en": "Livguard ₹6,800, 2-year warranty. Exide ₹7,800, 3 years. Amaron ₹9,200, 4 years. That is after ₹1,000 off for the old battery, and fitting is included. Which one?"
+        },
+        {
+          "who": "caller",
+          "text": "वो बीच वाली।",
+          "en": "The middle one.",
+          "lane": null
+        },
+        {
+          "who": "agent",
+          "text": "माफ़ कीजिए, कौन सी? Livguard, Exide या Amaron?",
+          "en": "Sorry, which one? Livguard, Exide or Amaron?"
+        },
+        {
+          "who": "caller",
+          "text": "बीच वाली दे दो।",
+          "en": "Give me the middle one.",
+          "lane": null
+        },
+        {
+          "who": "agent",
+          "text": "मैंने विकल्प आपकी स्क्रीन पर डाल दिए हैं। किसी एक पर टैप करें, या बस बता दें।",
+          "en": "I've put the options on your screen. Tap one, or just tell me."
+        },
+        {
+          "who": "screen",
+          "text": "Tapped: Exide 65Ah, 3-year warranty",
+          "en": null
+        },
+        {
+          "who": "agent",
+          "text": "Exide, ₹7,800. स्क्रीन पर Pay दबाइए।",
+          "en": "Exide, ₹7,800. Press Pay on your screen."
+        }
+      ],
+      "promptVersion": "b7e4c210",
+      "booked": true,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 3,
+          "input": 828,
+          "cacheRead": 2480,
+          "cacheWrite": 1240,
+          "output": 144
+        },
+        "listenSec": 83.1,
+        "spoken": {
+          "bulbul:v4-flash": 581
+        }
+      },
+      "cost": {
+        "claude": 0.0294,
+        "claudeParts": {
+          "input": 0.0073,
+          "cacheRead": 0.0022,
+          "cacheWrite": 0.0136,
+          "output": 0.0063
+        },
+        "listening": 0.6925,
+        "speaking": 1.162,
+        "total": 1.8839
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "rules",
+            "endpointMs": 558,
+            "conductorMs": 16,
+            "firstAudioMs": 373,
+            "deliveryMs": 196,
+            "totalMs": 1514
+          },
+          {
+            "turnSeq": 2,
+            "lane": null,
+            "endpointMs": 517,
+            "conductorMs": 986,
+            "firstAudioMs": 1424,
+            "deliveryMs": 160,
+            "totalMs": 2101
+          },
+          {
+            "turnSeq": 3,
+            "lane": null,
+            "endpointMs": 594,
+            "conductorMs": 2192,
+            "firstAudioMs": 2484,
+            "deliveryMs": 167,
+            "totalMs": 3245
+          }
+        ],
+        "medianMs": 2101,
+        "p90Ms": 3245
+      }
+    },
+    {
+      "callId": "call-fx-flagged",
+      "jobId": "fx-flagged",
+      "service": "breakdown",
+      "lang": "ta",
+      "kind": "booking",
+      "ringReasons": null,
+      "startedAt": "2026-12-13T06:20:00.000Z",
+      "endedAt": "2026-12-13T06:20:34.000Z",
+      "seconds": 34,
+      "outcome": "handover",
+      "turns": {
+        "caller": 1,
+        "rules": 1,
+        "claude": 0,
+        "unclear": 0
+      },
+      "fallbackReplies": 0,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": null,
+      "claudeTimeouts": 0,
+      "sttFailures": 0,
+      "browserSpeech": false,
+      "reconnects": 0,
+      "firstWordMs": {
+        "median": 700,
+        "p95": 900
+      },
+      "handover": {
+        "reason": "safety"
+      },
+      "missed": [],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "வணக்கம், இது CarFix. நீங்க பாதுகாப்பான இடத்துல இருக்கீங்களா?",
+          "en": "Hello, this is CarFix. Are you somewhere safe?"
+        },
+        {
+          "who": "caller",
+          "text": "இல்ல, flyover மேல வண்டி நின்னுடுச்சு.",
+          "en": "No, the car stopped on the flyover.",
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "உங்களை எங்கள் குழுவில் ஒருவரிடம் இணைக்கிறேன். லைனிலேயே இருங்க.",
+          "en": "I'm connecting you to someone from our team. Stay on the line."
+        }
+      ],
+      "promptVersion": "b7e4c210",
+      "booked": false,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 1,
+          "input": 309,
+          "cacheRead": 0,
+          "cacheWrite": 1240,
+          "output": 50
+        },
+        "listenSec": 18.7,
+        "spoken": {
+          "bulbul:v3": 195
+        }
+      },
+      "cost": {
+        "claude": 0.0186,
+        "claudeParts": {
+          "input": 0.0027,
+          "cacheRead": 0,
+          "cacheWrite": 0.0136,
+          "output": 0.0022
+        },
+        "listening": 0.1558,
+        "speaking": 0.585,
+        "total": 0.7594
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "rules",
+            "endpointMs": 499,
+            "conductorMs": 26,
+            "firstAudioMs": 523,
+            "deliveryMs": 226,
+            "totalMs": 974
+          }
+        ],
+        "medianMs": 974,
+        "p90Ms": 974
+      }
+    },
+    {
+      "callId": "call-od-sample-4",
+      "jobId": "od-sample-4",
+      "service": "wash",
+      "lang": "kn",
+      "kind": "booking",
+      "ringReasons": null,
+      "startedAt": "2026-12-13T06:31:00.000Z",
+      "endedAt": "2026-12-13T06:32:14.000Z",
+      "seconds": 74,
+      "outcome": "dropped",
+      "turns": {
+        "caller": 1,
+        "rules": 1,
+        "claude": 0,
+        "unclear": 0
+      },
+      "fallbackReplies": 0,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": "weak_connection",
+      "claudeTimeouts": 0,
+      "sttFailures": 2,
+      "browserSpeech": true,
+      "reconnects": 2,
+      "firstWordMs": {
+        "median": 1100,
+        "p95": 2200
+      },
+      "handover": null,
+      "missed": [],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "ನಮಸ್ಕಾರ, ಇದು CarFix. ಇವತ್ತು ವಾಶ್ ಬೇಕಾ?",
+          "en": "Hello, this is CarFix. Do you want a wash today?"
+        },
+        {
+          "who": "caller",
+          "text": "ಹೌದು.",
+          "en": "Yes.",
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Foam wash ₹299, ಸುಮಾರು 30 ನಿಮಿಷ. Inside and outside ₹499, ಒಂದು ಗಂಟೆ. Deep clean ₹1,299, ಎರಡೂವರೆ ಗಂಟೆ. ಯಾವುದು ಬೇಕು?",
+          "en": "Foam wash ₹299, about 30 minutes. Inside and outside ₹499, an hour. Deep clean ₹1,299, two and a half hours. Which one?"
+        },
+        {
+          "who": "agent",
+          "text": "ಆಯ್ಕೆಗಳನ್ನು ನಿಮ್ಮ ಸ್ಕ್ರೀನ್‌ಗೆ ಕಳುಹಿಸಿದ್ದೇನೆ. ಒಂದನ್ನು ಟ್ಯಾಪ್ ಮಾಡಿ, ಅಥವಾ ಹೇಳಿ.",
+          "en": "I've sent the options to your screen. Tap one, or tell me."
+        }
+      ],
+      "promptVersion": "b7e4c210",
+      "booked": false,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 1,
+          "input": 232,
+          "cacheRead": 0,
+          "cacheWrite": 1240,
+          "output": 39
+        },
+        "listenSec": 18.5,
+        "spoken": {
+          "bulbul:v4-flash": 365
+        }
+      },
+      "cost": {
+        "claude": 0.0174,
+        "claudeParts": {
+          "input": 0.002,
+          "cacheRead": 0,
+          "cacheWrite": 0.0136,
+          "output": 0.0017
+        },
+        "listening": 0.1542,
+        "speaking": 0.73,
+        "total": 0.9016
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "rules",
+            "endpointMs": 565,
+            "conductorMs": 19,
+            "firstAudioMs": 319,
+            "deliveryMs": 135,
+            "totalMs": 1060
+          }
+        ],
+        "medianMs": 1060,
+        "p90Ms": 1060
+      }
+    },
+    {
+      "callId": "call-od-sample-5",
+      "jobId": "fx-en_route",
+      "service": "wash",
+      "lang": "te",
+      "kind": "status",
+      "ringReasons": null,
+      "startedAt": "2026-12-13T06:40:00.000Z",
+      "endedAt": "2026-12-13T06:40:41.000Z",
+      "seconds": 41,
+      "outcome": "status_given",
+      "turns": {
+        "caller": 1,
+        "rules": 0,
+        "claude": 1,
+        "unclear": 0
+      },
+      "fallbackReplies": 0,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": null,
+      "claudeTimeouts": 0,
+      "sttFailures": 0,
+      "browserSpeech": false,
+      "reconnects": 0,
+      "firstWordMs": {
+        "median": 2600,
+        "p95": 3100
+      },
+      "handover": null,
+      "missed": [],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "నమస్కారం, ఇది CarFix. Ravi దారిలో ఉన్నారు, సుమారు 2 నిమిషాల్లో వస్తారు.",
+          "en": "Hello, this is CarFix. Ravi is on the way and will reach you in about 2 minutes."
+        },
+        {
+          "who": "caller",
+          "text": "ఇంకా ఎంత సేపు పడుతుంది?",
+          "en": "How much longer will it take?",
+          "lane": "claude"
+        },
+        {
+          "who": "agent",
+          "text": "సుమారు 2 నిమిషాలు.",
+          "en": "About 2 minutes."
+        }
+      ],
+      "promptVersion": "421311be",
+      "booked": false,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 2,
+          "input": 480,
+          "cacheRead": 1240,
+          "cacheWrite": 1240,
+          "output": 74
+        },
+        "listenSec": 22.6,
+        "spoken": {
+          "bulbul:v4-flash": 142
+        }
+      },
+      "cost": {
+        "claude": 0.0222,
+        "claudeParts": {
+          "input": 0.0042,
+          "cacheRead": 0.0011,
+          "cacheWrite": 0.0136,
+          "output": 0.0033
+        },
+        "listening": 0.1883,
+        "speaking": 0.284,
+        "total": 0.4945
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "claude",
+            "endpointMs": 599,
+            "conductorMs": 1068,
+            "firstAudioMs": 1518,
+            "deliveryMs": 222,
+            "totalMs": 2470
+          }
+        ],
+        "medianMs": 2470,
+        "p90Ms": 2470
+      }
+    },
+    {
+      "callId": "call-fx-refunded-ring",
+      "jobId": "fx-refunded",
+      "service": "battery",
+      "lang": "en",
+      "kind": "ring",
+      "ringReasons": [
+        "no_partner"
+      ],
+      "startedAt": "2026-12-13T06:52:00.000Z",
+      "endedAt": "2026-12-13T06:52:45.000Z",
+      "seconds": 45,
+      "outcome": "cancelled",
+      "turns": {
+        "caller": 2,
+        "rules": 2,
+        "claude": 0,
+        "unclear": 0
+      },
+      "fallbackReplies": 0,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": null,
+      "claudeTimeouts": 0,
+      "sttFailures": 0,
+      "browserSpeech": false,
+      "reconnects": 0,
+      "firstWordMs": {
+        "median": 760,
+        "p95": 1010
+      },
+      "handover": null,
+      "missed": [],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "Hi, this is CarFix about your battery. I'm sorry, no mechanic near you has that battery free right now. I can keep trying, or cancel and refund your ₹7,800. What would you like?",
+          "en": null
+        },
+        {
+          "who": "caller",
+          "text": "Just refund it.",
+          "en": null,
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Cancel the booking and refund ₹7,800?",
+          "en": null
+        },
+        {
+          "who": "caller",
+          "text": "Yes.",
+          "en": null,
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Done. It's cancelled and ₹7,800 is on its way back to you. I'm sorry we couldn't help this time.",
+          "en": null
+        }
+      ],
+      "promptVersion": "421311be",
+      "booked": false,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 0,
+          "input": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "output": 0
+        },
+        "listenSec": 24.8,
+        "spoken": {
+          "bulbul:v4-flash": 496
+        }
+      },
+      "cost": {
+        "claude": 0,
+        "claudeParts": {
+          "input": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "output": 0
+        },
+        "listening": 0.2067,
+        "speaking": 0.992,
+        "total": 1.1987
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "rules",
+            "endpointMs": 471,
+            "conductorMs": 24,
+            "firstAudioMs": 394,
+            "deliveryMs": 119,
+            "totalMs": 900
+          },
+          {
+            "turnSeq": 2,
+            "lane": "rules",
+            "endpointMs": 589,
+            "conductorMs": 10,
+            "firstAudioMs": 365,
+            "deliveryMs": 142,
+            "totalMs": 1096
+          }
+        ],
+        "medianMs": 900,
+        "p90Ms": 1096
+      }
+    },
+    {
+      "callId": "call-od-sample-7",
+      "jobId": "od-sample-7",
+      "service": null,
+      "lang": "en",
+      "kind": "booking",
+      "ringReasons": null,
+      "startedAt": "2026-12-13T07:01:00.000Z",
+      "endedAt": "2026-12-13T07:01:38.000Z",
+      "seconds": 38,
+      "outcome": "handover",
+      "turns": {
+        "caller": 2,
+        "rules": 1,
+        "claude": 1,
+        "unclear": 0
+      },
+      "fallbackReplies": 0,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": null,
+      "claudeTimeouts": 0,
+      "sttFailures": 0,
+      "browserSpeech": false,
+      "reconnects": 0,
+      "firstWordMs": {
+        "median": 1300,
+        "p95": 1700
+      },
+      "handover": {
+        "reason": "out_of_scope"
+      },
+      "missed": [],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "Hi, this is CarFix. I can see your City. Is it a wash, a breakdown or a battery today?",
+          "en": null
+        },
+        {
+          "who": "caller",
+          "text": "None of those, the AC isn't cooling.",
+          "en": null,
+          "lane": "claude"
+        },
+        {
+          "who": "agent",
+          "text": "Right now I can book a wash, breakdown help or a battery. For the AC, someone from our team can help. Shall I connect you?",
+          "en": null
+        },
+        {
+          "who": "caller",
+          "text": "Yes please.",
+          "en": null,
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Connecting you now.",
+          "en": null
+        }
+      ],
+      "promptVersion": "421311be",
+      "booked": false,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 1,
+          "input": 273,
+          "cacheRead": 0,
+          "cacheWrite": 1240,
+          "output": 58
+        },
+        "listenSec": 20.9,
+        "spoken": {
+          "bulbul:v4-flash": 363
+        }
+      },
+      "cost": {
+        "claude": 0.0186,
+        "claudeParts": {
+          "input": 0.0024,
+          "cacheRead": 0,
+          "cacheWrite": 0.0136,
+          "output": 0.0026
+        },
+        "listening": 0.1742,
+        "speaking": 0.726,
+        "total": 0.9188
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "claude",
+            "endpointMs": 455,
+            "conductorMs": 774,
+            "firstAudioMs": 1139,
+            "deliveryMs": 133,
+            "totalMs": 1514
+          },
+          {
+            "turnSeq": 2,
+            "lane": "rules",
+            "endpointMs": 404,
+            "conductorMs": 22,
+            "firstAudioMs": 368,
+            "deliveryMs": 170,
+            "totalMs": 942
+          }
+        ],
+        "medianMs": 942,
+        "p90Ms": 1514
+      }
+    },
+    {
+      "callId": "call-fx-partner_cancelled-ring",
+      "jobId": "fx-partner_cancelled",
+      "service": "wash",
+      "lang": "en",
+      "kind": "ring",
+      "ringReasons": [
+        "partner_cancelled",
+        "assigned"
+      ],
+      "startedAt": "2026-12-13T07:10:00.000Z",
+      "endedAt": "2026-12-13T07:10:29.000Z",
+      "seconds": 29,
+      "outcome": "status_given",
+      "turns": {
+        "caller": 1,
+        "rules": 1,
+        "claude": 0,
+        "unclear": 0
+      },
+      "fallbackReplies": 0,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": null,
+      "claudeTimeouts": 0,
+      "sttFailures": 0,
+      "browserSpeech": false,
+      "reconnects": 0,
+      "firstWordMs": {
+        "median": 690,
+        "p95": 880
+      },
+      "handover": null,
+      "missed": [],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "Hi, this is CarFix. I'm sorry, Ravi had to cancel. The good news: Murali is already on the way, about 4 minutes from you.",
+          "en": null
+        },
+        {
+          "who": "caller",
+          "text": "Okay, thanks.",
+          "en": null,
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "You'll see Murali's name and time on your screen. If you need anything, tap Call CarFix.",
+          "en": null
+        }
+      ],
+      "promptVersion": "421311be",
+      "booked": false,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 0,
+          "input": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "output": 0
+        },
+        "listenSec": 16,
+        "spoken": {
+          "bulbul:v4-flash": 334
+        }
+      },
+      "cost": {
+        "claude": 0,
+        "claudeParts": {
+          "input": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "output": 0
+        },
+        "listening": 0.1333,
+        "speaking": 0.668,
+        "total": 0.8013
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "rules",
+            "endpointMs": 588,
+            "conductorMs": 23,
+            "firstAudioMs": 507,
+            "deliveryMs": 185,
+            "totalMs": 985
+          }
+        ],
+        "medianMs": 985,
+        "p90Ms": 985
+      }
+    },
+    {
+      "callId": "call-od-sample-9",
+      "jobId": "od-sample-9",
+      "service": "wash",
+      "lang": "hi",
+      "kind": "booking",
+      "ringReasons": null,
+      "startedAt": "2026-12-13T07:22:00.000Z",
+      "endedAt": "2026-12-13T07:23:28.000Z",
+      "seconds": 88,
+      "outcome": "paid",
+      "turns": {
+        "caller": 2,
+        "rules": 1,
+        "claude": 1,
+        "unclear": 0
+      },
+      "fallbackReplies": 0,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": null,
+      "claudeTimeouts": 0,
+      "sttFailures": 0,
+      "browserSpeech": false,
+      "reconnects": 0,
+      "firstWordMs": {
+        "median": 1050,
+        "p95": 1600
+      },
+      "handover": null,
+      "missed": [],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "Namaste, main CarFix se. Aapki Nexon ke liye wash chahiye, abhi ya aaj baad mein?",
+          "en": "Hello, this is CarFix. A wash for your Nexon, now or later today?"
+        },
+        {
+          "who": "caller",
+          "text": "Haan, abhi wash chahiye.",
+          "en": "Yes, I need a wash now.",
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Foam wash ₹299, lagbhag 30 minute. Andar aur bahar ₹499, ek ghanta. Deep clean ₹1,299. Kaunsa chahiye?",
+          "en": "Foam wash ₹299, about 30 minutes. Inside and outside ₹499, an hour. Deep clean ₹1,299. Which one?"
+        },
+        {
+          "who": "caller",
+          "text": "Doosra wala, andar aur bahar.",
+          "en": "The second one, inside and outside.",
+          "lane": "claude"
+        },
+        {
+          "who": "agent",
+          "text": "Andar aur bahar, ₹499. Screen par Pay dabaiye.",
+          "en": "Inside and outside, ₹499. Press Pay on your screen."
+        },
+        {
+          "who": "agent",
+          "text": "Booking ho gayi. Suresh aa rahe hain, lagbhag 6 minute.",
+          "en": "Booked. Suresh is on the way, about 6 minutes."
+        }
+      ],
+      "promptVersion": "421311be",
+      "booked": true,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 2,
+          "input": 538,
+          "cacheRead": 1240,
+          "cacheWrite": 1240,
+          "output": 90
+        },
+        "listenSec": 48.4,
+        "spoken": {
+          "bulbul:v4-flash": 365
+        }
+      },
+      "cost": {
+        "claude": 0.0234,
+        "claudeParts": {
+          "input": 0.0047,
+          "cacheRead": 0.0011,
+          "cacheWrite": 0.0136,
+          "output": 0.004
+        },
+        "listening": 0.4033,
+        "speaking": 0.73,
+        "total": 1.1568
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "rules",
+            "endpointMs": 452,
+            "conductorMs": 30,
+            "firstAudioMs": 534,
+            "deliveryMs": 150,
+            "totalMs": 1093
+          },
+          {
+            "turnSeq": 2,
+            "lane": "claude",
+            "endpointMs": 521,
+            "conductorMs": 838,
+            "firstAudioMs": 1251,
+            "deliveryMs": 143,
+            "totalMs": 1915
+          }
+        ],
+        "medianMs": 1093,
+        "p90Ms": 1915
+      }
+    },
+    {
+      "callId": "call-od-sample-10",
+      "jobId": "od-sample-10",
+      "service": "breakdown",
+      "lang": "en",
+      "kind": "booking",
+      "ringReasons": null,
+      "startedAt": "2026-12-13T07:35:00.000Z",
+      "endedAt": "2026-12-13T07:36:52.000Z",
+      "seconds": 112,
+      "outcome": "paid",
+      "turns": {
+        "caller": 3,
+        "rules": 3,
+        "claude": 0,
+        "unclear": 0
+      },
+      "fallbackReplies": 0,
+      "sayAgain": 0,
+      "silences": 0,
+      "screenBackup": null,
+      "claudeTimeouts": 0,
+      "sttFailures": 0,
+      "browserSpeech": false,
+      "reconnects": 0,
+      "firstWordMs": {
+        "median": 1200,
+        "p95": 2100
+      },
+      "handover": null,
+      "missed": [],
+      "transcript": [
+        {
+          "who": "agent",
+          "text": "Hi, this is CarFix. First, are you somewhere safe, away from traffic?"
+        },
+        {
+          "who": "caller",
+          "text": "Yeah I have pulled over by the side, it is fine.",
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "What happened? Won't start, a flat tyre, locked out, out of fuel, or does it need towing?"
+        },
+        {
+          "who": "caller",
+          "text": "Flat tyre.",
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Fitting your spare is ₹399. You pay the ₹199 visit fee now. Shall I book it?"
+        },
+        {
+          "who": "caller",
+          "text": "Yes, book it.",
+          "lane": "rules"
+        },
+        {
+          "who": "agent",
+          "text": "Fitting your spare, ₹199 visit fee now. Tap Pay on your screen."
+        },
+        {
+          "who": "agent",
+          "text": "Booked. Imran is on the way, about 9 minutes."
+        }
+      ],
+      "promptVersion": "421311be",
+      "booked": true,
+      "usage": {
+        "claude": {
+          "model": "claude-haiku-5-5",
+          "calls": 1,
+          "input": 226,
+          "cacheRead": 0,
+          "cacheWrite": 1240,
+          "output": 41
+        },
+        "listenSec": 61.6,
+        "spoken": {
+          "bulbul:v4-flash": 434
+        }
+      },
+      "cost": {
+        "claude": 0.0174,
+        "claudeParts": {
+          "input": 0.002,
+          "cacheRead": 0,
+          "cacheWrite": 0.0136,
+          "output": 0.0018
+        },
+        "listening": 0.5133,
+        "speaking": 0.868,
+        "total": 1.3988
+      },
+      "delays": {
+        "turns": [
+          {
+            "turnSeq": 1,
+            "lane": "rules",
+            "endpointMs": 550,
+            "conductorMs": 36,
+            "firstAudioMs": 325,
+            "deliveryMs": 213,
+            "totalMs": 1144
+          },
+          {
+            "turnSeq": 2,
+            "lane": "claude",
+            "endpointMs": 306,
+            "conductorMs": 955,
+            "firstAudioMs": 1255,
+            "deliveryMs": 102,
+            "totalMs": 1663
+          },
+          {
+            "turnSeq": 3,
+            "lane": "rules",
+            "endpointMs": 619,
+            "conductorMs": 15,
+            "firstAudioMs": 439,
+            "deliveryMs": 112,
+            "totalMs": 1170
+          }
+        ],
+        "medianMs": 1170,
+        "p90Ms": 1663
+      }
+    }
+  ],
+  "lessons": [
+    {
+      "id": "ls-1",
+      "callId": "call-od-sample-2",
+      "text": "Add \"बीच वाली\" / \"beech wali\" (\"the middle one\") to the Hindi pick words for three options.",
+      "tag": "rules_words",
+      "by": "Meena",
+      "at": "2026-12-13T07:30:00.000Z",
+      "fixed": false
+    },
+    {
+      "id": "ls-2",
+      "callId": "call-od-sample-5",
+      "text": "Answer \"how much longer\" from the job with the rules, without waiting for Claude.",
+      "tag": "speed",
+      "by": "Meena",
+      "at": "2026-12-13T07:32:00.000Z",
+      "fixed": false
+    }
+  ]
+}

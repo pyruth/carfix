@@ -1,0 +1,5 @@
+/* W5 owns this file. Stub styles only. */
+:root { color-scheme: light dark; --bg: #f6f4ef; --ink: #15181c; }
+@media (prefers-color-scheme: dark) { :root { --bg: #15181c; --ink: #f6f4ef; } }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+.partner { max-width: 420px; margin: 0 auto; padding: 24px 16px; }

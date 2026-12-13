@@ -3,7 +3,8 @@
 
   Sign in as yourself (your own CarFix email and password) -> the rail on the
   left (pages, counts, the assistant today, your status) -> the page from the
-  address (#needs, #call/<id>, #live, #bookings, #notserv, #calls,
+  address (#voiceai, the default; #ondemand; and, not in the rail any more
+  but still working: #needs, #call/<id>, #live, #bookings, #notserv, #calls,
   #analytics, #ai, #team).
 
   The server only says "something changed" (server-sent events); the desk
@@ -21,39 +22,59 @@ import { staffSignIn, staffSignOut, staffResume, staffHeaders, staffQuery, forge
 import './desk/needs.js';
 import './desk/ops.js';
 import './desk/insights.js';
+import './desk/ondemand.js';
+import './desk/voiceai.js';
 
 const POLL_MS = 10_000;
+// hidden: out of the rail for the Voice AI pitch; the page and its address still work.
 const NAV = [
   [
-    { id: 'needs', text: 'Needs you', icon: 'headset' },
-    { id: 'live', text: 'Live calls', icon: 'phone' },
-    { id: 'bookings', text: 'Bookings', icon: 'cal' },
-    { id: 'notserv', text: 'Not serviceable', icon: 'pinOff' },
-    { id: 'calls', text: 'All calls', icon: 'history' },
+    { id: 'voiceai', text: 'Voice AI', icon: 'speak' },
+    { id: 'ondemand', text: 'On demand', icon: 'wrench' },
+    { id: 'needs', text: 'Needs you', icon: 'headset', hidden: true },
+    { id: 'live', text: 'Live calls', icon: 'phone', hidden: true },
+    { id: 'bookings', text: 'Bookings', icon: 'cal', hidden: true },
+    { id: 'notserv', text: 'Not serviceable', icon: 'pinOff', hidden: true },
+    { id: 'calls', text: 'All calls', icon: 'history', hidden: true },
   ],
   [
-    { id: 'analytics', text: 'Analytics', icon: 'chart' },
-    { id: 'ai', text: 'AI and cost', icon: 'chip' },
+    { id: 'analytics', text: 'Analytics', icon: 'chart', hidden: true },
+    { id: 'ai', text: 'AI and cost', icon: 'chip', hidden: true },
   ],
-  [{ id: 'team', text: 'Team', icon: 'users' }],
+  [{ id: 'team', text: 'Team', icon: 'users', hidden: true }],
 ];
 const HEADS = ['', 'Insights', 'People'];
+const DEFAULT_PAGE = 'voiceai';
 const PAGE_OF = { call: 'needs' }; // which rail item a page belongs to
 
 /* ---------- signing in ---------- */
 
-const signin = { email: '', available: true, busy: false, error: '' };
+// mode: 'email' with Supabase accounts; otherwise 'passcode': pick your name, type the team passcode.
+const signin = { email: '', available: true, busy: false, error: '', mode: null, people: [], open: false };
 
-function showSignIn(message = '') {
+async function loadSignInMode() {
+  try {
+    const c = await (await fetch('/api/config', { cache: 'no-store' })).json();
+    signin.mode = c.staffAuth === 'email' ? 'email' : 'passcode';
+    signin.open = c.staffAuth === 'open';
+    signin.people = Array.isArray(c.deskPeople) ? c.deskPeople : [];
+  } catch {
+    signin.mode = 'email';
+  }
+}
+
+async function showSignIn(message = '') {
   $('app').hidden = true;
   $('signin').hidden = false;
   stopLive();
   hangUpLine();
   if (message) signin.error = message;
+  if (!signin.mode) await loadSignInMode();
   drawSignIn();
 }
 
 function drawSignIn() {
+  if (signin.mode === 'passcode' && signin.people.length) return drawPasscodeSignIn();
   const email = h('input', { class: 'input', type: 'email', id: 'email', autocomplete: 'username', maxlength: 200, required: true, value: signin.email, placeholder: 'you@carfix.in' });
   const pass = h('input', { class: 'input', type: 'password', id: 'pass', autocomplete: 'current-password', maxlength: 200, required: true });
   const sw = h('button', {
@@ -90,12 +111,59 @@ function drawSignIn() {
   (signin.email ? pass : email).focus();
 }
 
-async function doSignIn(e, email, password) {
+/** No Supabase (a laptop, a demo): who you are from the team list, and the team passcode. */
+function drawPasscodeSignIn() {
+  if (!signin.people.some((p) => p.email === signin.email)) signin.email = signin.people[0].email;
+  const who = h(
+    'select',
+    { class: 'input', id: 'who', on: { change: (e) => (signin.email = e.target.value) } },
+    ...signin.people.map((p) => h('option', { value: p.email, selected: p.email === signin.email }, `${p.name} · ${p.speaks.join(', ')}`)),
+  );
+  const pass = h('input', { class: 'input', type: 'password', id: 'pass', autocomplete: 'current-password', maxlength: 200, required: true, placeholder: 'Team passcode' });
+  const sw = h('button', {
+    type: 'button',
+    class: 'switch',
+    role: 'switch',
+    'aria-checked': String(signin.available),
+    'aria-label': 'Start as Available',
+    on: {
+      click: () => {
+        signin.available = !signin.available;
+        sw.setAttribute('aria-checked', String(signin.available));
+      },
+    },
+  });
+  const form = h(
+    'form',
+    { class: 'card signin-card', on: { submit: (e) => doSignIn(e, who.value, pass.value, 'passcode') } },
+    h('span', { class: 'mark' }, icon('car', 24)),
+    h('div', {}, h('h1', { text: 'Who’s on the desk?' }), h('p', { class: 'sub' }, 'Pick your name and type the team passcode. Callers on hold are offered to you in your languages.')),
+    h('label', { class: 'field' }, h('span', {}, 'Your name'), who),
+    h('label', { class: 'field' }, h('span', {}, 'Team passcode'), pass),
+    h(
+      'div',
+      { class: 'switch-row' },
+      h('span', {}, h('b', {}, 'Start as Available'), h('small', {}, 'Callers waiting on hold in your languages are offered to you, and you can talk to them here. Use headphones.')),
+      sw,
+    ),
+    signin.error ? h('p', { class: 'form-error', role: 'alert' }, signin.error) : null,
+    btn(signin.busy ? 'Opening…' : 'Open the desk', { type: 'submit', size: 'lg', extra: 'block', disabled: signin.busy }),
+    h(
+      'p',
+      { class: 'muted', style: { 'font-size': '14px' } },
+      signin.open ? 'No passcode is set on this computer, so any passcode opens the desk. Set STAFF_PASSCODE to require one.' : 'Ask the person who runs CarFix for the passcode.',
+    ),
+  );
+  $('signin').replaceChildren(form);
+  pass.focus();
+}
+
+async function doSignIn(e, email, password, mode = 'email') {
   e.preventDefault();
   if (signin.busy) return;
   signin.email = String(email || '').trim();
   if (!signin.email || !password) {
-    signin.error = 'Enter your email and password.';
+    signin.error = mode === 'passcode' ? 'Type the team passcode.' : 'Enter your email and password.';
     return drawSignIn();
   }
   signin.busy = true;
@@ -116,7 +184,7 @@ async function doSignIn(e, email, password) {
     if (signin.available) connectLine();
   } catch (err) {
     signin.busy = false;
-    signin.error = err.status === 403 ? 'This account is for the mechanic app.' : err.message;
+    signin.error = err.status === 403 ? 'This account is for the mechanic app.' : mode === 'passcode' && err.status === 401 ? 'That passcode is not right.' : err.message;
     drawSignIn();
   }
 }
@@ -211,7 +279,7 @@ hooks.refreshData = refresh;
 
 function readRoute() {
   const parts = location.hash.replace(/^#/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  const id = pages.has(parts[0]) ? parts[0] : 'needs';
+  const id = pages.has(parts[0]) ? parts[0] : DEFAULT_PAGE;
   return { page: id, params: parts.slice(1) };
 }
 
@@ -268,15 +336,17 @@ function drawRail() {
   const people = state.data.people.filter((p) => p.state !== 'off');
   const nav = h('div', { class: 'nav' });
   NAV.forEach((group, gi) => {
+    const shown = group.filter((item) => !item.hidden);
+    if (!shown.length) return; // no empty heading
     if (HEADS[gi]) nav.append(h('span', { class: 'label' }, HEADS[gi]));
-    for (const item of group) {
+    for (const item of shown) {
       const current = (PAGE_OF[state.route.page] || state.route.page) === item.id;
       let count = null;
       if (item.id === 'needs') count = n.needs ? h('span', { class: `badge ${n.needsRed ? 'red' : ''} ${n.ringing || fresh.count ? 'ring' : ''}`.trim(), title: fresh.count ? `${fresh.count} new since you looked` : null }, String(n.needs)) : h('span', { class: 'count' }, '0');
       else if (item.id === 'live') count = h('span', { class: 'count' }, n.live ? h('span', { class: 'dot' }) : null, String(n.live));
       else if (item.id === 'team') count = h('span', { class: 'team-dots' }, people.slice(0, 3).map((p) => avatar(p, 24)));
       else if (n[item.id] != null) count = h('span', { class: 'count' }, String(n[item.id]));
-      nav.append(h('a', { href: `#${item.id}`, 'aria-current': current ? 'page' : null }, icon(item.icon, 19), h('span', { class: 'text' }, item.text), count));
+      nav.append(h('a', { href: `#${item.id}`, title: item.text, 'aria-current': current ? 'page' : null }, icon(item.icon, 19), h('span', { class: 'text' }, item.text), count));
     }
   });
   const t = state.data.today;
@@ -334,7 +404,7 @@ function drawRail() {
     h('div', { class: 'brand' }, h('span', { class: 'mark sm' }, icon('car', 19)), h('span', {}, h('b', {}, 'CarFix'), h('span', {}, 'Service desk'))),
     nav,
     todayCard,
-    lineCard(),
+    lineCard() || '', // replaceChildren would print a null as "null"
     bell,
     h('div', { class: 'tools-rel' }, meBtn, menu),
     h('div', { class: 'rail-links' }, h('a', { href: '/', target: '_blank', rel: 'noopener' }, 'Customer app ↗'), h('a', { href: '/mechanic', target: '_blank', rel: 'noopener' }, 'Mechanic app ↗')),

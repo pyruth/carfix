@@ -1,0 +1,547 @@
+{
+  "_note": "SAMPLE DATA ONLY. Invented partners for the prototype. real: true is driven by a person on the partner screen (staffMechanicId is their staff sign-in); the rest are bots (server/ondemand/fleet-sim.js). contracts/ondemand.md section 1.",
+  "version": 1,
+  "partners": [
+    {
+      "id": "p-ravi",
+      "firstName": "Ravi",
+      "real": true,
+      "skills": [
+        "wash",
+        "breakdown",
+        "battery"
+      ],
+      "area": "Koramangala",
+      "home": {
+        "lat": 12.9322,
+        "lng": 77.62702
+      },
+      "rating": 4.7,
+      "jobsDone": 312,
+      "acceptRate": 0.65,
+      "finishRate": 0.9,
+      "batteryStock": [
+        "35Ah",
+        "45Ah"
+      ],
+      "online": true,
+      "staffMechanicId": "m1"
+    },
+    {
+      "id": "p-manjunath",
+      "firstName": "Manjunath",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "Indiranagar",
+      "home": {
+        "lat": 12.97328,
+        "lng": 77.6414
+      },
+      "rating": 4.36,
+      "jobsDone": 491,
+      "acceptRate": 0.81,
+      "finishRate": 0.94,
+      "batteryStock": [
+        "35Ah",
+        "45Ah",
+        "65Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-kavya",
+      "firstName": "Kavya",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "HSR Layout",
+      "home": {
+        "lat": 12.91271,
+        "lng": 77.64822
+      },
+      "rating": 4.75,
+      "jobsDone": 185,
+      "acceptRate": 0.68,
+      "finishRate": 0.96,
+      "batteryStock": [],
+      "online": true
+    },
+    {
+      "id": "p-suresh",
+      "firstName": "Suresh",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "BTM Layout",
+      "home": {
+        "lat": 12.91779,
+        "lng": 77.60742
+      },
+      "rating": 4.65,
+      "jobsDone": 321,
+      "acceptRate": 0.87,
+      "finishRate": 0.97,
+      "batteryStock": [
+        "35Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-imran",
+      "firstName": "Imran",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "Jayanagar",
+      "home": {
+        "lat": 12.92274,
+        "lng": 77.59388
+      },
+      "rating": 4.84,
+      "jobsDone": 453,
+      "acceptRate": 0.78,
+      "finishRate": 0.94,
+      "batteryStock": [],
+      "online": true
+    },
+    {
+      "id": "p-lakshmi",
+      "firstName": "Lakshmi",
+      "real": false,
+      "skills": [
+        "wash",
+        "breakdown",
+        "battery"
+      ],
+      "area": "JP Nagar",
+      "home": {
+        "lat": 12.90877,
+        "lng": 77.58815
+      },
+      "rating": 4.4,
+      "jobsDone": 241,
+      "acceptRate": 0.84,
+      "finishRate": 0.92,
+      "batteryStock": [
+        "35Ah",
+        "45Ah",
+        "65Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-prakash",
+      "firstName": "Prakash",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "Whitefield",
+      "home": {
+        "lat": 12.96772,
+        "lng": 77.74879
+      },
+      "rating": 4.44,
+      "jobsDone": 217,
+      "acceptRate": 0.88,
+      "finishRate": 0.94,
+      "batteryStock": [
+        "45Ah",
+        "65Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-arjun",
+      "firstName": "Arjun",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "Marathahalli",
+      "home": {
+        "lat": 12.96048,
+        "lng": 77.69967
+      },
+      "rating": 4.15,
+      "jobsDone": 204,
+      "acceptRate": 0.75,
+      "finishRate": 0.94,
+      "batteryStock": [],
+      "online": true
+    },
+    {
+      "id": "p-naveen",
+      "firstName": "Naveen",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "Electronic City",
+      "home": {
+        "lat": 12.84473,
+        "lng": 77.65836
+      },
+      "rating": 4.83,
+      "jobsDone": 73,
+      "acceptRate": 0.68,
+      "finishRate": 0.92,
+      "batteryStock": [
+        "35Ah",
+        "45Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-farhan",
+      "firstName": "Farhan",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "Hebbal",
+      "home": {
+        "lat": 13.03679,
+        "lng": 77.59955
+      },
+      "rating": 4.51,
+      "jobsDone": 139,
+      "acceptRate": 0.69,
+      "finishRate": 0.91,
+      "batteryStock": [],
+      "online": true
+    },
+    {
+      "id": "p-divya",
+      "firstName": "Divya",
+      "real": false,
+      "skills": [
+        "wash",
+        "breakdown",
+        "battery"
+      ],
+      "area": "Yelahanka",
+      "home": {
+        "lat": 13.09989,
+        "lng": 77.59584
+      },
+      "rating": 4.37,
+      "jobsDone": 359,
+      "acceptRate": 0.76,
+      "finishRate": 0.91,
+      "batteryStock": [
+        "45Ah",
+        "65Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-ganesh",
+      "firstName": "Ganesh",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "Malleshwaram",
+      "home": {
+        "lat": 13.00554,
+        "lng": 77.56405
+      },
+      "rating": 4.79,
+      "jobsDone": 421,
+      "acceptRate": 0.77,
+      "finishRate": 0.94,
+      "batteryStock": [
+        "35Ah"
+      ],
+      "online": false
+    },
+    {
+      "id": "p-raju",
+      "firstName": "Raju",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "Rajajinagar",
+      "home": {
+        "lat": 12.99103,
+        "lng": 77.55613
+      },
+      "rating": 4.85,
+      "jobsDone": 278,
+      "acceptRate": 0.8,
+      "finishRate": 0.91,
+      "batteryStock": [],
+      "online": true
+    },
+    {
+      "id": "p-santosh",
+      "firstName": "Santosh",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "Basavanagudi",
+      "home": {
+        "lat": 12.94272,
+        "lng": 77.5751
+      },
+      "rating": 4.36,
+      "jobsDone": 275,
+      "acceptRate": 0.83,
+      "finishRate": 0.98,
+      "batteryStock": [
+        "35Ah",
+        "45Ah",
+        "65Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-mohan",
+      "firstName": "Mohan",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "MG Road",
+      "home": {
+        "lat": 12.97327,
+        "lng": 77.60692
+      },
+      "rating": 4.16,
+      "jobsDone": 284,
+      "acceptRate": 0.6,
+      "finishRate": 0.89,
+      "batteryStock": [],
+      "online": true
+    },
+    {
+      "id": "p-kiran",
+      "firstName": "Kiran",
+      "real": false,
+      "skills": [
+        "wash",
+        "breakdown",
+        "battery"
+      ],
+      "area": "Bellandur",
+      "home": {
+        "lat": 12.92898,
+        "lng": 77.67452
+      },
+      "rating": 4.61,
+      "jobsDone": 127,
+      "acceptRate": 0.71,
+      "finishRate": 0.95,
+      "batteryStock": [
+        "35Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-anil",
+      "firstName": "Anil",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "Sarjapur Road",
+      "home": {
+        "lat": 12.89883,
+        "lng": 77.68953
+      },
+      "rating": 4.81,
+      "jobsDone": 574,
+      "acceptRate": 0.86,
+      "finishRate": 0.98,
+      "batteryStock": [
+        "35Ah",
+        "45Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-venkat",
+      "firstName": "Venkat",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "Banashankari",
+      "home": {
+        "lat": 12.92707,
+        "lng": 77.54545
+      },
+      "rating": 4.11,
+      "jobsDone": 189,
+      "acceptRate": 0.58,
+      "finishRate": 0.88,
+      "batteryStock": [],
+      "online": true
+    },
+    {
+      "id": "p-salim",
+      "firstName": "Salim",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "Yeshwanthpur",
+      "home": {
+        "lat": 13.0292,
+        "lng": 77.53839
+      },
+      "rating": 4.69,
+      "jobsDone": 334,
+      "acceptRate": 0.79,
+      "finishRate": 0.91,
+      "batteryStock": [
+        "45Ah",
+        "65Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-harish",
+      "firstName": "Harish",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "KR Puram",
+      "home": {
+        "lat": 13.00989,
+        "lng": 77.69401
+      },
+      "rating": 4.4,
+      "jobsDone": 577,
+      "acceptRate": 0.59,
+      "finishRate": 0.93,
+      "batteryStock": [],
+      "online": false
+    },
+    {
+      "id": "p-deepa",
+      "firstName": "Deepa",
+      "real": false,
+      "skills": [
+        "wash",
+        "breakdown",
+        "battery"
+      ],
+      "area": "Bannerghatta Road",
+      "home": {
+        "lat": 12.88602,
+        "lng": 77.59948
+      },
+      "rating": 4.61,
+      "jobsDone": 593,
+      "acceptRate": 0.56,
+      "finishRate": 0.98,
+      "batteryStock": [
+        "35Ah",
+        "45Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-ramesh",
+      "firstName": "Ramesh",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "Hennur",
+      "home": {
+        "lat": 13.03393,
+        "lng": 77.64281
+      },
+      "rating": 4.55,
+      "jobsDone": 448,
+      "acceptRate": 0.64,
+      "finishRate": 0.9,
+      "batteryStock": [
+        "35Ah",
+        "45Ah",
+        "65Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-babu",
+      "firstName": "Babu",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "Domlur",
+      "home": {
+        "lat": 12.95925,
+        "lng": 77.63909
+      },
+      "rating": 4.14,
+      "jobsDone": 502,
+      "acceptRate": 0.8,
+      "finishRate": 0.96,
+      "batteryStock": [],
+      "online": true
+    },
+    {
+      "id": "p-joseph",
+      "firstName": "Joseph",
+      "real": false,
+      "skills": [
+        "breakdown",
+        "battery"
+      ],
+      "area": "Vijayanagar",
+      "home": {
+        "lat": 12.97189,
+        "lng": 77.5272
+      },
+      "rating": 4.19,
+      "jobsDone": 591,
+      "acceptRate": 0.6,
+      "finishRate": 0.96,
+      "batteryStock": [
+        "35Ah"
+      ],
+      "online": true
+    },
+    {
+      "id": "p-murali",
+      "firstName": "Murali",
+      "real": false,
+      "skills": [
+        "wash"
+      ],
+      "area": "Ejipura",
+      "home": {
+        "lat": 12.94246,
+        "lng": 77.62622
+      },
+      "rating": 4.81,
+      "jobsDone": 557,
+      "acceptRate": 0.9,
+      "finishRate": 0.98,
+      "batteryStock": [],
+      "online": true
+    }
+  ]
+}
