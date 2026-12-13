@@ -277,6 +277,16 @@ const L = {
     ta: 'புக் ஆயிடுச்சு. இப்போ உங்களுக்கு மெக்கானிக்கைத் தேடுறேன்.',
     te: 'బుక్ అయింది. ఇప్పుడు మీకు మెకానిక్‌ని వెతుకుతున్నాను.',
   },
+  priceChosen: {
+    en: (p) => `${p.name} is ${p.price}, all included. Tap Pay on your screen when you're ready.`,
+    hi: (p) => `${p.name} ${p.price} का है, सब कुछ शामिल। तैयार हों तो स्क्रीन पर Pay दबाइए।`,
+    ta: (p) => `${p.name} ${p.price}, எல்லாமே சேர்த்து. ரெடியானதும் ஸ்கிரீன்ல Pay அழுத்துங்க.`,
+  },
+  bookedSearching: {
+    en: "Booked. I'm searching for mechanics near you now. As soon as one accepts, I'll call you back, and you'll see them on your screen.",
+    hi: 'बुक हो गया। अभी आपके पास के मैकेनिक ढूँढ रहे हैं। जैसे ही कोई हाँ कहेगा, हम आपको वापस कॉल करेंगे, और आप स्क्रीन पर भी देख पाएँगे।',
+    ta: 'புக் ஆயிடுச்சு. இப்போ உங்க பக்கத்துல இருக்கிற மெக்கானிக்கைத் தேடுறோம். யாராவது ஒத்துக்கிட்டதும் உங்களுக்கு திரும்ப கால் பண்றோம், ஸ்கிரீன்லயும் பார்க்கலாம்.',
+  },
   assignedEnd: {
     en: (p) => `${p.name} is on the way, about ${p.min} minutes from you. You'll see it on your screen too.`,
     hi: (p) => `${p.name} रास्ते में हैं, आपसे लगभग ${p.min} मिनट दूर। यह आपकी स्क्रीन पर भी दिखेगा।`,

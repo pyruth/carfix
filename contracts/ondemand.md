@@ -240,9 +240,15 @@ When the cards appear, the assistant says *"I've put the options on your screen.
 
 ### After booking: updates, status and cancel by voice
 
-**The end of the booking call.** When the job is `paid`, the agent says *"Booked. I'm finding your mechanic now."* and stays on the line for up to 20 seconds.
-- If the job is `assigned` in that time, the agent gives the name and the minutes, then ends politely: *"Ravi is on the way, about 12 minutes from you. You'll see it on your screen too."*
-- If not: *"It's taking a little longer than usual. I'll call you as soon as someone's on the way, and you can watch it on your screen."* Then it ends the call.
+**The end of the booking call** (changed 13 Dec: no waiting on the line). When the job is `paid`, the agent says *"Booked. I'm searching for mechanics near you now. As soon as one accepts, I'll call you back, and you'll see them on your screen."* and ends the call straight away. The assignment comes as a ring (§ rings) and on the screen.
+- If the job is already `assigned` when the payment lands, the agent gives the name and the minutes instead: *"Ravi is on the way, about 12 minutes from you."*
+- The old wait (up to 20 s on the line, then *"It's taking a little longer…"*) is still there behind `assignWaitMs`, off by default.
+
+**Slow replies.** When a reply takes more than 3 s (Claude, a car look-up, a free-mechanic check), the agent says a short filler (*"Okay, one moment."*), then one *"Still checking, bear with me."* at 8 s. The reply carries on the same speech, so it never cuts the filler off. `CARFIX_FILLER_AFTER_MS`, `CARFIX_FILLER_AGAIN_MS`; 0 turns them off.
+
+**"How much?"** Before choosing: every option with its price again. At Pay: *"Inside and outside is ₹499, all included. Tap Pay on your screen when you're ready."* "How much time" is a how-long question, not a price one.
+
+**Languages.** Calls run in English, Hindi and Tamil. A Kannada or Telugu setting falls back to English.
 
 **A status call.** The customer taps Call CarFix after paying. The agent opens with the job's news in one sentence (the "Voice" column in §9), then asks *"How can I help?"* It handles:
 - "Where's my mechanic?" / "How long?": the minutes and the clock time from `partner.etaMin` and `etaAt`

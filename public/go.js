@@ -36,7 +36,7 @@ const params = new URLSearchParams(location.search);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const code = ((location.pathname.match(/^\/go\/([A-Za-z0-9-]{1,32})$/) || [])[1] || '').toUpperCase();
-const LANGS = { en: 'English', hi: 'Hindi', kn: 'Kannada', ta: 'Tamil', te: 'Telugu' };
+const LANGS = { en: 'English', hi: 'Hindi', ta: 'Tamil' };
 const SERVICE = { wash: 'Car wash', breakdown: 'Breakdown help', battery: 'New battery' };
 const AFTER_PAY = ['paid', 'dispatching', 'no_partner', 'assigned', 'en_route', 'arrived', 'started', 'completed', 'partner_cancelled'];
 const ON_JOB = ['assigned', 'en_route', 'arrived', 'started'];
@@ -1132,6 +1132,16 @@ function onError(c, e) {
 }
 
 /** The call is over: back to the job, wherever it got to. */
+/** True (and counted) when an automatic rejoin is still allowed: at most 2 in 60 s, and only online. */
+let rejoins = [];
+function autoRejoin() {
+  const now = Date.now();
+  rejoins = rejoins.filter((t) => now - t < 60_000);
+  if (rejoins.length >= 2 || navigator.onLine === false) return false;
+  rejoins.push(now);
+  return true;
+}
+
 function onEnded(c, e) {
   if (c.ended) return;
   c.ended = true;
@@ -1144,6 +1154,13 @@ function onEnded(c, e) {
   if (!c.ready) {
     notice(c.error || (e && e.message) || (reason === 'server_busy' ? 'Too many calls right now. Try again in a few seconds.' : 'We couldn’t reach CarFix. Check your internet, then try again.'), 9000);
   } else if (['connection_lost', 'server_restart', 'server_shutdown'].includes(reason)) {
+    // Before paying, call back in by ourselves (twice at most in a minute): the agent reads the
+    // job and carries on from the same step. After paying, the screen shows the news instead.
+    if (!(S.job && AFTER_PAY.includes(S.job.state)) && autoRejoin()) {
+      notice('The line dropped. Getting you back to the same call…', 4000);
+      setTimeout(() => (S.call ? null : startCall(c.kind)), 1500);
+      return;
+    }
     notice('The call cut off. Nothing is lost: your booking is as you left it.', 8000);
   } else if (reason === 'replaced') {
     notice('This call moved to another phone.');

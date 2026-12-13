@@ -39,7 +39,10 @@ const prompts = require('./agent-prompts');
 const partnersList = require('../data/partners.json').partners;
 
 const realClock = { now: () => Date.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t) };
-const LANGS = ['en', 'hi', 'kn', 'ta', 'te'];
+const VP = require('../voice/prompts'); // the repair call's fillers ("Okay, one moment."), same voice and cache
+const FILLERS = ['filler_1', 'filler_2', 'filler_3', 'filler_4'];
+const msEnv = (name, fallback) => (Number.isFinite(Number(process.env[name])) && process.env[name] !== '' ? Number(process.env[name]) : fallback);
+const LANGS = ['en', 'hi', 'ta']; // calls run in English, Hindi and Tamil only (13 Dec)
 const ON_WAY = new Set(['assigned', 'en_route']);
 const PAID_STATES = new Set(['paid', 'dispatching', 'assigned', 'en_route', 'arrived', 'started', 'completed', 'no_partner', 'partner_cancelled']);
 
@@ -99,6 +102,12 @@ const L = {
   notMyCar: makeList(['not my car', 'wrong car', 'different car', 'another car', 'meri gaadi nahi', 'meri car nahi', 'मेरी गाड़ी नहीं', 'दूसरी गाड़ी', 'ನನ್ನ ಕಾರು ಅಲ್ಲ', 'என் கார் இல்ல', 'నా కారు కాదు']),
   now: makeList(['now', 'right now', 'immediately', 'asap', 'abhi', 'turant', 'अभी', 'तुरंत', 'ಈಗ', 'ಈಗಲೇ', 'இப்போ', 'இப்போவே', 'இப்பவே', 'இப்போது', 'ఇప్పుడు', 'ఇప్పుడే']),
   // "Is someone free?" before paying (answered from dispatch's own rules, agent-client availability).
+  // "How much?": the price of what's on offer (not "how much time", which is how_long).
+  price: makeList([
+    'how much', 'what s the price', 'whats the price', 'what is the price', 'price', 'cost', 'costs', 'charges', 'charge', 'rate', 'total', 'how many rupees',
+    'kitna', 'kitne', 'kitne ka', 'kitne paise', 'kitna paisa', 'daam', 'keemat', 'कितना', 'कितने', 'कितने का', 'कितने पैसे', 'दाम', 'कीमत', 'प्राइस',
+    'evlo', 'evvalavu', 'evalo', 'enna vilai', 'vilai', 'எவ்வளவு', 'எவ்ளோ', 'எவ்வளோ', 'விலை', 'ரேட்', 'பிரைஸ்', 'காசு',
+  ]),
   available: makeList([
     'available', 'availability', 'anyone free', 'someone free', 'anybody free', 'how soon', 'how quickly', 'how fast can',
     'when can someone', 'when can you come', 'can someone come', 'can you come now', 'free now', 'free right now',
@@ -245,6 +254,7 @@ function readRules(text, { stage = 'other', options = [] } = {}) {
     notMyCar: Boolean(L.notMyCar(norm)),
     now: Boolean(L.now(norm)),
     available: Boolean(L.available(norm)),
+    price: Boolean(L.price(norm)) && !L.howLong(norm),
     service,
     otherService: !service && Boolean(L.otherService(norm)),
     bdKind: firstOf(BD_KINDS, norm),
@@ -293,6 +303,7 @@ function intentFor(u, stage, { options = [], jobState = null } = {}) {
       if (u.repeat) return { intent: 'repeat' };
       if (u.pickIndex != null) return { intent: 'pick', optionIndex: u.pickIndex };
       if (u.available) return { intent: 'availability' };
+      if (u.price && !u.expensive) return { intent: 'price' };
       if (u.show) return { intent: 'show_screen' };
       if (options.length === 1 && u.yesNo && !u.cancel) return { intent: u.yesNo };
       if (u.cancel) return { intent: 'cancel' };
@@ -376,8 +387,13 @@ function createAgent({
   clock = realClock,
   client = defaultClient,
   reader,
-  assignWaitMs = 20_000,
+  assignWaitMs = 0, // 0: say we're searching nearby and end the call; CarFix rings back when someone accepts
   modelTimeoutMs = Number(process.env.CARFIX_OD_MODEL_TIMEOUT_MS) || 2500,
+  // A reply that is really late (Claude, a car look-up, a free-mechanic check) gets "Okay, one moment."
+  // at fillAfterMs, then one "Still checking" fillAgainMs later. The reply carries on the same
+  // generation, so it never cuts the filler off. 0 turns fillers off.
+  fillAfterMs = msEnv('CARFIX_FILLER_AFTER_MS', 3000),
+  fillAgainMs = msEnv('CARFIX_FILLER_AGAIN_MS', 5000),
   publish = null,
   log = console,
 }) {
@@ -435,10 +451,14 @@ function createAgent({
     if (!list.length) return;
     const text = list.map((p) => p.text).join(' ');
     const en = list.map((p) => p.en).join(' ');
-    genId += 1;
+    const f = stopFill();
+    // A filler was said this turn, nothing newer since, and the caller did not talk over it.
+    const carryOn = Boolean(f && f.genId === genId && speaking && speaking.filler && speaking.genId === genId);
+    if (!carryOn) genId += 1;
+    const base = carryOn ? f.next : 0;
     const sentences = text.split(/(?<=[.?!।])\s+/).filter(Boolean);
-    const clauses = sentences.map((t, clauseId) => ({ clauseId, text: t }));
-    speaking = { genId, lastClauseId: clauses.length - 1 };
+    const clauses = sentences.map((t, i) => ({ clauseId: base + i, text: t }));
+    speaking = { genId, lastClauseId: base + clauses.length - 1 };
     emit({ type: 'state', value: 'speaking' });
     emit({ type: 'say', genId, promptId, lang, lane: 'template', clauses, cache: false });
     sum.agent(text, en);
@@ -450,6 +470,45 @@ function createAgent({
       sum.count('fallbackReplies');
       st.fallbackNext = false;
     }
+  }
+
+  /* ----- fillers: only for a reply that is really late ----- */
+
+  let fillTurn = 0;
+  function startFill() {
+    stopFill();
+    if (!fillAfterMs || over || holding) return null;
+    const t = { timer: null, count: 0, genId: null, next: 0 };
+    st.fill = t;
+    const fire = () => {
+      t.timer = null;
+      if (st.fill !== t || over || holding || stage === 'ended') return;
+      if (t.genId == null) {
+        genId += 1;
+        t.genId = genId;
+      } else if (t.genId !== genId) return;
+      const id = t.count === 0 ? FILLERS[fillTurn++ % FILLERS.length] : 'still_1';
+      const clauseId = t.next;
+      t.next += 1;
+      t.count += 1;
+      speaking = { genId, lastClauseId: -1, filler: true }; // the reply says when this generation is done
+      emit({ type: 'state', value: 'speaking' });
+      emit({ type: 'say', genId, promptId: 'v1.thinking_ack', lang, lane: 'template', clauses: [{ clauseId, text: VP.text(id, lang) }], cache: true });
+      sum.count('fillers');
+      if (t.count === 1 && fillAgainMs) t.timer = clock.setTimeout(fire, fillAgainMs);
+    };
+    t.timer = clock.setTimeout(fire, fillAfterMs);
+    return t;
+  }
+
+  /** Stops this turn's fillers; returns them if any was said ({ genId, next }) so the reply can carry on. */
+  function stopFill() {
+    const t = st.fill;
+    if (!t) return null;
+    if (t.timer) clock.clearTimeout(t.timer);
+    t.timer = null;
+    st.fill = null;
+    return t.genId == null ? null : t;
   }
 
   function listening() {
@@ -651,6 +710,7 @@ function createAgent({
     st.outcome = 'paid';
     stage = 'paid_wait';
     if (ON_WAY.has(job.state) && job.partner) return assignedInCall([...prefix, ln('booked')]);
+    if (!assignWaitMs) return goodbye([...prefix, ln('bookedSearching')], 'booked');
     say([...prefix, ln('booked')], { promptId: 'booked' });
     st.waitTimer = clock.setTimeout(() => {
       st.waitTimer = null;
@@ -1054,6 +1114,14 @@ function createAgent({
         if (stage === 'pay' && job.chosenOptionId) return say([answer, ln('payWhenReady')]);
         return say([answer, ln('whichOne')]);
       }
+      case 'price': {
+        // "How much?": at Pay, the chosen one's price again; before that, every option with its price.
+        const chosen = job.chosenOptionId && (job.options || []).find((o) => o.id === job.chosenOptionId);
+        if (stage === 'pay' && chosen) {
+          return say([ln('priceChosen', { name: P.optionName(chosen), price: P.rupees(chosen.payNowPaise != null ? chosen.payNowPaise : chosen.totalPaise) })]);
+        }
+        return readOptionsTurn();
+      }
       case 'yes':
         if ((job.options || []).length === 1) return choose(0);
         return pickUnclear();
@@ -1237,7 +1305,21 @@ function createAgent({
       st.turnStartedAt = clock.now();
       st.pickSilences = 0;
       emit({ type: 'state', value: 'processing' });
-      return serial(() => handleTurn(said));
+      const fill = startFill();
+      return serial(async () => {
+        try {
+          return await handleTurn(said);
+        } finally {
+          // No reply this turn (or it was not a say): a filler left hanging gives the floor back.
+          if (fill && st.fill === fill) {
+            const f = stopFill();
+            if (f && speaking && speaking.filler && speaking.genId === f.genId) {
+              speaking = null;
+              listening();
+            }
+          }
+        }
+      });
     },
 
     onPlayback({ genId: played, clauseId, state }) {

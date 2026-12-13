@@ -252,7 +252,7 @@ let callN = 0;
 const settle = (ms = 15) => new Promise((r) => setTimeout(r, ms));
 
 /** A text call against the on-demand agent, with every action and the published summary recorded. */
-function textCall(jobId, { lang = 'en', reader = null, assignWaitMs = 60, modelTimeoutMs } = {}) {
+function textCall(jobId, { lang = 'en', reader = null, assignWaitMs = 60, modelTimeoutMs, fillAfterMs = 0, fillAgainMs = 0 } = {}) {
   const actions = [];
   const summaries = [];
   callN += 1;
@@ -264,6 +264,8 @@ function textCall(jobId, { lang = 'en', reader = null, assignWaitMs = 60, modelT
     reader,
     assignWaitMs,
     modelTimeoutMs,
+    fillAfterMs,
+    fillAgainMs,
     publish: (e) => {
       summaries.push(e);
       return events.publish(e);
@@ -386,6 +388,58 @@ test('wash books in English: the options with prices, "the second one", Tap Pay,
   assert.equal(s.service, 'wash');
 });
 
+test('after paying (the default): "searching for mechanics near you", then the call ends; the news rings later', async () => {
+  for (const lang of ['en', 'ta']) {
+    const id = fake.seed('draft');
+    const call = textCall(id, { lang, assignWaitMs: 0 });
+    await call.start();
+    await call.say(lang === 'ta' ? 'இப்பவே' : 'Now please');
+    await call.say(lang === 'ta' ? 'ரெண்டாவது' : 'the second one');
+    fake.pay(id);
+    await settle(120);
+    const said = P.line(lang, 'bookedSearching').text;
+    has(call.last(), said);
+    has(call.last(), P.line(lang, 'goodbye').text);
+    assert.equal(call.ended().reason, 'booked', `${lang}: the call ends straight after "searching"`);
+    const s = await call.agent.finished;
+    assert.equal(s.outcome, 'paid');
+    fake.assign(id, 'p-ravi', 12);
+    await settle();
+    assert.ok(!fake.job(id).rings.some((r) => r.state === 'spoken_in_call'), `${lang}: the call is over, so the news is not "said in the call"`);
+  }
+});
+
+test('"How much?" before choosing reads the prices; at Pay it gives the chosen one\'s price (English and Tamil)', async () => {
+  let id = fake.seed('draft');
+  let call = textCall(id);
+  await call.start();
+  await call.say('Now please');
+  await call.say('how much is it?');
+  for (const part of ['₹299', '₹499', '₹1,299']) has(call.last(), part);
+  await call.say('the second one');
+  await call.say('sorry, how much?');
+  has(call.last(), '₹499, all included');
+  has(call.last(), 'Tap Pay');
+  await call.say('how much time will it take?');
+  assert.ok(!call.last().includes('all included'), '"how much time" is not a price question');
+
+  id = fake.seed('draft');
+  call = textCall(id, { lang: 'ta' });
+  await call.start();
+  await call.say('இப்பவே');
+  await call.say('ரெண்டாவது');
+  await call.say('எவ்வளவு?');
+  has(call.last(), '₹499');
+  has(call.last(), 'Pay');
+});
+
+test('Kannada and Telugu calls run in English (three languages only)', async () => {
+  const id = fake.seed('draft');
+  const call = textCall(id, { lang: 'kn' });
+  await call.start();
+  has(call.last(), en('greet'));
+});
+
 /** Dispatch's free-partner list for availability() (agent-client): `free` partners, the nearest `km` away. */
 function freePartners(free, km = 0.3) {
   fake.WAVES = [{ radiusKm: 3 }, { radiusKm: 6 }, { radiusKm: 10 }];
@@ -494,6 +548,33 @@ test('no sticker: the caller names the car, never "sedan or SUV"; the list, then
   await call.say('the blue one');
   assert.equal(call.last(), en('carUnknown'));
   assert.ok(call.handoff());
+});
+
+test('a slow reply gets "one moment", then "still checking", and the reply carries on the same generation', async () => {
+  const VP = require('../server/voice/prompts');
+  const slow = { read: async () => null, carSize: () => new Promise((r) => setTimeout(() => r({ name: 'Citroen Basalt', segment: 'suv' }), 160)) };
+  const id = fake.seed('draft', { car: null });
+  const call = textCall(id, { lang: 'ta', reader: slow, fillAfterMs: 30, fillAgainMs: 60 });
+  await call.start();
+  const from = call.actions.length;
+  await call.say('citroen basalt');
+  await settle(250);
+  const said = call.actions.slice(from).filter((a) => a.type === 'say');
+  assert.equal(said.length, 3, 'a filler, a "still checking", then the reply');
+  assert.equal(said[0].promptId, 'v1.thinking_ack');
+  assert.ok(['filler_1', 'filler_2', 'filler_3', 'filler_4'].some((k) => VP.text(k, 'ta') === said[0].clauses[0].text));
+  assert.equal(said[1].clauses[0].text, VP.text('still_1', 'ta'));
+  assert.equal(said[2].clauses[0].text, ta('askWhen'));
+  assert.deepEqual(said.map((a) => a.genId), [said[0].genId, said[0].genId, said[0].genId], 'one generation: the reply never cuts the filler off');
+  assert.deepEqual(said.map((a) => a.clauses[0].clauseId), [0, 1, 2]);
+
+  // A quick reply: no filler at all.
+  const id2 = fake.seed('draft', { car: null });
+  const quick = textCall(id2, { lang: 'en', reader: { read: async () => null, carSize: async () => ({ name: 'Citroen Basalt', segment: 'suv' }) }, fillAfterMs: 100 });
+  await quick.start();
+  await quick.say('citroen basalt');
+  await settle(150);
+  assert.ok(!quick.actions.some((a) => a.promptId === 'v1.thinking_ack'));
 });
 
 test('wash books in Hindi, and with no mechanic in time the call ends with "taking a little longer"', async () => {

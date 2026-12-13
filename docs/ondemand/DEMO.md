@@ -11,9 +11,12 @@ CARFIX_OD_DEMO_SPEED=6 npm start
 ```
 
 - Speed 6 makes every wait six times shorter (a search wave lasts at least 3 s).
-- The keys in `.env` turn on Claude and Sarvam voices. Without them it uses
-  built-in rules and the browser's own speech.
-- Locally the desk has no passcode (set `STAFF_PASSCODE` to lock it).
+- The keys in `.env` turn on Claude and Sarvam voices, and Gemini ears when
+  `GEMINI_API_KEY` is set. Without them it uses built-in rules and the
+  browser's own speech.
+- With the Supabase keys in `.env`, the desk signs in with Supabase email
+  accounts and on-demand jobs last until the server restarts. Without them
+  the desk uses a name and a passcode (`STAFF_PASSCODE`, or open locally).
 - Dev triggers are on by default, except when `NODE_ENV=production`.
 
 | Who | Open |
@@ -68,6 +71,13 @@ curl -X POST localhost:3000/api/od/dev/jobs/<jobId>/partner-cancel -H 'content-t
 **6. Ask by voice.** During any call:
 - Before paying, "is someone free now?" The agent checks who's free near you
   and says how many minutes away. Try it at Electronic City for "everyone is busy".
+- "How much?" Before choosing it reads the prices again. At Pay it gives the
+  chosen one's price.
+- After Tap Pay the agent says it's searching for mechanics near you, and
+  the call ends. The mechanic's name comes as a ring and on the screen.
+- A slow reply gets "Okay, one moment." after 3 s.
+- If the line drops before paying, the page calls back in by itself (twice
+  a minute at most) and the agent carries on from the same step.
 - "Where's my mechanic?" The agent answers with the ETA.
 - "Cancel it." The agent confirms the amount first. Before a mechanic is
   assigned it cancels and refunds. Once he's on the way it checks again. Once
@@ -84,5 +94,5 @@ curl -X POST localhost:3000/api/od/dev/jobs/<jobId>/partner-cancel -H 'content-t
 - The partners are simulated. They move every 2 s whatever the speed.
 - A typed address with no pin can be booked, but nobody is found without a pin
   (story 3's screen).
-- Kannada, Tamil and Telugu fall back to English for a few lines.
-  Picking an option by voice is tested in English and Hindi only.
+- Calls run in English, Hindi and Tamil only. Kannada and Telugu fall back
+  to English.
