@@ -245,7 +245,7 @@ function strip() {
   const d = o.delay || {};
   const stat = (name, value, sub, extra = '') => h('div', { class: `va-stat ${extra}`.trim() }, h('span', { class: 'va-stat-name' }, name), h('b', { class: 'va-stat-value' }, value), h('span', { class: 'va-stat-sub' }, sub || ' '));
   return [
-    stat('Booking rate', pct(o.bookingRate), o.calls ? `${num(o.booked)} of ${plural(o.calls, 'call')} booked` : 'No calls yet', 'lead'),
+    stat('Booking rate', pct(o.bookingRate), o.calls ? `${num(o.booked)} of ${plural(o.bookingCalls ?? o.calls, 'booking call')} booked` : 'No calls yet', 'lead'),
     stat('₹ per call', ai(o.costPerCall), o.costTotal != null ? `${ai(o.costTotal)} in all` : ''),
     stat('₹ per booking', ai(o.costPerBooking), o.costSplit ? `Claude ${ai(o.costSplit.claude)} · voice ${ai((o.costSplit.listening || 0) + (o.costSplit.speaking || 0))}` : ''),
     stat('Delay', d.medianMs == null ? '–' : secs(d.medianMs), d.p90Ms == null ? 'typical' : `typical · worst 10% ${secs(d.p90Ms)}`, d.p90Ms > 2500 ? 'warn' : ''),
