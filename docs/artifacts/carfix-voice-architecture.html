@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CarFix voice architecture</title>
-<meta name="claude:search" content="An explainer of how the CarFix voice agent handles a phone-style call, drawn as a step-by-step flow chart from the browser microphone to speech recognition, rules, Claude, fixed spoken lines and a human service desk. It also compares two candidate designs for adding a Google speech-to-speech lane, and lists timings, rules and the files behind each step. Stone and brick colours, ruled tables.">
+<meta name="claude:search" content="The whole architecture of the CarFix voice service as built: customer, desk and mechanic pages, one Node server on Render, the voice socket, the two call agents, the Gemini speech-to-speech lane with its fallback, speech providers, Claude, and Supabase. Drawn as a system diagram, a turn-by-turn pipeline and layered tables on voice detection, end of turn and echo. Stone and brick colours, ruled tables.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
@@ -12,7 +12,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#e7e4df,#171513);--ink:light-dark(#141210,#eeeae4);--sub:light-dark(#57524c,#aaa49c);
 --rule:light-dark(#c9c4bc,#3b3732);--panel:light-dark(#ffffff,#211e1b);--brick:light-dark(#c8371e,#ff7d61);
---tint:light-dark(#f7e1da,#3b2019)}
+--tint:light-dark(#f7e1da,#3b2019);--off:light-dark(#8d877f,#7d776f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:72px}
@@ -20,336 +20,375 @@ body{margin:0;background:var(--background,var(--bg));color:var(--foreground,var(
 pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere;font-size:.9em}
 a{color:inherit}
 .wrap{max-width:1240px;margin:0 auto;padding:0 20px}
-header{padding:36px 0 20px;border-bottom:1px solid var(--border,var(--rule))}
+header{padding:36px 0 22px;border-bottom:1px solid var(--border,var(--rule))}
 .meta{font-size:14px;color:var(--muted-foreground,var(--sub));margin:0 0 10px}
-h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 14px;max-width:20ch;letter-spacing:-.01em}
-.lead{font-size:18px;max-width:68ch;margin:0 0 18px}
-.status{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0;padding:0;list-style:none;font-size:15px}
-.status li{display:flex;align-items:center;gap:8px}
-.dot{width:12px;height:12px;border-radius:50%;background:var(--foreground,var(--ink));flex:none}
-.dot.plan{background:transparent;border:2px dashed var(--brick)}
-.dot.person{background:var(--brick)}
-nav{position:static;background:var(--background,var(--bg));border-bottom:1px solid var(--border,var(--rule));z-index:5}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 14px;max-width:22ch;letter-spacing:-.01em}
+.lead{font-size:18px;max-width:70ch;margin:0 0 14px}
+nav{background:var(--background,var(--bg));border-bottom:1px solid var(--border,var(--rule));z-index:5}
 @media(min-width:900px){nav{position:sticky;top:0}}
 nav .scroll{display:flex;gap:22px;padding:12px 20px;font-size:15px;white-space:nowrap}
 nav a{text-decoration:none;color:var(--muted-foreground,var(--sub))}nav a:hover,nav a:focus-visible{color:var(--foreground,var(--ink));text-decoration:underline}
 section{padding:40px 0;border-bottom:1px solid var(--border,var(--rule))}
-h2{font-size:clamp(24px,3.2vw,32px);line-height:1.1;margin:0 0 10px;max-width:30ch}
+h2{font-size:clamp(24px,3.2vw,32px);line-height:1.1;margin:0 0 10px;max-width:32ch}
 h3{font-size:18px;margin:0 0 6px;line-height:1.25}
-.intro{max-width:70ch;margin:0 0 24px}
+.intro{max-width:72ch;margin:0 0 22px}
 .sub{color:var(--muted-foreground,var(--sub))}
-/* flow chart */
-.flow{display:grid;gap:0}
-.row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:0 0;align-items:center}
-.node{background:var(--card,var(--panel));border:1.5px solid var(--foreground,var(--ink));border-radius:10px;padding:14px 16px;position:relative}
-.node p{margin:0;font-size:15px}
-.node .f{font-size:13px;color:var(--muted-foreground,var(--sub));margin-top:6px}
-.node.q{border-color:var(--brick);border-width:2px;background:var(--tint)}
-.node.person{border-color:var(--brick);border-width:2px}
-.br{display:flex;align-items:center;gap:0}
-.br::before{content:"";flex:0 0 34px;height:0;border-top:1.5px solid var(--foreground,var(--ink));margin-left:-1px}
-.br .card{border:1.5px solid var(--border,var(--rule));border-radius:10px;padding:12px 14px;font-size:14px;background:var(--card,var(--panel));position:relative}
-.br .card b{display:block;font-size:14px;margin-bottom:2px}
-.mr{fill:var(--brick)}
-.br.brick::before{border-color:var(--brick)}
-.br.brick .card{border-color:var(--brick)}
-.br.plan::before{border-top-style:dashed;border-color:var(--brick)}
-.br.plan .card{border:2px dashed var(--brick)}
-.link{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
-.link div{display:flex;flex-direction:column;align-items:center;padding:4px 0}
-.link .stem{width:0;height:16px;border-left:1.5px solid var(--foreground,var(--ink))}
-.link .lab{font-size:13px;color:var(--muted-foreground,var(--sub));padding:2px 8px;text-align:center}
-.link .head{width:0;height:0;border:7px solid transparent;border-bottom:0;border-top:9px solid var(--foreground,var(--ink))}
-.link.no .lab{color:var(--brick);font-weight:500}
-.loop{margin:10px 0 0;font-size:14px;color:var(--muted-foreground,var(--sub));display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
-.loop span{text-align:center;border:1.5px dashed var(--border,var(--rule));border-radius:8px;padding:8px}
-@media(max-width:720px){
-.row,.link,.loop{grid-template-columns:minmax(0,1fr)}
-.br{padding:8px 0 0 22px}
-.br::before{flex:0 0 14px;border-top:0;border-left:1.5px solid var(--foreground,var(--ink));height:28px;align-self:stretch;margin:-8px 8px 0 0}
-.br.brick::before,.br.plan::before{border-color:var(--brick)}
-.br.plan::before{border-left-style:dashed}
-}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--muted-foreground,var(--sub));margin-top:10px;max-width:80ch}
+.diagram{overflow-x:auto;background:var(--card,var(--panel));border:1px solid var(--border,var(--rule));border-radius:12px;padding:14px}
+.diagram svg{display:block;width:100%;height:auto;min-width:880px;color:var(--foreground,var(--ink))}
+.diagram.small svg{min-width:640px}
+svg text{font-family:"Schibsted Grotesk",system-ui,sans-serif}
+.k{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;margin:12px 0 0;padding:0;list-style:none;color:var(--muted-foreground,var(--sub))}
+.k li{display:flex;align-items:center;gap:8px}
+.sw{width:26px;height:0;border-top:2px solid var(--foreground,var(--ink))}
+.sw.b{border-color:var(--brick)}.sw.d{border-top-style:dashed;border-color:var(--off)}
+/* steps */
+.steps{display:grid;gap:10px;counter-reset:s;padding:0;margin:0;list-style:none}
+.steps li{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,220px);gap:4px 14px;align-items:start;background:var(--card,var(--panel));border:1px solid var(--border,var(--rule));border-radius:10px;padding:12px 14px}
+.steps li::before{counter-increment:s;content:counter(s);font-weight:700;font-size:22px;line-height:1;color:var(--brick)}
+.steps p{margin:0;font-size:15px}
+.steps .f{font-size:13px;color:var(--muted-foreground,var(--sub))}
+.steps .t{font-size:14px;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:var(--brick);margin-top:6px}
+@media(max-width:640px){.steps li{grid-template-columns:30px minmax(0,1fr)}.steps .t{grid-column:2}}
 /* tables */
 table{width:100%;border-collapse:collapse;font-size:15px}
 th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--border,var(--rule))}
 th{font-weight:700;font-size:14px;border-bottom:2px solid var(--foreground,var(--ink))}
 td:first-child{font-weight:500}
 .num{white-space:nowrap;font-variant-numeric:tabular-nums}
-.verdict{border-left:3px solid var(--brick);padding:2px 0 2px 14px;margin:20px 0 0;max-width:70ch}
-/* comparison */
-.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
-@media(max-width:900px){.pair{grid-template-columns:minmax(0,1fr)}}
-figure{margin:0}
-figure .scroll svg{min-width:560px}
-svg{width:100%;height:auto;display:block;color:var(--foreground,var(--ink))}
-.sb{fill:var(--card,var(--panel));stroke:currentColor;stroke-width:1.5}
-.sp{fill:var(--tint);stroke:var(--brick);stroke-width:2;stroke-dasharray:7 5}
-.sl{stroke:currentColor;stroke-width:1.5;fill:none}
-.sr{stroke:var(--brick);stroke-width:2;fill:none}
-.t{fill:currentColor;font:13px "Schibsted Grotesk",system-ui,sans-serif}
-.tb{fill:currentColor;font:700 13px "Schibsted Grotesk",system-ui,sans-serif}
-.ts{fill:var(--muted-foreground,var(--sub));font:12px "Schibsted Grotesk",system-ui,sans-serif}
-.tr{fill:var(--brick);font:500 12px "Schibsted Grotesk",system-ui,sans-serif}
-figcaption{font-size:14px;color:var(--muted-foreground,var(--sub));margin-top:10px;max-width:62ch}
-.tag{display:inline-block;font-size:13px;border:1.5px dashed var(--brick);color:var(--brick);border-radius:999px;padding:1px 10px;margin-bottom:8px}
-ul.plain{margin:0;padding-left:20px;max-width:72ch}ul.plain li{margin:0 0 8px}
-footer{padding:24px 0 40px;font-size:14px;color:var(--muted-foreground,var(--sub))}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--border,var(--rule))}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:400;color:var(--muted-foreground,var(--sub))}.stack td:empty{display:none}}
-</style>
-<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+.verdict{border-left:3px solid var(--brick);padding:2px 0 2px 14px;margin:22px 0 0;max-width:74ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px}
+.box{background:var(--card,var(--panel));border:1px solid var(--border,var(--rule));border-radius:10px;padding:16px}
+.box p{margin:0 0 8px;font-size:15px}.box p:last-child{margin:0}
+.box.hot{border:2px solid var(--brick)}
+.tag{display:inline-block;font-size:13px;font-weight:500;border-radius:999px;padding:1px 9px;border:1px solid currentColor;margin-left:6px;vertical-align:2px}
+.tag.on{color:var(--brick)}.tag.off{color:var(--off)}
+ul.plain{margin:0;padding-left:18px}ul.plain li{margin:0 0 6px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:400;color:var(--muted-foreground,var(--sub))}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-
-<header>
-<div class="wrap">
-<p class="meta">CarFix voice engine · from the code on branch <code>voice-v2</code> at <code>e8cae71</code>, 13 Dec 2026</p>
-<h1>Rules answer first, Claude helps, code says every price</h1>
-<p class="lead">Every call today runs through one cascade. Sarvam hears the caller, rules and Claude work out what they meant, code picks the price and the time, and Sarvam speaks a fixed line. When the agent can't help, a person at the desk takes the call live. A Google speech-to-speech lane is being evaluated; its design isn't chosen yet.</p>
-<ul class="status">
-<li><span class="dot"></span>Live: the cascade</li>
-<li><span class="dot person"></span>Always available: a person at the desk</li>
-<li><span class="dot plan"></span>Being chosen: Gemini speech-to-speech lane</li>
-</ul>
-</div>
-</header>
-
-<nav aria-label="Sections"><div class="wrap scroll">
-<a href="#flow">One call, step by step</a><a href="#hybrid">What "hybrid" means here</a><a href="#gemini">The Gemini lane</a><a href="#timings">Timings and limits</a><a href="#rules">Rules it keeps</a><a href="#files">Files</a><a href="#open">Open points</a>
+<header><div class="wrap">
+<p class="meta">Built from the code on branch <code>voice-v2</code> at <code>3ebcb7d</code>, live on Render · 13 Dec 2026</p>
+<h1>One server, one voice socket, two agents: code decides, models only talk</h1>
+<p class="lead">Every call, from the customer page or the dev page, goes through one WebSocket on one Node server on Render. The socket hears the caller, decides when they have finished, and keeps the agent's own voice out. Then one of two agents answers. Rules run first and Claude only fills gaps. Every price, time and booking comes from our code. The Gemini speech-to-speech lane can take over the talking for Tamil, but our tools still decide, and the cascade is always behind it.</p>
+<p class="lead sub" style="font-size:16px">Since the homepage moved to <code>/go</code>, real customer calls reach the on-demand agent (<code>agent.js</code>). The booking agent with today's fixes (<code>call.js</code>) is now reached only from the dev page.</p>
+</div></header>
+<nav aria-label="Sections"><div class="scroll">
+<a href="#system">System</a><a href="#routing">Routing</a><a href="#turn">One turn</a><a href="#listening">VAD and end of turn</a><a href="#echo">Echo and barge-in</a><a href="#understanding">Understanding</a><a href="#hybrid">Hybrid lane</a><a href="#data">Data and deploy</a><a href="#files">Files</a><a href="#gaps">Gaps</a>
 </div></nav>
 
-<main>
-<section id="flow">
-<div class="wrap">
-<h2>One call, step by step</h2>
-<p class="intro">The main column is what happens on every spoken turn. The cards on the right are where a turn can leave the main path. Red marks a decision or a hand-over to a person; the dashed card is the lane that isn't built.</p>
+<main class="wrap">
+<section id="system">
+<h2>The whole system on one page</h2>
+<p class="intro">Four kinds of page talk to one server. Speech, models and storage are outside services that the server calls. Brick lines carry a live call's audio and words. The grey dashed lane is built but switched off on Render.</p>
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 1180 700" role="img" aria-label="System diagram: pages connect to one Node server on Render; its voice socket routes calls to the booking agent, the on-demand agent or the Gemini hybrid lane; these call Google and Sarvam speech, Claude and Gemini; data goes to SQLite in memory and Supabase.">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--brick)"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--off)"/></marker>
+</defs>
+<g font-size="13" fill="currentColor">
+<!-- column titles -->
+<text x="20" y="26" font-weight="700" font-size="14">Pages (browser)</text>
+<text x="290" y="26" font-weight="700" font-size="14">Render: one Node server (server/index.js)</text>
+<text x="930" y="26" font-weight="700" font-size="14">Outside services</text>
+<rect x="270" y="38" width="620" height="520" rx="14" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="4 4"/>
 
-<div class="flow" role="img" aria-label="Flow chart of one CarFix call: the browser sends microphone audio to the voice socket, Sarvam turns it into text, the turn merger joins pieces into a turn, rules check for danger and then whether they are sure, Claude helps when they are not, the call state machine picks the next step, and a fixed line is spoken back. Danger, complaints, requests for a person and repeated misses go to a person at the desk.">
+<!-- pages -->
+<g>
+<rect x="20" y="50" width="200" height="74" rx="9" fill="var(--tint)" stroke="var(--brick)" stroke-width="2"/>
+<text x="32" y="74" font-weight="700">/go customer page</text>
+<text x="32" y="93">homepage; "/" redirects here</text>
+<text x="32" y="111">mic + speaker, Pay, map</text>
+<rect x="20" y="140" width="200" height="60" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="32" y="164" font-weight="700">/voice-dev.html</text>
+<text x="32" y="183">booking-agent test calls</text>
+<rect x="20" y="216" width="200" height="60" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="32" y="240" font-weight="700">/desk</text>
+<text x="32" y="259">people who take calls over</text>
+<rect x="20" y="292" width="200" height="60" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="32" y="316" font-weight="700">/mechanic, /partner</text>
+<text x="32" y="335">jobs, location, status</text>
+</g>
 
-<div class="row">
-<div class="node"><h3>1. The caller speaks</h3>
-<p>The customer page captures the microphone with echo cancellation, turns it into 16 kHz audio and sends a frame every 60 ms over a WebSocket. It keeps sending while the agent talks, so the caller can interrupt.</p>
-<p class="f">public/voice-client.js, voice-worklet.js</p></div>
-<div></div>
-</div>
-<div class="link"><div><span class="stem"></span><span class="lab">audio frames</span><span class="head"></span></div></div>
+<!-- server: socket -->
+<rect x="290" y="50" width="250" height="150" rx="9" fill="var(--panel)" stroke="var(--brick)" stroke-width="2"/>
+<text x="302" y="74" font-weight="700">Voice socket /v1/session</text>
+<text x="302" y="93">session.js, one per call</text>
+<text x="302" y="117">· loudness gate, far-voice check</text>
+<text x="302" y="135">· ears: Google → Sarvam backup</text>
+<text x="302" y="153">· turn merger (end of turn)</text>
+<text x="302" y="171">· echo guard, barge-in, silence</text>
+<text x="302" y="189">· mouth: Sarvam TTS per sentence</text>
 
-<div class="row">
-<div class="node"><h3>2. The voice socket</h3>
-<p>One session per call. It checks the sign-in token, counts the paid listening time, and ignores the agent's own voice when the speaker leaks into the microphone (the echo guard).</p>
-<p class="f">server/voice/session.js · protocol in contracts/voice-socket.md</p></div>
-<div class="br plan"><div class="card"><b>Gemini speech-to-speech lane (being chosen)</b>Would listen and speak directly for part or all of the call. Only the lane name <code>native-audio</code> is reserved; no code reads the Gemini key yet.</div></div>
-</div>
-<div class="link"><div><span class="stem"></span><span class="lab">audio, batched about every 100 ms</span><span class="head"></span></div></div>
+<rect x="290" y="216" width="250" height="60" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="302" y="240" font-weight="700">Desk queue</text>
+<text x="302" y="259">queue.js, team.js: urgent first</text>
 
-<div class="row">
-<div class="node"><h3>3. Sarvam turns speech into text</h3>
-<p>Sarvam's live speech-to-text (<code>saaras:v4</code>) detects the language of each piece and is primed with car models and Bengaluru areas. A piece ends after 0.5 s of silence. Partial words go to the screens; finished pieces go on.</p>
-<p class="f">server/voice/ears-sarvam.js</p></div>
-<div class="br"><div class="card"><b>When Sarvam can't listen</b>It fails, runs out of credit, or the call uses up its 120 s of listening: the browser's own speech recognition takes over, then typing. A call only ever steps down, never back up.</div></div>
-</div>
-<div class="link"><div><span class="stem"></span><span class="lab">pieces of text, with the language</span><span class="head"></span></div></div>
+<rect x="290" y="292" width="250" height="78" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="302" y="316" font-weight="700">On-demand API /api/od/*</text>
+<text x="302" y="335">jobs, quote, pay (demo UPI),</text>
+<text x="302" y="353">dispatch waves, rings, fleet sim</text>
 
-<div class="row">
-<div class="node"><h3>4. Pieces become one turn</h3>
-<p>"The engine is making noise and… the AC too" arrives as two pieces. The merger waits 0.35 s after a piece that sounds finished, and 1.4 s after "and", "um", "aur", "mattu" or a lone word, then hands on the whole turn. A turn past 40 s gets one "Okay, I'm listening."</p>
-<p class="f">server/voice/turn.js</p></div>
-<div></div>
-</div>
-<div class="link"><div><span class="stem"></span><span class="lab">one turn of text</span><span class="head"></span></div></div>
+<rect x="290" y="386" width="250" height="60" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="302" y="410" font-weight="700">Booking API /api/*</text>
+<text x="302" y="429">bookings, staff, insights</text>
 
-<div class="row">
-<div class="node q"><h3>5. Danger, a complaint, or asking for a person?</h3>
-<p>Keyword lists in English, Hindi, Kannada, Tamil and Telugu are checked before anything else, and still count after the turn limit.</p>
-<p class="f">server/rules.js, called from server/call.js</p></div>
-<div class="br brick"><div class="card"><b>Yes: go to step 9</b>Also after two failed tries at the same question. Silence never sends a call to a person.</div></div>
-</div>
-<div class="link no"><div><span class="stem"></span><span class="lab">no</span><span class="head"></span></div></div>
+<!-- agents -->
+<text x="580" y="66" font-weight="700" font-size="14">Who answers</text>
+<rect x="580" y="78" width="290" height="80" rx="9" fill="var(--tint)" stroke="var(--brick)" stroke-width="2"/>
+<text x="592" y="101" font-weight="700">On-demand agent</text>
+<text x="592" y="120">server/ondemand/agent.js</text>
+<text x="592" y="138">wash, battery, breakdown, pay, status</text>
 
-<div class="row">
-<div class="node q"><h3>6. Are the rules sure?</h3>
-<p>For the step the call is on, the rules read the car, year, area, yes or no, days and times, and common questions ("is it free?").</p>
-<p class="f">server/rules.js · the decision is needsClaude() in server/call.js</p></div>
-<div class="br brick"><div class="card"><b>Not sure: ask Claude</b>The caller first hears "Okay, one moment." Claude returns one JSON object: the jobs, car, area, intent and at most one short follow-up question. After a 12 s timeout or any failure, the rules answer instead. server/brain.js</div></div>
-</div>
-<div class="link"><div><span class="stem"></span><span class="lab">what the caller meant</span><span class="head"></span></div></div>
+<rect x="580" y="174" width="290" height="98" rx="9" fill="var(--panel)" stroke="currentColor" stroke-width="1.5"/>
+<text x="592" y="197" font-weight="700">Booking agent (the cascade)</text>
+<text x="592" y="216">call-conductor.js → call.js</text>
+<text x="592" y="234">rules.js first, brain.js (Claude) if needed,</text>
+<text x="592" y="252">phrases.js fixed lines, fillers at 3 s, 5 s</text>
 
-<div class="row">
-<div class="node"><h3>7. The call moves to its next step</h3>
-<p>Problem (up to two follow-up questions) → car → area → Bengaluru check → price range and earliest free time → booked → "anything else?" → goodbye. The price comes from the price table and the time from the bookings, never from Claude. The caller's screen updates after every reply.</p>
-<p class="f">server/call.js · pricing.js with data/catalogue.json · bookings.js</p></div>
-<div></div>
-</div>
-<div class="link"><div><span class="stem"></span><span class="lab">the next line to say</span><span class="head"></span></div></div>
+<rect x="580" y="288" width="290" height="98" rx="9" fill="none" stroke="var(--off)" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="592" y="311" font-weight="700" fill="var(--off)">Hybrid lane (off on Render)</text>
+<text x="592" y="330" fill="var(--off)">hybrid-conductor.js + gemini-lane.js</text>
+<text x="592" y="348" fill="var(--off)">Gemini talks, lane-tools.js decide;</text>
+<text x="592" y="366" fill="var(--off)">falls back into the cascade</text>
 
-<div class="row">
-<div class="node"><h3>8. A fixed line is spoken</h3>
-<p>Code fills a template in the caller's language, splits it into sentences, and Sarvam's Bulbul voice reads each one (<code>bulbul:v4-flash</code>; Tamil uses <code>bulbul:v3</code> "ritu"). Common lines are cached. If the caller talks over it, the voice dips after 0.15 s and stops after 0.7 s, and the rest of that reply is dropped.</p>
-<p class="f">server/phrases.js · server/speech.js · call-conductor.js</p></div>
-<div></div>
-</div>
-<div class="loop"><span>Next turn: back to step 1</span></div>
+<rect x="580" y="402" width="290" height="44" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="592" y="429" font-weight="700">pricing.js · bookings.js · rules.js</text>
 
-<div class="link"><div><span class="lab" style="padding-top:18px">From step 5, or two misses on one question</span><span class="head" style="border-top-color:var(--brick)"></span></div></div>
-<div class="row">
-<div class="node person"><h3>9. A person at the desk takes over</h3>
-<p>The call becomes a ticket with everything collected so far. Emergencies go first, and a free desk person who speaks the caller's language is offered it first for 45 s. The caller hears hold music with a waiting line every 20 s, then "You're connected", and audio flows both ways while Sarvam keeps writing the transcript for the desk.</p>
-<p class="f">server/voice/queue.js · bridge.js</p></div>
-<div class="br brick"><div class="card"><b>Nobody free, or 20 minutes</b>"We'll call you back on this number." The call ends and the desk keeps the ticket as a callback. Without a number: "please call us again later".</div></div>
+<!-- data -->
+<rect x="290" y="470" width="580" height="74" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="302" y="494" font-weight="700">SQLite in memory (the working copy)</text>
+<text x="302" y="513">bookings, calls, customers: written at once, queued to Supabase (sync.js outbox, flushed on SIGTERM)</text>
+<text x="302" y="532" fill="var(--brick)">od_jobs, od_events: in memory only, lost on restart</text>
+
+<!-- services -->
+<g>
+<rect x="930" y="50" width="230" height="56" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="942" y="73" font-weight="700">Google speech-to-text</text>
+<text x="942" y="92">streaming, first choice</text>
+<rect x="930" y="118" width="230" height="56" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="942" y="141" font-weight="700">Sarvam saaras v4</text>
+<text x="942" y="160">speech-to-text backup</text>
+<rect x="930" y="186" width="230" height="56" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="942" y="209" font-weight="700">Sarvam bulbul v4</text>
+<text x="942" y="228">text-to-speech, all voices</text>
+<rect x="930" y="254" width="230" height="56" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="942" y="277" font-weight="700">Claude Sonnet 5.5</text>
+<text x="942" y="296">understanding, side answers</text>
+<rect x="930" y="322" width="230" height="56" rx="9" fill="none" stroke="var(--off)" stroke-dasharray="6 4"/>
+<text x="942" y="345" font-weight="700" fill="var(--off)">Gemini 4 Live</text>
+<text x="942" y="364" fill="var(--off)">hears + speaks (Tamil only)</text>
+<rect x="930" y="470" width="230" height="74" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="942" y="494" font-weight="700">Supabase (Postgres)</text>
+<text x="942" y="513">where data lives;</text>
+<text x="942" y="532">read in full at start</text>
+</g>
+
+<!-- arrows: pages to server -->
+<path d="M220,87 L290,100" stroke="var(--brick)" stroke-width="2" fill="none" marker-end="url(#ab)"/>
+<path d="M220,170 L290,160" stroke="var(--brick)" stroke-width="2" fill="none" marker-end="url(#ab)"/>
+<path d="M220,246 L290,246" stroke="currentColor" fill="none" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M220,322 L290,322" stroke="currentColor" fill="none" marker-end="url(#a)"/>
+<text x="226" y="82" font-size="12" fill="var(--brick)">audio</text>
+<path d="M220,110 C250,180 260,300 290,330" stroke="currentColor" fill="none" marker-end="url(#a)" stroke-opacity=".6"/>
+<text x="232" y="214" font-size="12" class="sub" fill="var(--off)">job</text>
+
+<!-- socket to agents -->
+<path d="M540,96 L580,112" stroke="var(--brick)" stroke-width="2" fill="none" marker-end="url(#ab)"/>
+<text x="544" y="92" font-size="12" fill="var(--brick)">ondemand</text>
+<path d="M540,160 L580,214" stroke="var(--brick)" stroke-width="2" fill="none" marker-end="url(#ab)"/>
+<text x="546" y="200" font-size="12">booking</text>
+<path d="M540,186 C560,250 565,300 580,330" stroke="var(--off)" stroke-width="1.5" stroke-dasharray="5 4" fill="none" marker-end="url(#ag)"/>
+<path d="M725,288 L725,272" stroke="var(--off)" stroke-width="1.5" stroke-dasharray="5 4" fill="none" marker-end="url(#ag)"/>
+<text x="732" y="284" font-size="12" fill="var(--off)">falls back</text>
+<!-- desk handoff -->
+<path d="M580,250 C560,250 560,246 540,246" stroke="currentColor" fill="none" marker-end="url(#a)"/>
+<text x="544" y="240" font-size="12">handoff</text>
+<!-- agents to od api -->
+<path d="M870,130 C900,200 900,300 540,330" stroke="currentColor" stroke-opacity=".6" fill="none" marker-end="url(#a)"/>
+<text x="840" y="290" font-size="12" fill="var(--off)">commands</text>
+<!-- agents to code -->
+<path d="M725,386 L725,402" stroke="currentColor" fill="none" marker-end="url(#a)"/>
+<path d="M725,446 L725,470" stroke="currentColor" fill="none" marker-end="url(#a)"/>
+<path d="M415,446 L415,470" stroke="currentColor" fill="none" marker-end="url(#a)"/>
+<path d="M415,370 L415,386" stroke="none"/>
+<!-- server to services -->
+<path d="M890,78 L930,78" stroke="var(--brick)" stroke-width="2" fill="none" marker-end="url(#ab)"/>
+<path d="M890,146 L930,146" stroke="var(--brick)" stroke-width="2" fill="none" marker-end="url(#ab)"/>
+<path d="M890,214 L930,214" stroke="var(--brick)" stroke-width="2" fill="none" marker-end="url(#ab)"/>
+<path d="M870,240 L930,282" stroke="currentColor" fill="none" marker-end="url(#a)"/>
+<path d="M870,350 L930,350" stroke="var(--off)" stroke-dasharray="5 4" fill="none" marker-end="url(#ag)" marker-start="url(#ag)"/>
+<path d="M870,507 L930,507" stroke="currentColor" fill="none" marker-end="url(#a)"/>
+<text x="876" y="500" font-size="12">upserts</text>
+<text x="896" y="72" font-size="12" fill="var(--brick)">pcm</text>
+
+<!-- footer note -->
+<text x="20" y="600" font-weight="700" font-size="14">Deploy</text>
+<text x="20" y="622">Render service carfix-voice, one instance (the in-memory copy can't be shared). Not linked to GitHub: after a push to voice-v2,</text>
+<text x="20" y="642">deploy by CLI with the commit, only when no call is live. Docker image copies server/, public/ and contracts/.</text>
+<text x="20" y="672" font-size="12" fill="var(--off)">The client also does echo cancelling and noise suppression in the browser before audio leaves the phone.</text>
+</g>
+</svg>
 </div>
+<figcaption>One server holds every live call's state in memory, which is why Render runs exactly one instance and why a deploy during a call cuts it off.</figcaption>
+</figure>
+<ul class="k" aria-hidden="true"><li><span class="sw b"></span>live call audio and words</li><li><span class="sw"></span>requests and data</li><li><span class="sw d"></span>built, switched off on Render</li></ul>
+</section>
+
+<section id="routing">
+<h2>Which agent answers is decided once, at the start of the call</h2>
+<p class="intro">The page asks <code>POST /api/voice/sessions</code> for a token. The session's claims and the server's settings pick the agent. After that, only the hybrid lane can change hands mid-call, and only one way: into the cascade.</p>
+<table class="stack">
+<thead><tr><th>When</th><th>Who answers</th><th>Where it's decided</th></tr></thead>
+<tbody>
+<tr><td>Claims say <code>mode: 'ondemand'</code> (every <code>/go</code> call)</td><td>On-demand agent, <code>agent.js</code></td><td><code>session.js:741</code></td></tr>
+<tr><td><code>CARFIX_VOICE_ENGINE</code> unset or <code>call</code> (Render today)</td><td>Booking agent: the cascade over <code>call.js</code></td><td><code>index.js:383</code> <code>voiceEngine()</code></td></tr>
+<tr><td><code>CARFIX_VOICE_ENGINE=gemini</code></td><td>Hybrid conductor; decides per call below</td><td><code>hybrid-conductor.js</code></td></tr>
+<tr><td>Hybrid, and the call language is in <code>CARFIX_GEMINI_LANGS</code> (<code>ta</code>) with a key, a normal call, a client that can play streamed audio and paid voice left today</td><td>Gemini Live talks, <code>lane-tools.js</code> decide</td><td><code>hybrid-conductor.js:287</code></td></tr>
+<tr><td>Hybrid, any of those missing (English, Hindi, Kannada, Telugu; reminders; no key)</td><td>The cascade from the first word</td><td>same</td></tr>
+</tbody>
+</table>
+<h3 style="margin-top:26px">Mid-call, the hybrid lane hands the call to the cascade when</h3>
+<div class="cols" style="margin-top:12px">
+<div class="box"><p><b>Gemini fails.</b> No connection in 6 s, an error, or a close that session resumption can't bridge. The cascade asks the first thing still missing, so nothing is asked twice.</p></div>
+<div class="box"><p><b>A person is needed.</b> <code>transfer_to_desk</code>: the hold music, tickets, "You're connected" and the live line all live in the cascade.</p></div>
+<div class="box"><p><b>The line drops</b> and the caller comes back, or the caller has used the per-call listening budget. Each switch is logged as <code>call.lane</code> with the reason.</p></div>
 </div>
+</section>
+
+<section id="turn">
+<h2>One turn on the cascade takes about 2.4 s when the rules answer</h2>
+<p class="intro">These are the stages <code>timing.js</code> logs for every turn, as one caller sentence passes through. The bars show roughly where the time goes; the medians come from carfix-bb's check of the live deploy (rules turns 2.4 s, Claude turns 4.3 s).</p>
+<ol class="steps">
+<li><div><p><b>Mic to server.</b> The browser's worklet sends 16 kHz PCM frames after its own echo cancelling and noise suppression.</p><p class="f">capture-worklet.js · voice-client.js</p></div><div class="t">tens of ms</div></li>
+<li><div><p><b>Is it speech?</b> Frames under RMS 300 are silence. The speech-to-text provider's own VAD marks start and end.</p><p class="f">session.js frameRms · ears-google.js voiceActivity · ears-sarvam.js vad.*</p></div><div class="t">500 ms of silence ends a piece</div></li>
+<li><div><p><b>Speech to text.</b> Google streams partials and finals; if it fails, or isn't ready in 3 s, Sarvam takes over with the last second replayed.</p><p class="f">ears-chain.js</p></div><div class="t">final ~0.3–0.8 s after speech ends<div class="bar" style="width:40%"></div></div></li>
+<li><div><p><b>Is the turn finished?</b> The merger waits 350 ms after a finished-sounding piece, 1.4 s after "and", "um", "aana", a comma or a half-answer, and not at all after a bare "yes" or "2019".</p><p class="f">turn.js</p></div><div class="t">0–1.4 s<div class="bar" style="width:30%"></div></div></li>
+<li><div><p><b>Was it really the caller?</b> The echo guard drops the agent's own words coming back, speech over the greeting, and a far-off voice.</p><p class="f">session.js echoReason, farVoice</p></div><div class="t">instant</div></li>
+<li><div><p><b>Understand.</b> rules.js in 5 languages; Claude only when the rules can't settle the step. A late reply gets a filler at 3 s and 5 s.</p><p class="f">call.js needsClaude · brain.js · call-conductor.js</p></div><div class="t">rules ~ms · Claude ~2 s<div class="bar" style="width:55%"></div></div></li>
+<li><div><p><b>Decide and say.</b> call.js moves the call's state and picks a fixed line; prices and times come from pricing.js and bookings.js.</p><p class="f">call.js · phrases.js · prompts.js</p></div><div class="t">instant</div></li>
+<li><div><p><b>Speak.</b> Each sentence goes to Sarvam bulbul v4 on its own, so the first plays while the rest are made. Cached lines skip the call.</p><p class="f">speech.js · session.js mouth</p></div><div class="t">first audio ~0.5 s<div class="bar" style="width:25%"></div></div></li>
+</ol>
+</section>
+
+<section id="listening">
+<h2>Silence detection hears pauses; the turn merger decides what they mean</h2>
+<p class="intro">VAD (voice activity detection) only knows sound from silence, and people pause mid-sentence. So detection is layered: cheap loudness checks first, the provider's VAD next, and then a language-aware hold that waits longer when the sentence sounds unfinished.</p>
+<table class="stack">
+<thead><tr><th>Layer</th><th>What it does</th><th>Setting</th></tr></thead>
+<tbody>
+<tr><td>Browser</td><td>Echo cancelling and noise suppression on the microphone</td><td><code>echoCancel</code> on by default</td></tr>
+<tr><td>Loudness gate</td><td>Frames quieter than about −40 dBFS are silence: they don't start a turn or use paid listening</td><td class="num">RMS 300</td></tr>
+<tr><td>Far voice</td><td>Speech much quieter than this caller's own peak is a TV or someone else in the room</td><td><code>farVoice()</code></td></tr>
+<tr><td>Provider VAD</td><td>Google <code>ACTIVITY_START/END</code>, Sarvam <code>vad.speech_start/end</code>; a piece ends after a silence</td><td class="num">500 ms (<code>CARFIX_STT_SILENCE_MS</code>)</td></tr>
+<tr><td>Turn merger (semantic end of turn)</td><td>Joins pieces into one turn. Waits longer after joining words and fillers in English, Hindi, Tamil, Kannada and Telugu, in script and in English letters</td><td class="num">350 ms / 1,400 ms / 0</td></tr>
+<tr><td>Still talking</td><td>While partials keep coming the hold keeps extending; no cap on a turn's length</td><td class="num">8 s with no new piece</td></tr>
+<tr><td>Long turn</td><td>"Okay, I'm listening." once</td><td class="num">40 s</td></tr>
+<tr><td>Caller silent</td><td>Gentle prompts, then a polite end</td><td class="num">9 s, 20 s, 35 s</td></tr>
+<tr><td>Gemini lane</td><td>Gemini's own VAD: low start and end sensitivity; speech must last 300 ms to count, so a click or our tail doesn't</td><td class="num">500 ms silence, 300 ms prefix</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="echo">
+<h2>The echo guard keeps the agent from answering itself</h2>
+<p class="intro">Laptop speakers leak the agent's voice back into the microphone even after the browser's echo cancelling. Anything heard while the agent was audible is checked before it can become a turn.</p>
+<div class="cols">
+<div class="box"><h3>Mostly our own words</h3><p>60% or more of the words match what the agent said: echo, dropped. On the Gemini lane the window is the agent's last 15 s, and tool calls set off by echo are refused.</p></div>
+<div class="box"><h3>Over the greeting</h3><p>With <code>CARFIX_HOLD_OVER_GREETING</code>, words said over the greeting are ignored; the caller answers its question after it ends.</p></div>
+<div class="box"><h3>Over a filler</h3><p>One or two words always count ("சரி" over "சரி, ஒரு நிமிஷம்"). A real echo would be most of the filler.</p></div>
+<div class="box hot"><h3>A real interruption</h3><p>The client reports <code>barge_in</code>; that reply stops for good. What the caller says in the next 1.5 s counts unless it is mostly our words. On Gemini, <code>interrupted</code> drops queued audio at once.</p></div>
+</div>
+</section>
+
+<section id="understanding">
+<h2>Rules answer first, Claude fills gaps, code says every number</h2>
+<p class="intro">Both agents work the same way, with their own rule sets. Models can understand and phrase; they never produce a price, brand, warranty or slot.</p>
+<div class="cols">
+<div class="box"><h3>1 · Rules (milliseconds)</h3><p>rules.js: yes/no, days and times (yesterday too), cars, areas, languages, hello, "who are you", FAQs such as fee, hours, warranty, call me back, in 5 languages.</p><p class="sub">Emergencies, complaints and "a person please" go straight to the desk without Claude.</p></div>
+<div class="box"><h3>2 · Claude (only when needed)</h3><p><code>needsClaude()</code>: an unknown car or area, a free-form problem, an answer the step can't read. Claude also writes one-line side answers (<code>answerAside</code>).</p><p class="sub">Too slow or failed: the rules answer, logged as <code>turnBy: 'backup'</code>. On-demand: 2.5 s limit.</p></div>
+<div class="box"><h3>3 · Fixed lines</h3><p>phrases.js / prompts.js in en, hi, ta, kn, te. The question asked last is rebuilt in a new language if the caller switches.</p><p class="sub">On-demand uses agent-phrases.js; amounts come from the quote's paise.</p></div>
 </div>
 </section>
 
 <section id="hybrid">
-<div class="wrap">
-<h2>What "hybrid" means here</h2>
-<p class="intro">The agent mixes a fast, fixed part with a flexible part in four places. The fixed part always decides anything that costs money or commits CarFix.</p>
-<table class="stack">
-<thead><tr><th>What's mixed</th><th>How the work splits</th><th>Why</th></tr></thead>
-<tbody>
-<tr><td>Rules and Claude</td><td>Rules read every turn first. Claude is asked only when they aren't sure for the current step, and never on a safety word.</td><td>Rules are instant and free; Claude handles mixed languages and vague symptoms. With Claude off, calls still run on rules alone.</td></tr>
-<tr><td>Templates and code facts</td><td>Claude may pick the job and write one short follow-up question. Every price, time, booking and promise is a template filled by code.</td><td>The caller never hears a number the model made up.</td></tr>
-<tr><td>Server voice and browser voice</td><td>Sarvam listens and speaks by default. If it fails or the call's budget runs out, the browser's own voice and recognition take over, then typing.</td><td>A call keeps going when a paid service doesn't.</td></tr>
-<tr><td>The agent and a person</td><td>The agent handles the routine booking. Danger, complaints, requests and repeated misses go to a person, who takes the audio live.</td><td>Hard or sensitive calls get a human, with the context already on screen.</td></tr>
-<tr><td>Cascade and speech-to-speech</td><td>Not built. Two designs are on the table, below.</td><td>Speech-to-speech feels more natural and answers faster, but it speaks before anyone can check its words.</td></tr>
-</tbody>
-</table>
-</div>
-</section>
-
-<section id="gemini">
-<div class="wrap">
-<span class="tag">Being chosen, not built</span>
-<h2>The Gemini speech-to-speech lane: two designs</h2>
-<p class="intro">Gemini Live hears audio and answers in audio, so its words reach the caller before code can check them. Both designs keep prices, times and bookings out of its mouth; they differ in how long it holds the call and whether it can get the call back. A background agent is benchmarking the candidate models (<code>scripts/bench-stt.js</code>).</p>
-<div class="pair">
+<h2>The hybrid lane: Gemini talks, our tools decide</h2>
+<p class="intro">For Tamil, Gemini Live can hear and speak directly, with Google's default voice. It has no prices or slots of its own: it must call our tools and say their result. The cascade waits behind it with the same call record.</p>
 <figure>
-<h3>A. Guest lane, one way (plan of 12 Dec)</h3>
-<div class="scroll">
-<svg viewBox="0 0 640 210" role="img" aria-label="Design A: Gemini Live speaks only during the greeting and problem description, then hands the call once to the cascade, which runs the car, area, price and booking steps.">
-<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
-<marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mr" d="M0 0L10 5L0 10z"/></marker></defs>
-<text class="ts" x="150" y="24" text-anchor="middle">Greeting</text><text class="ts" x="250" y="24" text-anchor="middle">Problem</text><text class="ts" x="345" y="24" text-anchor="middle">Car</text><text class="ts" x="425" y="24" text-anchor="middle">Area</text><text class="ts" x="515" y="24" text-anchor="middle">Price, time</text><text class="ts" x="600" y="24" text-anchor="middle">Book</text>
-<text class="tb" x="8" y="74">Gemini Live</text>
-<rect class="sp" x="105" y="50" width="195" height="40" rx="8"/><text class="t" x="202" y="75" text-anchor="middle">listens and speaks</text>
-<text class="tb" x="8" y="164">Cascade</text>
-<rect class="sb" x="312" y="140" width="320" height="40" rx="8"/><text class="t" x="472" y="165" text-anchor="middle">rules, Claude, fixed lines</text>
-<path class="sr" d="M280 90 C280 120 330 112 330 138" marker-end="url(#ahr)"/>
-<text class="tr" x="120" y="122">hands over once:</text><text class="tr" x="120" y="138">summary + transcript</text>
-<line class="sl" x1="300" y1="70" x2="632" y2="70" stroke-dasharray="2 5"/><text class="ts" x="470" y="64" text-anchor="middle">never gets the floor back</text>
-</svg>
+<div class="diagram small">
+<svg viewBox="0 0 900 250" role="img" aria-label="Hybrid lane: caller audio goes to Gemini Live, which calls lane tools backed by rules, pricing and bookings; the cascade takes over the same call record on failure or handoff.">
+<defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<g font-size="13" fill="currentColor">
+<rect x="10" y="40" width="150" height="70" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="22" y="66" font-weight="700">Caller</text><text x="22" y="86">PCM 16 kHz in</text><text x="22" y="102">PCM 16 kHz out</text>
+<rect x="240" y="30" width="200" height="90" rx="9" fill="var(--tint)" stroke="var(--brick)" stroke-width="2"/>
+<text x="252" y="56" font-weight="700">Gemini 4 Live</text><text x="252" y="76">own VAD and barge-in</text><text x="252" y="94">speaks Tamil, default voice</text><text x="252" y="112">resumes past ~10 min</text>
+<rect x="520" y="30" width="170" height="90" rx="9" fill="var(--panel)" stroke="currentColor" stroke-width="1.5"/>
+<text x="532" y="56" font-weight="700">lane-tools.js</text><text x="532" y="76">problem, car, area,</text><text x="532" y="94">quote, slots, book,</text><text x="532" y="112">transfer, end</text>
+<rect x="760" y="30" width="130" height="90" rx="9" fill="var(--panel)" stroke="currentColor"/>
+<text x="772" y="56" font-weight="700">Our code</text><text x="772" y="76">rules.js</text><text x="772" y="94">pricing.js</text><text x="772" y="112">bookings.js</text>
+<rect x="240" y="170" width="450" height="60" rx="9" fill="var(--panel)" stroke="currentColor" stroke-dasharray="6 4"/>
+<text x="252" y="196" font-weight="700">The cascade (call-conductor.js → call.js)</text><text x="252" y="216">adopts the same call; asks only what is still missing</text>
+<path d="M160,70 L240,70" stroke="currentColor" fill="none" marker-end="url(#h)" marker-start="url(#h)"/>
+<path d="M440,62 L520,62" stroke="currentColor" fill="none" marker-end="url(#h)"/><text x="448" y="54" font-size="12">tool call</text>
+<path d="M520,96 L440,96" stroke="currentColor" fill="none" marker-end="url(#h)"/><text x="448" y="112" font-size="12">facts only</text>
+<path d="M690,75 L760,75" stroke="currentColor" fill="none" marker-end="url(#h)"/>
+<path d="M340,120 L340,170" stroke="var(--brick)" stroke-width="2" fill="none" marker-end="url(#h)"/><text x="348" y="150" font-size="12" fill="var(--brick)">fails, desk, drop, budget</text>
+</g></svg>
 </div>
-<figcaption>Gemini speaks only while the caller describes the problem. It knows no prices and can commit nothing. Built last, behind a switch.</figcaption>
+<figcaption>Booking needs the caller's own "yes" in a finished turn; the tool checks it, not Gemini. On an emergency Gemini says our exact safety line, then transfers, and the cascade leaves that line out of its handoff.</figcaption>
 </figure>
-<figure>
-<h3>B. Gemini talks, our tools decide (proposed 13 Dec)</h3>
-<div class="scroll">
-<svg viewBox="0 0 640 210" role="img" aria-label="Design B: Gemini Live speaks for the whole call but calls our tools for the area check, price, time slot, booking and hand-overs; the call state on our server is the single memory, and Gemini and the cascade can hand the call to each other in both directions.">
-<defs><marker id="bh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
-<marker id="bhr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mr" d="M0 0L10 5L0 10z"/></marker></defs>
-<text class="ts" x="150" y="24" text-anchor="middle">Greeting</text><text class="ts" x="250" y="24" text-anchor="middle">Problem</text><text class="ts" x="345" y="24" text-anchor="middle">Car</text><text class="ts" x="425" y="24" text-anchor="middle">Area</text><text class="ts" x="515" y="24" text-anchor="middle">Price, time</text><text class="ts" x="600" y="24" text-anchor="middle">Book</text>
-<text class="tb" x="8" y="74">Gemini Live</text>
-<rect class="sp" x="105" y="50" width="527" height="40" rx="8"/><text class="t" x="250" y="75" text-anchor="middle">listens and speaks all call</text>
-<text class="tb" x="8" y="158">Our server</text><text class="ts" x="8" y="174">single memory</text>
-<rect class="sb" x="105" y="140" width="527" height="40" rx="8"/><text class="t" x="368" y="165" text-anchor="middle">call state + cascade</text>
-<line class="sl" x1="425" y1="90" x2="425" y2="138" marker-end="url(#bh)"/><text class="ts" x="431" y="118">area check</text>
-<line class="sl" x1="515" y1="90" x2="515" y2="138" marker-end="url(#bh)"/><text class="ts" x="521" y="118">price, slot</text>
-<line class="sl" x1="600" y1="90" x2="600" y2="138" marker-end="url(#bh)"/><text class="ts" x="560" y="132">book</text>
-<line class="sr" x1="160" y1="92" x2="160" y2="138" marker-start="url(#bhr)" marker-end="url(#bhr)"/><text class="tr" x="170" y="112">hands over</text><text class="tr" x="170" y="128">both ways</text>
-</svg>
-</div>
-<figcaption>Gemini may talk throughout, but prices, slots, bookings, the Bengaluru check and hand-overs come only from our tools. Either side can take the call, passing the call state and transcript.</figcaption>
-</figure>
-</div>
-<p class="verdict">The difference to decide: A limits the risk by time (Gemini is gone before any price), B limits it by tools (Gemini is there all call but can only say numbers our tools return). B keeps the natural voice longer; A is less to build and easier to show with the model switched off.</p>
-<h3 style="margin-top:28px">Where things stand</h3>
-<ul class="plain">
-<li><code>GEMINI_API_KEY</code> (Gemini API, not Vertex) is set. <code>.env</code> names <code>gemini-3.1-flash-live-preview</code>, which the 12 Dec provider check lists as the legacy preview.</li>
-<li>Candidates being benchmarked: <code>gemini-3.8-live</code> and <code>gemini-4-live</code> (speech to speech), and <code>gemini-transcribe-live-1</code> (speech to text only, whose language list has no Tamil).</li>
-<li>The socket contract already reserves the lane name <code>native-audio</code> and a <code>caption</code> message for it.</li>
-</ul>
-</div>
+<div class="verdict"><p style="margin:0"><b>Why Tamil only, and why it's off.</b> Gemini is faster and turns feel natural, and its Tamil voice sounded best in the listening test. The cascade is fully tested in 5 languages and owns the desk flow. English and Hindi stay on Sarvam bulbul v4. Turning the lane on for Tamil on Render (<code>CARFIX_VOICE_ENGINE=gemini</code>, <code>CARFIX_GEMINI_LANGS=ta</code>) is waiting for Ruthran.</p></div>
 </section>
 
-<section id="timings">
-<div class="wrap">
-<h2>Timings and limits that shape a call</h2>
-<p class="intro">Today's defaults. Most can be changed with an environment setting.</p>
-<table class="stack">
-<thead><tr><th>Value</th><th>What happens</th><th>Where</th></tr></thead>
-<tbody>
-<tr><td class="num">0.5 s silence</td><td>Sarvam ends a piece of speech</td><td><code>ears-sarvam.js</code> (CARFIX_STT_SILENCE_MS)</td></tr>
-<tr><td class="num">0.35 s / 1.4 s</td><td>The merger's wait after a finished-sounding piece, or after "and", "um" or a lone word</td><td><code>turn.js</code></td></tr>
-<tr><td class="num">40 s</td><td>One long turn gets "Okay, I'm listening." once; there is no cap on a turn</td><td><code>session.js</code></td></tr>
-<tr><td class="num">12 s</td><td>Claude's timeout; after it the rules answer the turn</td><td><code>brain.js</code> (CARFIX_CLAUDE_TIMEOUT_MS)</td></tr>
-<tr><td class="num">2</td><td>Follow-up questions about the problem, at most</td><td><code>call.js</code></td></tr>
-<tr><td class="num">2 misses</td><td>On the same question, then a person takes over</td><td><code>call.js</code></td></tr>
-<tr><td class="num">3 silences</td><td>A short "are you there?" line, then the question again, then goodbye; never a person</td><td><code>call.js</code></td></tr>
-<tr><td class="num">20 turns</td><td>Per call (30 in event mode)</td><td><code>config.js</code></td></tr>
-<tr><td class="num">120 s</td><td>Sarvam listening per call (300 s in event mode), counting silence too; then the browser's voice</td><td><code>config.js</code></td></tr>
-<tr><td class="num">0.15 s / 0.7 s</td><td>Talking over the agent dips its voice, then stops it</td><td><code>voice-client.js</code></td></tr>
-<tr><td class="num">2 min</td><td>A signed-in caller's dropped call is kept: "We got cut off… shall we continue?"</td><td><code>session.js</code>, <code>call-conductor.js</code></td></tr>
-<tr><td class="num">20 s</td><td>A waiting line while on hold</td><td><code>queue.js</code></td></tr>
-<tr><td class="num">45 s</td><td>A desk person who speaks the caller's language is offered the call first</td><td><code>queue.js</code></td></tr>
-<tr><td class="num">20 min</td><td>On hold, then "we'll call you back"</td><td><code>queue.js</code></td></tr>
-</tbody>
-</table>
+<section id="data">
+<h2>Data lives in Supabase; the server works from a copy in memory</h2>
+<div class="cols">
+<div class="box"><h3>Start</h3><p>Every synced table is read from Supabase into in-memory SQLite before the server takes a request.</p></div>
+<div class="box"><h3>Every change</h3><p>Written to SQLite at once and queued in an ordered outbox; Supabase gets it in the background with retries. A request never waits for Supabase.</p></div>
+<div class="box"><h3>Stop</h3><p>On SIGTERM (a deploy or restart) the outbox is flushed. Live calls on that server still end, so deploy only when no call is in progress.</p></div>
+<div class="box hot"><h3>Not synced</h3><p>On-demand jobs and events (<code>od_jobs</code>, <code>od_events</code>) stay in memory: a restart loses jobs and call summaries.</p></div>
 </div>
-</section>
-
-<section id="rules">
-<div class="wrap">
-<h2>Rules the agent keeps on every call</h2>
-<ul class="plain">
-<li>Claude never writes a price, a time or a promise. Code looks them up and a template says them.</li>
-<li>Garage names are never said, and calls are booked only in Bengaluru. Another city is told so and noted.</li>
-<li>Silence never hands a call to a person or cancels anything.</li>
-<li>Danger, a complaint or a request for a person is heard even after the turn limit.</li>
-<li>The agent ignores its own voice heard back through the speaker, unless the caller clearly interrupted. Ignored lines show on the desk screen, marked.</li>
-<li>In production, callers' words stay out of the server log unless <code>LOG_TURNS</code> is switched on. Outside production they are logged by default, for testing.</li>
-</ul>
-</div>
+<p class="sub" style="margin-top:18px;max-width:76ch">Test calls with <code>VOICE_TEST_LOG=1</code> are also written to <code>logs/voice-tests/</code>; <code>scripts/voice-report.js</code> turns them into a latency and timeline report.</p>
 </section>
 
 <section id="files">
-<div class="wrap">
 <h2>Which file does what</h2>
 <table class="stack">
-<thead><tr><th>File</th><th>Job</th></tr></thead>
+<thead><tr><th>Part</th><th>Files</th><th>Job</th></tr></thead>
 <tbody>
-<tr><td><code>public/voice-client.js</code></td><td>Microphone, playback, interruptions, hold music, the live line to a person, browser fallbacks</td></tr>
-<tr><td><code>server/voice/session.js</code></td><td>The voice socket: one session per call, lanes, listening budget, echo guard, dropped calls</td></tr>
-<tr><td><code>server/voice/ears-sarvam.js</code></td><td>Sarvam live speech-to-text</td></tr>
-<tr><td><code>server/voice/turn.js</code></td><td>Joins pieces of speech into one turn</td></tr>
-<tr><td><code>server/voice/call-conductor.js</code></td><td>Connects the socket to <code>call.js</code>: sentences, "Okay, one moment.", desk tickets, callbacks, resuming</td></tr>
-<tr><td><code>server/call.js</code></td><td>The call's state machine, from problem to booking</td></tr>
-<tr><td><code>server/rules.js</code></td><td>Keyword rules in five languages</td></tr>
-<tr><td><code>server/brain.js</code></td><td>Claude: one structured JSON answer per turn</td></tr>
-<tr><td><code>server/pricing.js</code>, <code>data/catalogue.json</code></td><td>Price ranges by car and job</td></tr>
-<tr><td><code>server/phrases.js</code>, <code>server/speech.js</code></td><td>What the agent says, in five languages, and Sarvam's voice</td></tr>
-<tr><td><code>server/voice/queue.js</code>, <code>bridge.js</code></td><td>The desk queue and the live audio line</td></tr>
-<tr><td><code>contracts/voice-socket.md</code></td><td>The exact socket protocol</td></tr>
+<tr><td>Server and routes</td><td><code>server/index.js</code></td><td>HTTP, pages, <code>/api</code>, picks the voice engine, redirects <code>/</code> to <code>/go</code></td></tr>
+<tr><td>Voice socket</td><td><code>voice/session.js</code>, <code>turn.js</code>, <code>timing.js</code></td><td>One call's audio, VAD, end of turn, echo, silence, timings</td></tr>
+<tr><td>Ears</td><td><code>voice/ears-chain.js</code>, <code>ears-google.js</code>, <code>ears-sarvam.js</code></td><td>Speech to text with a backup</td></tr>
+<tr><td>Mouth</td><td><code>speech.js</code></td><td>Sarvam text-to-speech, cached lines</td></tr>
+<tr><td>Booking agent</td><td><code>voice/call-conductor.js</code>, <code>call.js</code>, <code>rules.js</code>, <code>brain.js</code>, <code>phrases.js</code>, <code>voice/prompts.js</code></td><td>The cascade dialogue, fillers, rules then Claude, fixed lines</td></tr>
+<tr><td>Hybrid lane</td><td><code>voice/hybrid-conductor.js</code>, <code>gemini-lane.js</code>, <code>lane-tools.js</code></td><td>Gemini Live session, tools, fallback</td></tr>
+<tr><td>On-demand</td><td><code>ondemand/agent.js</code>, <code>agent-phrases.js</code>, <code>agent-prompts.js</code>, <code>jobs.js</code>, <code>dispatch.js</code>, <code>ring.js</code>, <code>payment.js</code>, <code>fleet-sim.js</code></td><td>/go calls, jobs, payment, dispatch waves, callbacks, simulated partners</td></tr>
+<tr><td>Learning</td><td><code>ondemand/learning.js</code>, <code>replay.js</code>, <code>call-summary.js</code></td><td>Scores each call, finds missed words, reruns saved calls after prompt changes</td></tr>
+<tr><td>Desk</td><td><code>voice/queue.js</code>, <code>team.js</code>, <code>bridge.js</code></td><td>Who waits, who is offered the call, the live line to a person</td></tr>
+<tr><td>Data</td><td><code>db.js</code>, <code>sync.js</code>, <code>supabase.js</code>, <code>bookings.js</code></td><td>In-memory SQLite and the outbox to Supabase</td></tr>
+<tr><td>Contracts</td><td><code>contracts/voice-socket.md</code>, <code>ondemand.md</code></td><td>The exact protocols the pages and server keep</td></tr>
 </tbody>
 </table>
-<p class="sub" style="margin-top:16px;max-width:70ch">The live engine is <code>CARFIX_VOICE_ENGINE=call</code>. A second engine, <code>conductor</code> (<code>conductor.js</code> with <code>lane-cascade.js</code>, <code>extractor.js</code> and <code>screener.js</code>), runs against a mock app for testing, and <code>stub</code> is for tests only.</p>
-</div>
 </section>
 
-<section id="open">
-<div class="wrap">
-<h2>Open points</h2>
-<ul class="plain">
-<li><b>The Gemini lane.</b> Design A or B, which model, and whether Tamil is good enough are all still being decided. The model named in <code>.env</code> is the older preview.</li>
-<li><b>The Claude model.</b> The code's default is <code>claude-opus-5-5</code>. The session running the live server reports Sonnet 5.5 with compact output, thinking off and low effort. That's set in the host's settings, not in the repo.</li>
-<li><b>Speed switches are off.</b> <code>CARFIX_FAST_RULES</code>, <code>CARFIX_TURN_FAST_ANSWERS</code> and <code>CARFIX_TTS_WARMUP</code> are off by default, so every problem description waits for Claude and a lone "yes" waits for the merger. The Google best-practices review (<code>docs/voice-best-practices-review.md</code>) ranks turning these on among its top fixes.</li>
-<li><b>The listening budget counts silence and the agent's own speech,</b> so a long call can fall back to the browser's voice partway through.</li>
+<section id="gaps">
+<h2>What the architecture still lacks</h2>
+<ul class="plain" style="max-width:78ch">
+<li><b>Today's booking-agent fixes don't reach <code>/go</code>.</b> Hello, who-are-you, any question answered, call me back, unserved languages and the rest live in <code>call.js</code>. Another session now owns <code>agent.js</code> and is fixing cut-offs, the missing who-are-you reply, and a pay-wait stage that says nothing to unclear speech.</li>
+<li><b>On-demand data is lost on restart</b> (<code>od_jobs</code>, <code>od_events</code> not synced to Supabase).</li>
+<li><b>One instance only.</b> Call state is in memory, so a deploy ends live calls and there is no failover.</li>
+<li><b>Hybrid lane off on Render</b> until Ruthran confirms Tamil on Gemini.</li>
+<li><b><code>main</code> is behind <code>voice-v2</code></b>, which has the Dockerfile fix and today's commits; a PR is offered.</li>
 </ul>
-</div>
 </section>
 </main>
-
-<footer><div class="wrap">Built from the code and the voice engine plan in <code>docs/artifacts/</code>. Facts about the Gemini lane come from the two other CarFix sessions working on 13 Dec 2026.</div></footer>
 <script>
 /* Orca: follow the viewer's live theme. Reads Orca's --background and sets data-theme to match. */
 (() => {
