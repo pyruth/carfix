@@ -815,7 +815,33 @@ const romanizedIndic = (text) => {
   return Boolean(hits && hits.length >= 1);
 };
 
+// Words that show which language a line in English letters is in (speech to text often writes
+// Tamil or Hindi this way). Two of them are needed before the call changes language: "Alone phone
+// nahi" (one Hindi-looking word) switched a Tamil call to Hindi, and its voice with it (13 Dec).
+const ROMAN_WORDS = {
+  ta: /\b(naan|naanga|enna|ennoda|unga|ungaluku|unakku|enakku|illa|illai|irukku|irukkom|iruku|irukken|pochu|aachu|aagala|aagalla|aagalilla|vandi|venum|vendam|vendaam|sollunga|solren|romba|konjam|inniki|innaiku|naalaiku|ethukku|edhukku|yen|pesura|pesuringa|pesurennu|pesunga|theriyudha|theriyala|purila|puriyala|paaru|vaanga|kekkudhu|kekka)\b/gi,
+  hi: /\b(mera|meri|mere|hai|hain|nahi|nahin|kya|gaadi|gadi|chal|raha|rahi|rahe|chahiye|karo|kijiye|accha|achha|haan|kaise|kab|kitna|kitne|aap|aapko|mujhe|bolo|boliye|batao)\b/gi,
+  kn: /\b(nanna|nimma|beku|beda|ide|illa|aagtilla|madi|haudu|enu|yaake)\b/gi,
+  te: /\b(naa|meeru|ledu|undi|kaadu|cheppandi|enti|endhuku)\b/gi,
+};
+const romanCount = (text, id) => (ROMAN_WORDS[id] ? (String(text || '').match(ROMAN_WORDS[id]) || []).length : 0);
+
 function followLanguage(call, detected, text, mix = null) {
+  if (!scriptOf(text)) {
+    // In English letters: Tamil or Hindi words decide, not the detector's guess.
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+    const best = ['ta', 'hi', 'kn', 'te'].map((id) => [id, romanCount(text, id)]).sort((x, y) => y[1] - x[1])[0];
+    if (best[1] >= 2 && best[0] !== call.lang && config.languages.includes(best[0])) {
+      if (!call.languagesHeard.includes(best[0])) call.languagesHeard.push(best[0]);
+      call.lang = best[0];
+      return;
+    }
+    const want = mix || detected;
+    if (want && want !== 'en' && want !== call.lang && ROMAN_WORDS[want]) {
+      const n = romanCount(text, want);
+      if (n < 2 && !(n >= 1 && words >= SWITCH_MIN_WORDS)) return; // too little to change the call's language
+    }
+  }
   // A language we don't serve (CARFIX_LANGUAGES): say once which ones we speak; the call keeps its language.
   const want = mix || detected;
   if (want && want !== call.lang && LANGUAGE_IDS.includes(want) && !config.languages.includes(want)) {
@@ -1388,7 +1414,10 @@ async function understandTurn(call, rawText, heardLang) {
 
   followLanguage(call, ai?.language || heardLang || r.language, text, r.langMix);
   // "Can we talk in English?", "ಕನ್ನಡದಲ್ಲಿ ಮಾತಾಡಿ": the language they ask for, whatever they spoke it in.
-  if (r.languageAsked && r.languageAsked !== call.lang && LANGUAGE_IDS.includes(r.languageAsked)) {
+  // Not "Why are you speaking Hindi?" said in Tamil (13 Dec): a language named in a complaint is not asked for.
+  const why = /\b(why|ethukku|edhukku|yen|kyun|kyon|yaake|endhuku)\b|क्यों|ஏன்|எதுக்கு|ಯಾಕೆ|ఎందుకు/i.test(text);
+  if (r.languageAsked && !(why && r.languageAsked === call.lang) && r.languageAsked !== call.lang && LANGUAGE_IDS.includes(r.languageAsked) && !(why && !scriptOf(text) && romanCount(text, r.languageAsked) < 1)) {
+
     call.lang = r.languageAsked;
     if (!call.languagesHeard.includes(call.lang)) call.languagesHeard.push(call.lang);
   }

@@ -68,3 +68,21 @@ test('Live 13 Dec: a complaint about repeating gets a short answer first, never 
   const again = await play('en', ['hmm', 'say that again']);
   assert.doesNotMatch(again.say, /^Sorry, I just need this one detail/, 'asked to repeat: the same question');
 });
+
+test('Live 13 Dec 14:00: three English-letter words never switch a Tamil call to Hindi; Tamil in English letters switches back', async () => {
+  const before = config.languages;
+  config.languages = ['en', 'hi', 'ta'];
+  try {
+    const first = call.startCall({ lang: 'ta' });
+    await call.handleTurn(first.callId, 'Alone phone nahi', 'hi');
+    assert.equal(call.getCall(first.callId).lang, 'ta', '"Alone phone nahi" keeps Tamil');
+    const hi = call.startCall({ lang: 'hi' });
+    await call.handleTurn(hi.callId, 'Unakku enna pesurennu theriyudha? Ethukku Hindi la pesura?', 'hi');
+    assert.equal(call.getCall(hi.callId).lang, 'ta', 'Tamil in English letters: back to Tamil');
+    const en = call.startCall({ lang: 'en' });
+    await call.handleTurn(en.callId, 'mera gaadi start nahi ho raha hai', 'en');
+    assert.equal(call.getCall(en.callId).lang, 'hi', 'Hindi in English letters: Hindi');
+  } finally {
+    config.languages = before;
+  }
+});
