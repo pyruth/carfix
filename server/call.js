@@ -784,6 +784,10 @@ function merge(r, ai, step, text) {
     timeDay: decides ? ai?.timeDay ?? r.timeDay ?? weekdayOffset(ai?.timeWeekday ?? r.timeWeekday) : null,
     timePart: decides ? ai?.timePart || r.timePart : null,
     otherTime: decides && (r.otherTime || ai?.intent === 'other_time'),
+    // "Yesterday", when it is the last day named (rules.namesPastLast).
+    timePast: decides && Boolean(r.timePast),
+    // "Not today", "இன்னைக்கு வேணாம்", "aaj nahi": the time named is turned down, not asked for.
+    timeDeclined: decides && (r.yesNo === 'no' || DECLINED_TIME.test(String(text || '').toLowerCase())),
   };
 }
 
@@ -875,6 +879,7 @@ function followLanguage(call, detected, text, mix = null) {
 }
 
 // "Wash vendaam", "no need for AC": a turned-down job means the sentence carries more than one job.
+const DECLINED_TIME = /\b(not|nahi|nahin|illa|illai|beda|vaddu|vendaam|vendam|venaam|venda)\b|नहीं|வேணாம்|வேண்டாம்|இல்ல|ಬೇಡ|వద్దు|వొద్దు/;
 const TURNED_DOWN = /\b(vendaam|vendam|venaam|venda|beda|vaddu|chahiye|don ?t want|do not want|no need|not needed|not required)\b|नहीं चाहिए|வேண்டாம்|வேணாம்|ಬೇಡ|వద్దు/;
 const MAX_SURE_WORDS = 12; // a longer sentence may carry more than the rules saw
 
@@ -911,7 +916,7 @@ function needsClaude(step, r, text = '') {
   if (step === 'lastArea') return !(r.yesNo || r.area);
   if (step === 'city') return false; // the city list answers this
   // At the price: "why so much?" and "remove the brakes" are answered from the rules alone.
-  if (step === 'choose') return !(r.yesNo || r.timeDay !== null || r.timeWeekday != null || r.timePart || r.otherTime || r.faq === 'why' || r.removal);
+  if (step === 'choose') return !(r.yesNo || r.timePast || r.timeDay !== null || r.timeWeekday != null || r.timePart || r.otherTime || r.faq === 'why' || r.removal);
   if (step === 'anythingElse') return !(r.yesNo || r.done || r.faq);
   if (step === 'secondCar') return !(r.yesNo || r.done);
   if (step.startsWith('remind')) return false; // a reminder is keep, change or cancel: fixed words only
@@ -1218,6 +1223,7 @@ function sideTurn(call, u, text) {
       return giveQuote(call);
     }
 
+    if (u.timePast) return pastDay(call);
     // Another day or time: the first window a mechanic near the car is free then.
     if (u.timeDay !== null || u.timePart || u.otherTime) return offerTimes(call, u);
   }
@@ -1417,7 +1423,6 @@ async function understandTurn(call, rawText, heardLang) {
   // Not "Why are you speaking Hindi?" said in Tamil (13 Dec): a language named in a complaint is not asked for.
   const why = /\b(why|ethukku|edhukku|yen|kyun|kyon|yaake|endhuku)\b|क्यों|ஏன்|எதுக்கு|ಯಾಕೆ|ఎందుకు/i.test(text);
   if (r.languageAsked && !(why && r.languageAsked === call.lang) && r.languageAsked !== call.lang && LANGUAGE_IDS.includes(r.languageAsked) && !(why && !scriptOf(text) && romanCount(text, r.languageAsked) < 1)) {
-
     call.lang = r.languageAsked;
     if (!call.languagesHeard.includes(call.lang)) call.languagesHeard.push(call.lang);
   }
@@ -2045,14 +2050,44 @@ function offerList(call, lead = '', want = {}) {
   return ask(call, [lead, say(call.lang, 'timesOffer', { slots: joinOr(call.lang, list.map((s) => label(call, s))) })].filter(Boolean).join(' '));
 }
 
+/**
+ * "Yesterday": a day that has gone is never booked. Say so, then the same offer or list of
+ * times again, so the caller hears why and what we can do (live test, 13 Dec 2026: the
+ * agent repeated the offer and then jumped to tomorrow).
+ */
+function pastDay(call) {
+  call.misses = 0;
+  call.pastAsks = (call.pastAsks || 0) + 1;
+  // The second time: other times to choose from; the third: a person. Never the same line again.
+  if (call.pastAsks >= 3) {
+    releaseHolds(call);
+    call.step = 'offerPerson';
+    call.personAsks = 0;
+    return ask(call, [say(call.lang, 'pastDay'), say(call.lang, 'offerPerson')].join(' '));
+  }
+  if (call.pastAsks >= 2) return offerList(call, say(call.lang, 'pastDay'), {});
+  call.prefix = [call.prefix, say(call.lang, 'pastDay')].filter(Boolean).join(' ');
+  if (call.step === 'pickTime' && call.offered.length) {
+    return ask(call, say(call.lang, 'timesOffer', { slots: joinOr(call.lang, call.offered.map((s) => label(call, s))) }));
+  }
+  return ask(call, offerLine(call));
+}
+
 /** "Can it be tomorrow evening?": that time if a mechanic is free, else the next three free times. */
 function offerTimes(call, u) {
   const o = call.offer;
   const area = call.area.missing ? null : call.area;
   const later = u.otherTime && u.timeDay === null && !u.timePart;
   call.misses = 0;
+  // A day turned down ("not today", "இன்னைக்கு வேணாம்") is never offered again: the next day's times.
+  if (u.timeDeclined && u.timeDay !== null && !u.timePart && u.yesNo !== 'yes') return offerList(call, '', { day: u.timeDay + 1 });
   releaseHolds(call);
   const found = bookings.findSlot({ city: call.area.city, area, day: u.timeDay, part: u.timePart, after: later ? o.slot : null, holder: call.id });
+  // The day already offered, turned down ("not today", "இன்னைக்கு வேணாம்"): never the same
+  // line again; the next day's free times instead. "Can you come tomorrow?" for the offered
+  // tomorrow is not turned down, and a yes still books it.
+  const same = found && o.slot && found.date === o.slot.date && found.startHour === o.slot.startHour;
+  if (same && u.yesNo !== 'yes' && u.timeDeclined) return offerList(call, '', { day: bookings.dayOffset(o.slot.date) + 1 });
   const held = found ? holdFor(call, found, call.area.city, area) : null;
   if (held) {
     o.slot = held;
@@ -2086,6 +2121,7 @@ function pickedTime(call, u, r) {
 const NONE_OF_THEM = /\b(none|neither|nothing works|koi nahi|koi bhi nahi|yaavudu illa|edhuvum illa|ethuvum illa|edi vaddu|edee vaddu)\b|कोई नहीं|कोई भी नहीं|ಯಾವುದೂ|எதுவும்|ఏదీ/i;
 
 function pickTimeTurn(call, u, r, text = '') {
+  if (u.timePast) return pastDay(call); // before "no": "no, yesterday" is not "none of these"
   const at = pickedTime(call, u, r);
   if (at !== null) {
     const slot = call.offered[at];
@@ -2095,6 +2131,8 @@ function pickTimeTurn(call, u, r, text = '') {
     call.step = 'choose';
     return chooseEdge(call, { ...u, yesNo: 'yes' }) || book(call);
   }
+  // "Not today" to a list of today's times: the next day's, not a person.
+  if (u.timeDeclined && u.timeDay !== null && !u.timePart) return offerList(call, '', { day: u.timeDay + 1 });
   if (u.yesNo === 'no' || u.done || NONE_OF_THEM.test(text)) {
     // Not satisfied with the times: a person, at the end.
     releaseHolds(call);

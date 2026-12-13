@@ -958,11 +958,19 @@ const findAttack = makeList([
 ]);
 
 // A different visit time. Days: 0 today, 1 tomorrow, 2 day after.
-const DAY_LISTS = [
-  [2, makeList(['day after tomorrow', 'day after', 'parso', 'परसों', 'ನಾಡಿದ್ದು', 'நாளை மறுநாள்', 'நாளன்னைக்கு', 'ఎల్లుండి'])],
-  [1, makeList(['tomorrow', 'kal', 'कल', 'ನಾಳೆ', 'naale', 'நாளை', 'நாளைக்கு', 'naalaiku', 'రేపు', 'repu'])],
-  [0, makeList(['today', 'aaj', 'आज', 'ಇಂದು', 'ಇವತ್ತು', 'ivattu', 'இன்னைக்கு', 'இன்று', 'innaiku', 'ఈరోజు', 'eeroju'])],
+const DAY_WORDS = [
+  [2, ['day after tomorrow', 'day after', 'parso', 'परसों', 'ನಾಡಿದ್ದು', 'நாளை மறுநாள்', 'நாளன்னைக்கு', 'ఎల్లుండి']],
+  [1, ['tomorrow', 'kal', 'कल', 'ನಾಳೆ', 'naale', 'நாளை', 'நாளைக்கு', 'naalaiku', 'రేపు', 'repu']],
+  [0, ['today', 'aaj', 'आज', 'ಇಂದು', 'ಇವತ್ತು', 'ivattu', 'இன்னைக்கு', 'இன்று', 'innaiku', 'ఈరోజు', 'eeroju']],
 ];
+const DAY_LISTS = DAY_WORDS.map(([day, words]) => [day, makeList(words)]);
+const findDayAt = makeFinder(DAY_WORDS.flatMap(([, words]) => words));
+// A day that has gone ("yesterday", "நேற்று", "நேத்து"): never bookable; the caller is told so.
+// Hindi "kal" means yesterday and tomorrow, so it is left to the day list (tomorrow).
+const findPastAt = makeFinder([
+  'yesterday', 'day before yesterday', 'last night', 'last week', 'ninne', 'nethu', 'nethiku', 'netru', 'nethikku', 'ninna',
+  'ನಿನ್ನೆ', 'நேற்று', 'நேத்து', 'நேத்திக்கு', 'நேற்றைக்கு', 'నిన్న', 'पिछले हफ्ते', 'पिछले हफ़्ते',
+]);
 // A day of the week ("Friday", "வெள்ளிக்கிழமை"): 0 Sunday to 6 Saturday. The call turns it into days from today.
 const WEEKDAY_LISTS = [
   [0, makeList(['sunday', 'ravivar', 'रविवार', 'संडे', 'ಭಾನುವಾರ', 'ஞாயிற்றுக்கிழமை', 'ஞாயிறு', 'சண்டே', 'ఆదివారం', 'సండే'])],
@@ -996,6 +1004,12 @@ const findLater = makeList([
   'दूसरा टाइम', 'बाद में', 'ಬೇರೆ ಸಮಯ', 'ಆಮೇಲೆ', 'வேற நேரம்', 'அப்புறம்', 'వేరే సమయం', 'తర్వాత',
 ]);
 
+function namesPastLast(norm) {
+  const last = (hits) => hits.reduce((at, h) => Math.max(at, h.at), -1);
+  const past = last(findPastAt(norm));
+  return past >= 0 && past > last(findDayAt(norm));
+}
+
 function detectIntents(norm, step) {
   const change = !!findChange(withoutProblemPhrases(norm));
   const timeDay = (DAY_LISTS.find(([, find]) => find(norm)) || [null])[0];
@@ -1010,11 +1024,14 @@ function detectIntents(norm, step) {
     offTopic: !!findOffTopic(norm) || !!findAttack(norm),
     attack: !!findAttack(norm),
     frustrated: !!findFrustrated(norm),
-    // Times only matter once a garage has been offered.
-    timeDay: step === 'choose' ? timeDay : null,
-    timePart: step === 'choose' ? timePart : null,
-    timeWeekday: step === 'choose' && timeDay === null ? timeWeekday : null,
+    // Times only matter once a time has been offered (one time, or a list of times).
+    timeDay: step === 'choose' || step === 'pickTime' ? timeDay : null,
+    timePart: step === 'choose' || step === 'pickTime' ? timePart : null,
+    timeWeekday: (step === 'choose' || step === 'pickTime') && timeDay === null ? timeWeekday : null,
     otherTime: step === 'choose' && !!findLater(norm),
+    // A day that has gone, on the offer or the list of times; the day named last is the one
+    // meant: "not today, yesterday" is the past, "not yesterday, tomorrow" is tomorrow.
+    timePast: (step === 'choose' || step === 'pickTime') && namesPastLast(norm),
   };
 }
 
