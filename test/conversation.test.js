@@ -219,10 +219,10 @@ test('The booking says the weekday and date; "which day?" is answered with the d
   assert.match(ta.say, /^வருகை /);
 });
 
-test('"Okay" or "hello" while we wait for the problem is not an answer', async () => {
+test('"Okay" while we wait for the problem is not an answer; "hello" is answered (test/hello.test.js)', async () => {
   const first = call.startCall({ lang: 'en' });
   assert.equal(call.isBackchannel(first.callId, 'Okay.'), true);
-  assert.equal(call.isBackchannel(first.callId, 'hello hello'), true);
+  assert.equal(call.isBackchannel(first.callId, 'hello hello'), false);
   assert.equal(call.isBackchannel(first.callId, 'ஆமா'), true);
   assert.equal(call.isBackchannel(first.callId, 'my brakes squeak'), false);
   const later = await play('en', ['my brakes squeak']);

@@ -1384,6 +1384,14 @@ async function understandTurn(call, rawText, heardLang) {
     return payload(call, say(call.lang, 'noInput'));
   }
   call.silences = 0;
+  // "Hello?" alone: greet them back (a different line each time), then the question we are
+  // on (live test, 13 Dec 2026: "hello" got silence, or "Sorry, I did not catch that").
+  if (onlyHello(text)) {
+    const question = call.step === 'problem' && !call.job ? say(call.lang, 'askProblemPlain') : lastQuestionNow(call);
+    call.hellos = (call.hellos || 0) + 1;
+    call.prefix = say(call.lang, `helloBack${((call.hellos - 1) % 3) + 1}`);
+    return ask(call, question || say(call.lang, 'askProblemPlain'));
+  }
   const early = edgeBeforeTurn(call, text);
   if (early) return early;
 
@@ -1632,6 +1640,13 @@ async function understandTurn(call, rawText, heardLang) {
 /* ---------- "okay", "hello" while no answer is asked for ---------- */
 
 // Words a caller says to show they are listening, not to answer: "okay", "hello", "aam", "haan".
+// "Hello?" on a phone call means: are you there? Answered, never skipped.
+const HELLO = new Set(['hello', 'hallo', 'helo', 'hi', 'hey', 'हेलो', 'हैलो', 'ಹಲೋ', 'ஹலோ', 'హలో']);
+function onlyHello(text) {
+  const words = rules.normalize(text).trim().split(' ').filter(Boolean);
+  return words.length > 0 && words.length <= 3 && words.every((w) => HELLO.has(w));
+}
+
 const BACKCHANNEL = new Set([
   'ok', 'okay', 'okk', 'okey', 'hello', 'hallo', 'hi', 'hey', 'yes', 'yeah', 'yep', 'ya', 'yaa', 'hmm', 'hm', 'mm', 'mhm', 'um', 'uh', 'ah', 'i', 'i mean', 'so', 'right', 'sure', 'fine', 'alright', 'ok ok',
   'haan', 'han', 'haa', 'ha', 'ji', 'haan ji', 'achha', 'accha', 'theek hai', 'thik hai', 'हाँ', 'हां', 'जी', 'हाँ जी', 'अच्छा', 'ठीक है', 'हेलो', 'हैलो',
@@ -1648,6 +1663,9 @@ const BACKCHANNEL = new Set([
 function isBackchannel(callId, text) {
   const call = getCall(callId);
   if (!call || call.status !== 'in_progress' || call.step !== 'problem' || call.job) return false;
+  // A yes/no follow-up question was asked: "ஆமா" or "yes" is the answer, never a backchannel.
+  if (call.followUps > 0) return false;
+  if (onlyHello(text)) return false; // "hello?" wants an answer
   const norm = rules.normalize(text).trim();
   if (!norm) return false;
   if (BACKCHANNEL.has(norm)) return true;
