@@ -868,3 +868,28 @@ test('Background noise raises the bar to interrupt; a quiet room keeps the norma
   assert.ok(call.bargeThreshold > 0.15 && call.bargeThreshold <= 0.25, `raised: ${call.bargeThreshold}`);
   await call.hangUp();
 });
+
+test('The greeting plays to the end: loud speech over it never interrupts (gap 7)', async (t) => {
+  const greeter = ({ emit }) => ({
+    start: () => {
+      emit({ type: 'state', value: 'speaking' });
+      emit({ type: 'say', genId: 1, promptId: 'v1.greet', lang: 'en', lane: 'template', clauses: [{ clauseId: 0, text: "Hello, this is CarFix. What's the problem with your car?" }] });
+    },
+    onFinal: () => {},
+    onPlayback: () => {},
+    onSilence: () => {},
+    end: () => {},
+  });
+  const srv = await h.voiceServer({ createEars: h.fakeEars().createEars, mouth: h.fakeMouth(), createConductor: greeter, log: h.quietLog() });
+  t.after(() => srv.close());
+  const r = recorder();
+  const before = contexts.length;
+  const call = await CV.connect({ session: async () => ({ wsUrl: srv.url(h.customerToken()) }), on: r.on });
+  const ctx = contexts[before];
+  await waitFor(() => playingNow(ctx).length === 1, 3000, 'the greeting playing');
+  mic(ctx).level(0.4, 60); // 1.2 s of loud speech
+  await sleep(50);
+  assert.equal(r.of('interrupted').length, 0, 'not interrupted');
+  assert.equal(playingNow(ctx).length, 1, 'still playing');
+  await call.hangUp();
+});

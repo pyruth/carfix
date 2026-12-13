@@ -49,8 +49,10 @@ test('Past the turn limit, anything else ends the call as before, with the words
   assert.equal(r.agent.handoffReason, 'turn_limit');
   assert.equal(r.agent.turns, CAP + 1);
   assert.deepEqual(callerWords(r), ['need a car wash']);
+  // Silence never counts toward the limit, so it never sends the call to a person (gap 3).
   const silent = await call.handleTurn(callAtCap(), '');
-  assert.equal(silent.agent.handoffReason, 'turn_limit');
+  assert.equal(silent.agent.handoffReason, null);
+  assert.equal(silent.agent.turns, CAP);
   // Within the limit nothing changes: the last allowed turn is an ordinary turn.
   const start = call.startCall({ lang: 'en' });
   call.getCall(start.callId).turns = CAP - 1;

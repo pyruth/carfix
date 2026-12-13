@@ -122,6 +122,7 @@ const DEFAULTS = {
   ttsTimeoutMs: 10_000,
   ttsFailuresBeforeSwitch: 2,
   conductorTimeoutMs: 20_000,
+  farVoiceRatio: 0.25, // a voice under a quarter of the caller's own level is someone else
   echoGuard: true, // drop the agent's own voice coming back, and talk over the agent that never interrupted it
   silenceMs: [9000, 20000, 35000], // a caller looking up their car's name needs more than 5 s
   mediaGapMs: 3000, // no microphone frames for this long: the line is down, not quiet
@@ -439,6 +440,15 @@ function startCaller(g, conn, claims, visitor = 'unknown') {
     fillerClauses: new Set(), // clause ids of the current generation that are fillers
     fillerWords: new Set(), // the words of those fillers: the only echo a caller's word over a filler can be
     bargedAt: 0, // when the caller last interrupted the agent
+    greetingGen: 0, // the genId of the greeting (talking over it never stops it; what is said is kept)
+    startedOverGreeting: false,
+    heldOverGreeting: [], // what the caller said over the greeting, handed on when it ends
+    speechStartedAt: 0,
+    speechPeak: 0, // the loudest frame of the speech now (RMS, 0..32767)
+    voicePeaks: [], // the caller's own speech level on accepted turns, to tell a far-off TV from them
+    heardWords: false, // a partial or final with words since the speech began
+    faintCount: 0,
+    farCount: 0,
     lastVoiceAt: null,
     lastAudioAt: 0,
     lastSeq: -1,
@@ -802,7 +812,10 @@ function onCallerAudio(g, s, data) {
     } catch (err) {
       onEarsError(g, s, err);
     }
-    countListening(g, s, frame.pcm.length);
+    const rms = frameRms(frame.pcm);
+    if (s.userSpeaking && rms > s.speechPeak) s.speechPeak = rms;
+    // Only speech counts toward the per-call listening budget, not silence or the agent's own voice (gap 2).
+    if (s.userSpeaking || (rms > VOICED_RMS && !(g.opts.echoGuard && agentAudible(g, s)))) countListening(g, s, frame.pcm.length);
   }
   return null;
 }
@@ -825,6 +838,7 @@ function countListening(g, s, pcmBytes) {
 function onEarsPartial(g, s, x) {
   const { text, lang } = heard(x, s.lang);
   if (!text) return;
+  s.heardWords = true;
   const held = s.merger.peek();
   const msg = { type: 'partial', text: held ? `${held.text} ${text}` : text, lang, turnSeq: s.turnSeq };
   s.conn.send(msg);
@@ -837,7 +851,14 @@ function onEarsPartial(g, s, x) {
 
 function onEarsFinal(g, s, x) {
   const heardNow = heard(x, s.lang);
-  const echo = heardNow.text ? echoReason(g, s, heardNow.text) : null;
+  if (heardNow.text) s.heardWords = true;
+  let echo = heardNow.text ? echoReason(g, s, heardNow.text) : null;
+  if (echo === 'after_greeting') {
+    // Said over the greeting: kept, and handed on the moment the greeting ends (gap 1).
+    s.heldOverGreeting.push(x);
+    return;
+  }
+  if (!echo && heardNow.text) echo = farVoice(g, s);
   if (echo) {
     // The agent's own voice through the caller's speaker, or talk in the room while the
     // agent spoke: never a turn. The words still show on the desk screen as ignored.
@@ -861,6 +882,10 @@ function onSpeechStart(g, s) {
   // Over the agent, or just after the caller cut it off (the speech that did the cutting).
   s.startedOverAgent = agentAudible(g, s) || (s.bargedAt > 0 && g.clock.now() - s.bargedAt < 1500);
   s.startedOverFiller = s.startedOverAgent && onlyFillerAudible(s);
+  s.startedOverGreeting = s.startedOverAgent && s.unplayed.size > 0 && s.gen === s.greetingGen;
+  s.speechStartedAt = g.clock.now();
+  s.speechPeak = 0;
+  s.heardWords = false;
   // Nothing held and the last voice long gone: this speech starts a new turn. A breath
   // in the middle of a description (no final yet) keeps the turn's clock running.
   const quietFor = s.lastVoiceAt === null ? Infinity : g.clock.now() - s.lastVoiceAt;
@@ -874,6 +899,7 @@ function onSpeechStart(g, s) {
 
 function onSpeechEnd(g, s) {
   s.userSpeaking = false;
+  checkFaint(g, s);
   s.lastVoiceAt = g.clock.now();
   s.merger.speechEnd();
   sayStillListening(g, s); // only when a long turn is due one
@@ -965,7 +991,10 @@ function onPlayed(g, s, msg) {
   if (msg.state === 'started' && msg.genId > s.turnGenFloor) s.timing.mark('playedStarted');
   if (msg.state === 'ended' && msg.genId === s.gen) {
     s.unplayed.delete(msg.clauseId);
-    if (!s.unplayed.size) s.agentQuietAt = g.clock.now();
+    if (!s.unplayed.size) {
+      s.agentQuietAt = g.clock.now();
+      if (msg.genId === s.greetingGen) releaseHeldOverGreeting(g, s);
+    }
     updateSilence(g, s);
   }
   return run(g, s, 'onPlayback', [{ genId: msg.genId, clauseId: msg.clauseId, state: msg.state, playedMs: nonNegative(msg.playedMs) }]);
@@ -1021,10 +1050,14 @@ function echoReason(g, s, text) {
   if (!words.length) return null;
   const now = g.clock.now();
   const barged = s.bargedAt && now - s.bargedAt < 15_000;
+  // Over the greeting: kept for when it ends, unless it is mostly the greeting's own words.
+  if (!barged && s.startedOverGreeting) return agentWordsShare(g, s, words) >= 0.6 ? 'echo' : 'after_greeting';
   // Began over the agent and never interrupted it: its own voice, or someone else in the room.
   if (!barged && !s.startedOverFiller) return 'over_agent';
   if (!barged) {
     // Over a filler only: the caller's own answer ("yes", "Swift") counts unless it is the filler coming back.
+    // One or two words always count ("சரி" over "சரி, ஒரு நிமிஷம்."): a real echo is most of the line.
+    if (words.length <= 2) return null;
     const own = words.filter((w) => s.fillerWords.has(w)).length / words.length;
     return own >= 0.6 ? 'echo' : null;
   }
@@ -1034,8 +1067,74 @@ function echoReason(g, s, text) {
   return overlap >= 0.6 ? 'echo' : null;
 }
 
+/** The share of these words the agent said lately. */
+function agentWordsShare(g, s, words) {
+  const now = g.clock.now();
+  const recent = s.agentSaid.filter((x) => now - x.at < ECHO_MEMORY_MS);
+  return words.filter((w) => recent.some((x) => x.words.has(w))).length / words.length;
+}
+
+/** The greeting ended: what the caller said over it becomes their turn now. */
+function releaseHeldOverGreeting(g, s) {
+  const held = s.heldOverGreeting.splice(0);
+  for (const x of held) {
+    s.startedOverAgent = false; // it is theirs now
+    s.startedOverGreeting = false;
+    onEarsFinal(g, s, x);
+  }
+}
+
+const VOICED_RMS = 300; // about -40 dBFS: quieter frames are silence or a far-off sound
+/** The loudness of a frame (RMS of PCM16), from every fourth sample. */
+function frameRms(pcm) {
+  if (!pcm || pcm.length < 2) return 0;
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i + 1 < pcm.length; i += 8) {
+    const v = pcm.readInt16LE(i);
+    sum += v * v;
+    n += 1;
+  }
+  return n ? Math.sqrt(sum / n) : 0;
+}
+
+/**
+ * A voice much quieter than the caller's own (a TV or someone across the room) while the
+ * agent was listening (gap 6): 'far_voice', or null. Learned from the caller's accepted
+ * turns, so the first turns always count. Two in a row: maybe the caller is whispering,
+ * so they are asked to speak up instead of being ignored again.
+ */
+function farVoice(g, s) {
+  if (!g.opts.echoGuard || personHasFloor(s) || !s.speechPeak) return null;
+  const peaks = s.voicePeaks;
+  if (peaks.length >= 2) {
+    const typical = [...peaks].sort((a, b) => a - b)[Math.floor(peaks.length / 2)];
+    if (s.speechPeak < typical * g.opts.farVoiceRatio) {
+      s.farCount += 1;
+      if (s.farCount === 2) run(g, s, 'onFaint');
+      return 'far_voice';
+    }
+  }
+  s.farCount = 0;
+  s.faintCount = 0;
+  peaks.push(s.speechPeak);
+  if (peaks.length > 6) peaks.shift();
+  return null;
+}
+
+/** Speech that went on for a while with no words at all, twice: ask them to speak up (gap 9). */
+function checkFaint(g, s) {
+  const long = g.clock.now() - s.speechStartedAt >= 600;
+  if (!long || personHasFloor(s) || s.phase !== 'agent') return;
+  g.clock.setTimeout(() => {
+    if (s.phase === 'ended' || s.heardWords || s.userSpeaking) return;
+    s.faintCount += 1;
+    if (s.faintCount === 2) run(g, s, 'onFaint');
+  }, 1800);
+}
+
 /* ---------- silence ---------- */
-// Levels 1, 2, 3 come at about 5, 12 and 25 s of nobody speaking after the agent
+// Levels 1, 2, 3 come at about 9, 20 and 35 s of nobody speaking after the agent
 // finished. The agent's own "are you there?" pauses the count but does not reset it;
 // only the caller does.
 
@@ -1180,6 +1279,7 @@ function onSay(g, s, a) {
   const promptId = a.promptId == null ? null : String(a.promptId).slice(0, 64);
   s.conn.send({ type: 'say', genId: a.genId, promptId, lang, lane: SAY_LANES.has(a.lane) ? a.lane : 'template', clauses });
   rememberSaid(g, s, clauses.map((c) => c.text).join(' '));
+  if (promptId === 'v1.greet' || promptId === 'v1.remind_greet') s.greetingGen = a.genId;
   for (const c of clauses) s.unplayed.add(c.clauseId);
   if (promptId === FILLER_PROMPT) {
     for (const c of clauses) s.fillerClauses.add(c.clauseId);

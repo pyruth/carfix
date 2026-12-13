@@ -377,6 +377,7 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
 
   /** Words while waiting for a person: an emergency moves the ticket up; anything else, reassurance. */
   function holdTurn(text) {
+    lastCallerAt = Date.now();
     const u = rules.ruleUnderstand(text, 'problem');
     if (u.emergency && !u.emergencyNegated && !urgentSent) {
       urgentSent = true;
@@ -469,6 +470,8 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     switch (evt.type) {
       case 'waiting':
         mode = 'holding'; // also after a person's line dropped (reason desk_lost)
+        if (!holdSince) holdSince = Date.now();
+        if (checkStillThere()) return;
         afterSpeaking(() => sayPrompts([evt.position > 1 ? ['still_waiting_pos', { position: evt.position }] : ['still_waiting_next']]));
         return;
       case 'callback_offer':
@@ -544,6 +547,43 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     }
   }
 
+  /* ----- a caller on hold who has gone quiet (gap 10) ----- */
+  let holdSince = 0;
+  let lastCallerAt = 0;
+  let stillThereAt = 0;
+  // CARFIX_HOLD_QUIET_SEC (180) of no words from a caller on hold, then CARFIX_HOLD_ANSWER_SEC (60) to answer.
+  const STILL_THERE_AFTER_MS = (Number(process.env.CARFIX_HOLD_QUIET_SEC) || 180) * 1000;
+  const STILL_THERE_ANSWER_MS = (Number(process.env.CARFIX_HOLD_ANSWER_SEC) || 60) * 1000;
+  /** After 3 quiet minutes on hold, ask once; no answer in a minute: a callback, and the call ends. */
+  function checkStillThere() {
+    const now = Date.now();
+    const heardSince = Math.max(lastCallerAt, holdSince);
+    if (!stillThereAt && now - heardSince >= STILL_THERE_AFTER_MS) {
+      stillThereAt = now;
+      event('call.hold.still_there', { callId: v1 });
+      afterSpeaking(() => sayPrompts([['hold_still_there']]));
+      return true;
+    }
+    if (stillThereAt && lastCallerAt < stillThereAt && now - stillThereAt >= STILL_THERE_ANSWER_MS) {
+      event('call.hold.no_answer', { callId: v1 });
+      afterSpeaking(() => {
+        if (mode === 'holding') callBackLater('timeout');
+      });
+      return true;
+    }
+    if (stillThereAt && lastCallerAt >= stillThereAt) stillThereAt = 0; // they answered: ask again only after another quiet spell
+    return false;
+  }
+
+  /** Speech came through with no words, twice: once per call, ask them to speak up. */
+  let spokeUp = false;
+  function onFaint() {
+    if (mode !== 'talk' || spokeUp || paused) return;
+    spokeUp = true;
+    event('call.faint', { callId: v1 });
+    sayPrompts([['speak_up']]);
+  }
+
   /** A long description: one short backchannel; the caller's turn goes on. */
   function onLongTurn() {
     if (mode !== 'talk' || !v1 || paused) return;
@@ -601,7 +641,9 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     const c = typeof call.getCall === 'function' ? call.getCall(v1) : null;
     // Everything was known when it dropped: the price and time come next, from call.js.
     if (!c || c.status !== 'in_progress' || (c.step === 'area' && c.area)) return false;
-    sayText(`v1.${c.step}`, c.lastQuestion || P.text('ask_problem', lang));
+    // In the language the call is in now (it may have switched since the question was asked).
+    const again = typeof call.lastQuestionNow === 'function' ? call.lastQuestionNow(v1) : null;
+    sayText(`v1.${c.step}`, again || c.lastQuestion || P.text('ask_problem', lang));
     return true;
   }
 
@@ -692,6 +734,7 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     onSilence,
     onQueue,
     onLongTurn,
+    onFaint,
     pause,
     resume,
     end,

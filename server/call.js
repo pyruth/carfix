@@ -69,7 +69,7 @@ function createCall({ lang, deskId, visitor, customer = null, kind = 'booking' }
   const claudeOk = budget.claudeAvailable();
   const refused = sarvamOk || claudeOk ? budget.takeCall(visitor) : 'off';
   const paid = !refused;
-  const language = LANGUAGE_IDS.includes(lang) ? lang : 'en';
+  const language = LANGUAGE_IDS.includes(lang) && config.languages.includes(lang) ? lang : config.languages.includes('en') ? 'en' : config.languages[0];
   const now = Date.now();
   const call = {
     id: crypto.randomUUID(),
@@ -309,6 +309,7 @@ const HANDOFF_PHRASE = {
   unsure: 'handoffUnsure',
   no_coverage: 'handoffNoCoverage',
   complex: 'handoffComplex',
+  manage_other: 'handoffManage',
   turn_limit: 'handoffUnsure',
   off_topic: 'handoffOffTopic',
   frustrated: 'handoffFrustrated',
@@ -595,6 +596,12 @@ function giveQuote(call) {
   if (est && !slot) return noTimes(call);
   if (!est || !slot) return handoff(call, 'no_coverage');
   call.offer = { ...est, codes, slot };
+  // The same car already has a visit coming (booked on another call): say so before the offer.
+  const dup = !call.dupWarned && sameCarVisit(call);
+  if (dup) {
+    call.dupWarned = true;
+    call.prefix = [call.prefix, say(lang, 'alreadyBooked', { car: pricing.spokenCar(dup.car, lang), slot: fullLabel(call, dup.slot) })].filter(Boolean).join(' ');
+  }
   call.priceInterrupted = false;
   call.step = 'choose';
   call.misses = 0;
@@ -610,8 +617,24 @@ function giveQuote(call) {
   return ask(call, `${cost} ${offerLine(call)}`);
 }
 
+/** An upcoming visit of this caller for the same car (named cars only), or null. */
+function sameCarVisit(call) {
+  if (!call.customer || !call.car || call.car.missing) return null;
+  try {
+    return upcomingVisits(call).find((b) => b.car && b.car.name === call.car.name && !call.bookingsMade.some((m) => m.id === b.id)) || null;
+  } catch {
+    return null;
+  }
+}
+
 function book(call) {
   const o = call.offer;
+  // Never the same car twice at the same time (a second call, or a repeated yes).
+  const same = sameCarVisit(call);
+  if (same && same.slot.date === o.slot.date && same.slot.startHour === o.slot.startHour) {
+    releaseHolds(call);
+    return askAnythingElse(call, say(call.lang, 'sameSlotBooked', { car: pricing.spokenCar(same.car, call.lang) }));
+  }
   const result = bookings.createBooking({
     source: 'call',
     callId: call.id,
@@ -785,6 +808,16 @@ const romanizedIndic = (text) => {
 };
 
 function followLanguage(call, detected, text, mix = null) {
+  // A language we don't serve (CARFIX_LANGUAGES): say once which ones we speak; the call keeps its language.
+  const want = mix || detected;
+  if (want && want !== call.lang && LANGUAGE_IDS.includes(want) && !config.languages.includes(want)) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+    if (!call.unservedSaid && (scriptOf(text) === want || words >= SWITCH_MIN_WORDS)) {
+      call.unservedSaid = true;
+      call.prefix = [call.prefix, say(call.lang, 'langNotServed')].filter(Boolean).join(' ');
+    }
+    return;
+  }
   // An Indian language written in English letters keeps the call in its language.
   if (call.lang !== 'en' && (mix === 'en' || (!mix && detected === 'en')) && !scriptOf(text) && romanizedIndic(text)) return;
   // Rows 5 and 6: Hindi with English is Hindi, Tamil with Telugu is Tamil, plain English is English.
@@ -1275,7 +1308,8 @@ async function understandTurn(call, rawText, heardLang) {
   if (call.status !== 'in_progress') return payload(call, '');
 
   const text = cleanText(rawText);
-  call.turns += 1;
+  // Only real words count toward the turn limit: silence or noise never sends a call to a person.
+  if (text && !rules.isNoise(text)) call.turns += 1;
   // The caller's words are kept before any limit, so the team always sees them.
   const history = [...call.transcript];
   if (text) call.transcript.push({ who: 'caller', text, at: Date.now() });
@@ -2295,6 +2329,7 @@ function edgeTurn(call, u, r, text) {
   }
   // Row 16: a signed-in caller wants to move or cancel a visit.
   const manage = manageIntent(call, r, text);
+  if (manage === 'other_phone') return handoff(call, 'manage_other', 'Wants to move or cancel a visit booked from another number.');
   if (manage) return startManage(call, manage, u, text);
   return null;
 }
@@ -2337,11 +2372,12 @@ const MOVE_WORDS = /\b(move|shift|reschedul\w*|postpone|prepone|change|cancel\w*
 
 /** 'cancel' or 'reschedule' when a signed-in caller asks to change a visit, else null. */
 function manageIntent(call, r, text) {
-  if (call.kind !== 'booking' || !call.customer || call.manage || call.bookingsMade.length) return null;
+  if (call.kind !== 'booking' || call.manage || call.bookingsMade.length) return null;
   if (!['problem', 'anythingElse'].includes(call.step)) return null;
   const intent = r.bookingIntent;
   const words = VISIT_WORDS.test(text) && MOVE_WORDS.test(text);
   if (!words && !/reschedul|postpone|रीशेड्यूल|ರೀಶೆಡ್ಯೂಲ್|ரீஷெட்யூல்|రీషెడ్యూల్/i.test(text)) return null;
+  if (!call.customer) return 'other_phone'; // not signed in: the desk finds the visit
   if (CANCEL_WORDS.test(text) && intent !== 'reschedule') return 'cancel';
   return 'reschedule';
 }
@@ -2434,6 +2470,10 @@ module.exports = {
   getCall,
   noteInterrupted,
   isBackchannel,
+  lastQuestionNow: (callId) => {
+    const c = getCall(callId);
+    return c ? lastQuestionNow(c) : null;
+  },
   setClock: (fn) => {
     clock = fn;
     bookings.setClock(fn);

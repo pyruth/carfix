@@ -585,7 +585,7 @@ async function route(req, res) {
   if (is('GET', '/api/config')) {
     return sendJson(res, 200, {
       brand: config.brand,
-      languages: LANGUAGES,
+      languages: LANGUAGES.filter((l) => config.languages.includes(l.id)),
       brain: config.claudeEnabled ? 'claude' : 'rules',
       speech: config.sarvamEnabled ? 'sarvam' : 'browser',
       limits: budget.status(),

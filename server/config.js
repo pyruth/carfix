@@ -38,6 +38,9 @@ const config = {
   // (Prefixed names, so they never clash with variables other tools set.)
   anthropicKey: str('ANTHROPIC_API_KEY'),
   claudeModel: str('CARFIX_CLAUDE_MODEL', 'claude-opus-5-5'),
+  // The languages calls run in (CARFIX_LANGUAGES, default English, Hindi and Tamil). Others are
+  // recognised, told once which ones we speak, and the call stays in the one it was in.
+  languages: str('CARFIX_LANGUAGES', 'en,hi,ta').split(',').map((x) => x.trim()).filter(Boolean),
   claudeCompact: /^(1|true|yes|on)$/i.test(str('CARFIX_CLAUDE_COMPACT')), // short field names, long texts only when needed
   claudeEffort: EFFORTS.includes(str('CARFIX_CLAUDE_EFFORT')) ? str('CARFIX_CLAUDE_EFFORT') : 'low',
   claudeTimeoutMs: num('CARFIX_CLAUDE_TIMEOUT_MS', 12000),

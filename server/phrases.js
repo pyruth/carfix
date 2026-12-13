@@ -152,6 +152,10 @@ const PHRASES = {
     faqWhenNone: 'I will give you the day and time in a moment.',
     askProblemPlain: "What's the problem with your car?",
     handoffComplex: 'This needs our team to look at it properly. I am connecting you to them now, and they will have what you told me.',
+    langNotServed: "Sorry, I can talk in English, Hindi or Tamil.",
+    alreadyBooked: "You already have a visit for your {car} {slot}.",
+    sameSlotBooked: "That time is already booked for your {car}, so I have not booked it again.",
+    handoffManage: "I cannot see a booking on this number. I am connecting you to our team; they can find it with your booking number or the number you booked from.",
   },
 
   hi: {
@@ -286,6 +290,10 @@ const PHRASES = {
     faqWhenNone: 'दिन और समय मैं थोड़ी देर में बताती हूँ।',
     askProblemPlain: 'बताइए, आपकी गाड़ी में क्या दिक्कत है?',
     handoffComplex: 'इसे हमारी टीम को ठीक से देखना होगा। मैं आपको अभी उनसे जोड़ रही हूँ, आपने जो बताया वह उनके पास होगा।',
+    langNotServed: "माफ़ कीजिए, मैं अंग्रेज़ी, हिंदी या तमिल में बात कर सकती हूँ।",
+    alreadyBooked: "आपकी {car} की विज़िट पहले से बुक है: {slot}।",
+    sameSlotBooked: "आपकी {car} के लिए यह समय पहले से बुक है, इसलिए मैंने दोबारा बुक नहीं किया।",
+    handoffManage: "इस नंबर पर मुझे कोई बुकिंग नहीं दिख रही। मैं आपको हमारी टीम से जोड़ रही हूँ; वे आपके बुकिंग नंबर या जिस नंबर से बुक किया था, उससे ढूँढ लेंगे।",
   },
 
   kn: {
@@ -420,6 +428,10 @@ const PHRASES = {
     faqWhenNone: 'ದಿನ ಮತ್ತು ಸಮಯ ಸ್ವಲ್ಪ ಹೊತ್ತಿನಲ್ಲಿ ಹೇಳುತ್ತೇನೆ.',
     askProblemPlain: 'ಹೇಳಿ, ನಿಮ್ಮ ಕಾರಿನಲ್ಲಿ ಏನು ಸಮಸ್ಯೆ?',
     handoffComplex: 'ಇದನ್ನು ನಮ್ಮ ತಂಡ ಸರಿಯಾಗಿ ನೋಡಬೇಕು. ನಿಮ್ಮನ್ನು ಈಗಲೇ ಅವರಿಗೆ ಸಂಪರ್ಕಿಸುತ್ತಿದ್ದೇನೆ, ನೀವು ಹೇಳಿದ್ದು ಅವರ ಬಳಿ ಇರುತ್ತದೆ.',
+    langNotServed: "Sorry, I can talk in English, Hindi or Tamil.",
+    alreadyBooked: "You already have a visit for your {car} {slot}.",
+    sameSlotBooked: "That time is already booked for your {car}, so I have not booked it again.",
+    handoffManage: "I cannot see a booking on this number. I am connecting you to our team; they can find it with your booking number or the number you booked from.",
   },
 
   ta: {
@@ -554,6 +566,10 @@ const PHRASES = {
     faqWhenNone: 'நாளும் நேரமும் கொஞ்ச நேரத்துல சொல்றேன்.',
     askProblemPlain: 'சொல்லுங்க, உங்க காரில் என்ன பிரச்சனை?',
     handoffComplex: 'இதை எங்க டீம் சரியா பார்க்கணும். உங்களை இப்போ அவங்களோட இணைக்கிறேன், நீங்க சொன்னது அவங்களுக்குத் தெரியும்.',
+    langNotServed: "மன்னிக்கவும், நான் ஆங்கிலம், இந்தி அல்லது தமிழில் பேச முடியும்.",
+    alreadyBooked: "உங்க {car}-க்கு ஏற்கனவே ஒரு வருகை புக் ஆகியிருக்கு: {slot}.",
+    sameSlotBooked: "உங்க {car}-க்கு இந்த நேரம் ஏற்கனவே புக் ஆகியிருக்கு, அதனால மறுபடியும் புக் செய்யல.",
+    handoffManage: "இந்த நம்பரில் எனக்கு புக்கிங் எதுவும் தெரியல. உங்களை எங்க டீமோட இணைக்கிறேன்; உங்க புக்கிங் எண் அல்லது புக் செய்த நம்பர் வெச்சு அவங்க கண்டுபிடிப்பாங்க.",
   },
 
   te: {
@@ -688,6 +704,10 @@ const PHRASES = {
     faqWhenNone: 'రోజు, సమయం కాసేపట్లో చెబుతాను.',
     askProblemPlain: 'చెప్పండి, మీ కారులో ఏం సమస్య?',
     handoffComplex: 'దీన్ని మా టీమ్ సరిగ్గా చూడాలి. మిమ్మల్ని ఇప్పుడే వాళ్ళకి కలుపుతున్నాను, మీరు చెప్పింది వాళ్ళ దగ్గర ఉంటుంది.',
+    langNotServed: "Sorry, I can talk in English, Hindi or Tamil.",
+    alreadyBooked: "You already have a visit for your {car} {slot}.",
+    sameSlotBooked: "That time is already booked for your {car}, so I have not booked it again.",
+    handoffManage: "I cannot see a booking on this number. I am connecting you to our team; they can find it with your booking number or the number you booked from.",
   },
 };
 

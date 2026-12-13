@@ -220,7 +220,7 @@ const COMPACT_NOTE = `
 
 COMPACT OUTPUT. Use these short field names: ${Object.entries(COMPACT_KEYS)
   .map(([s, l]) => `${s} = ${l}`)
-  .join(', ')}. Instead of the five booleans, "flags" lists only those that are true (${FLAGS.join(', ')}); an empty list means all false.
+  .join(', ')}. Instead of separate yes/no fields, "flags" lists only those that are true (${FLAGS.join(', ')}); an empty list means all false.
 Keep it short: "causes" and "summary" only on the turn the problem is first described or changes, otherwise null. "note" only when flags has emergency, complaint or wants_human, otherwise null. Every other text field: the fewest words that carry the meaning.`;
 
 /** A compact answer back into the full field names sanitize() reads. */
