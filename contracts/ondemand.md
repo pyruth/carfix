@@ -571,3 +571,51 @@ So the five branches fit together on the first merge. Every function returns `{o
 - It reads `call.summary` and `call.lesson` from `events.history`. With dev tools on and no real summaries yet, it adds the samples from `call-summaries.json`.
 
 **Started with the server (W7):** `dispatch.attach()`, `fleet-sim.startSim()`, `ring.attach()`, so they run automatically.
+
+## 12. The replay set: rerun real calls after every prompt change
+
+`server/ondemand/replay.js` (routes in `replay.routes.js`, desk staff only). A set of recorded calls, rerun through the
+**current** on-demand agent in text mode (no audio) to see whether a prompt or rules change broke anything.
+
+Storage: tables `od_replay_set` (one row per saved call) and `od_replay_runs` (the newest 50 runs), on the `store.js`
+connection, each with a JSON `data` column.
+
+Saving (`POST /api/od/desk/replay/set { opId, callIds }`) copies from each call summary:
+
+- `lines`: the caller's lines in order (`{ who: 'caller', text, lang, en? }`) and screen taps (`{ who: 'screen', text: 'Tapped: ...' }`)
+- `start`: how the call started. Booking calls: a draft with the job's car and place, and only the facts nobody asked
+  for in the call (a fact whose question the agent asked is left out, so the replay asks it again). Status and ring
+  calls: the job as it was at the ring the call answered (its timeline cut there).
+- `expect`: `{ booked, service, option: { index, id, title } | null, outcome }` (`booked` is the summary's own, else `outcome === 'paid'`)
+
+With dev tools on, sample call ids (contracts/fixtures/ondemand/call-summaries.json) can be saved too;
+`{ opId, samples: true }` saves all of them.
+
+Running (`POST /api/od/desk/replay/run { opId }`), one call at a time:
+
+- each call gets its own in-memory job (a sandbox backend with the real prices from `quote.js`): no real job, partner,
+  ring or event is touched
+- the caller's lines are fed one by one, waiting for each reply; a `Tapped:` line taps that option on the sandbox job
+- the original caller paid on the screen, so when the agent gets the call to the Pay step with an option chosen, the
+  replay pays for them (then the outcome is `paid`)
+- the agent's call summary is caught, never published: replays never reach the learning archive
+- Claude reads the turns the rules miss when `ANTHROPIC_API_KEY` is set (`claude: true`), else rules only
+- `promptVersion`: `agent-prompts.PROMPT_VERSION`, else an 8-character sha1 of the system prompt and model
+
+Pass = same booked, same service, same option (when one was picked), same outcome. `diffs` are short English lines:
+"Booked before, not now", "Service was wash, now battery", "Picked option 2, expected 1",
+"No option picked, expected 2", "Ended paid before, now handover".
+
+```
+GET    /api/od/desk/replay              -> { ok, set: [case], runs: [run] }   (runs: newest 10)
+POST   /api/od/desk/replay/set          { opId, callIds } -> { ok, set }      (404 not_found { callIds } for unknown calls)
+DELETE /api/od/desk/replay/set/:callId  -> { ok, set }
+POST   /api/od/desk/replay/run          { opId } -> { ok, run }               (409 not_allowed reason 'empty' | 'running')
+
+case = { callId, savedAt, by, lang, kind, service, jobId, sample, promptVersion, lines: [...], start, expect }
+run  = { runId, at, by, promptVersion, claude, passed, total, ms,
+         results: [{ callId, pass, expect, got: { booked, service, option, outcome }, diffs: [string],
+                     transcript: [{ who, text, en?, lane }] }] }
+```
+
+`replay.latestRun()` -> `{ runId, at, promptVersion, passed, total }` or null (the desk overview reads it).
