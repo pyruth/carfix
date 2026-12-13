@@ -1338,14 +1338,21 @@ function mechanicChoice(m, g, area) {
   return { id: m.id, firstName: m.firstName, years: m.years, garage: g.name.en, base: g.base || null, rating: g.rating, leadHours: g.leadHours, near: isNear(g, area) };
 }
 
-/** Every free mechanic for one window, nearest garages first. `ignoreNotice` also lists those who need more notice. */
+/**
+ * Every free mechanic for one window, in the order the assistant tries them
+ * (freeMechanic), so the first is the one it would send: in a city team
+ * (Bengaluru) any of the four, fewest jobs first; elsewhere nearest garages
+ * first. `ignoreNotice` also lists those who need more notice.
+ */
 function freeMechanics({ city, area, date, startHour, at, busy, ignoreNotice = false }) {
   const when = startsAt(date, startHour);
   const out = [];
-  for (const g of nearbyGarages(city, area)) {
-    const tooSoon = when < at.getTime() + g.leadHours * 3600 * 1000;
-    if (tooSoon && !ignoreNotice) continue;
-    for (const m of mechanicsAt(g.id)) if (!busy.has(`${m.id}|${date}|${startHour}`)) out.push(mechanicChoice(m, g, area));
+  for (const m of candidates({ city, area, date, busy })) {
+    const g = GARAGES.get(m.garageId);
+    if (!g || g.city !== city || m.city !== city) continue;
+    if (!ignoreNotice && when < at.getTime() + noticeMsOf(m, busy.noticeMs ?? minNoticeMs())) continue;
+    if (busy.has(`${m.id}|${date}|${startHour}`)) continue;
+    out.push(mechanicChoice(m, g, area));
   }
   return out;
 }
@@ -1537,7 +1544,8 @@ function reassign(id, mechanicId, by) {
   const at = clock();
   const busy = busyWindows(b.slot.date, b.slot.date, b.id);
   if (busy.has(`${m.id}|${b.slot.date}|${b.slot.startHour}`)) return fail(`${m.firstName} already has a job then.`);
-  if (startsAt(b.slot.date, b.slot.startHour) < at.getTime() + g.leadHours * 3600 * 1000) return fail(`${g.name.en} needs ${g.leadHours} hours' notice.`);
+  const noticeMs = noticeMsOf(m, busy.noticeMs ?? minNoticeMs());
+  if (startsAt(b.slot.date, b.slot.startHour) < at.getTime() + noticeMs) return fail(`${m.firstName} needs ${Math.round(noticeMs / 3600000)} hours' notice.`);
   const before = b.mechanicId;
   b.mechanicId = m.id;
   b.garageId = m.garageId;
