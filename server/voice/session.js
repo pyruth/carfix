@@ -21,7 +21,7 @@
  *                             -> { push(pcm16Buffer, {seq, captureMs}), close() }
  *                           onFinal gives one piece of speech; turn.js merges pieces into turns.
  *                           err.fatal = true means the ears are gone for the rest of the call.
- *   mouth                   { speak({text, lang, promptId, cache}) -> Promise<{audio, mime} | null>,
+ *   mouth                   { speak({text, lang, promptId, cache}) -> Promise<{audio, mime, cached?, model?} | null>,
  *                             mimes?: ['audio/mpeg'], available?() } or null for no text to speech.
  *                           speak() resolving null means "unavailable now"; throwing is one failure.
  *                           Default: V1's Sarvam voice (speech.js) when SARVAM_API_KEY is set.
@@ -460,6 +460,7 @@ function startCaller(g, conn, claims, visitor = 'unknown') {
     lastAudioAt: 0,
     lastSeq: -1,
     listenedSec: 0, // audio sent to the paid speech to text on this call
+    usage: { earsSec: 0, spoken: {} }, // for the conductor's cost (onUsage): every second sent to the ears, letters spoken per voice model
     silence: null,
     silenceLevel: 0,
     mediaWarned: false,
@@ -771,6 +772,15 @@ function startConductor(g, s) {
 async function run(g, s, method, args = [], timeoutMs = 0) {
   const c = s.conductor;
   if (!c || typeof c[method] !== 'function') return;
+  // Before the call ends, what it used of the paid voice services (the on-demand call summary's cost).
+  if (method === 'end' && typeof c.onUsage === 'function' && !s.usageSent) {
+    s.usageSent = true;
+    try {
+      c.onUsage({ listenSec: Math.round(s.usage.earsSec * 10) / 10, spoken: { ...s.usage.spoken } });
+    } catch (err) {
+      g.log.warn(`[voice] ${tag(s)} conductor.onUsage failed: ${err.message}`);
+    }
+  }
   try {
     await withTimeout(g.clock, (async () => c[method](...args))(), timeoutMs);
   } catch (err) {
@@ -833,6 +843,7 @@ function onCallerAudio(g, s, data) {
   if (s.bridge) s.bridge.fromCustomer(data);
   if (s.native) return liveAudioIn(g, s, frame.pcm);
   if (s.ears) {
+    s.usage.earsSec += frame.pcm.length / 32000; // 16 kHz, 16-bit mono
     try {
       s.ears.push(frame.pcm, { seq: frame.seq, captureMs: frame.captureMs });
     } catch (err) {
@@ -1381,6 +1392,10 @@ async function synthesize(g, s, c) {
     if (!out) return { unavailable: true };
     const audio = Buffer.isBuffer(out.audio) ? out.audio : out.audio ? Buffer.from(out.audio) : null;
     if (!audio || !audio.length) return { failed: true };
+    if (!out.cached) {
+      const model = typeof out.model === 'string' && out.model ? out.model : 'unknown';
+      s.usage.spoken[model] = (s.usage.spoken[model] || 0) + String(c.text || '').length;
+    }
     return { audio, mime: String(out.mime || 'audio/mpeg') };
   } catch (err) {
     g.log.warn(`[voice] ${tag(s)} text to speech failed: ${err.message}`);
@@ -1922,7 +1937,7 @@ function createSarvamMouth({ synthesize, available, onUsedUp, maxCacheBytes = 8 
       if (hit) {
         cache.delete(key); // most recently used goes last
         cache.set(key, hit);
-        return hit;
+        return { ...hit, cached: true };
       }
       if (!isAvailable()) return null;
       let out;
@@ -1937,7 +1952,8 @@ function createSarvamMouth({ synthesize, available, onUsedUp, maxCacheBytes = 8 
       }
       const result = { audio: out.data, mime: out.mime };
       if (cacheable) remember(key, result);
-      return result;
+      // cached: speech.js had it already (no charge); model: the voice model billed for it.
+      return { ...result, cached: Boolean(out.cached), model: out.model || (speech ? speech.voiceFor(lang).model : null) };
     },
     get cachedBytes() {
       return cachedBytes;

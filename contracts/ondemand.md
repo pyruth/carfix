@@ -512,6 +512,32 @@ CallSummary {
 
 `stage` is one of `service`, `safety`, `details`, `pick`, `yes_no`, `status`, `cancel`, `other`.
 
+**Voice AI fields (13 Dec).** Every summary also carries:
+```
+  promptVersion,                                  // 8 hex chars: sha1 of the reader's prompts, schemas and model (agent-prompts.js PROMPT_VERSION)
+  booked: bool,                                   // outcome === "paid"
+  usage: { claude: { model, calls, input, cacheRead, cacheWrite, output },   // every Anthropic response.usage on the call
+           listenSec,                             // seconds of audio sent to server speech to text (0 on browser speech)
+           spoken: { [ttsModel]: chars } },       // letters sent to text to speech, not counting cache hits
+  cost: { claude, claudeParts: { input, cacheRead, cacheWrite, output }, listening, speaking, total },  // rupees, 4 decimals; Claude priced with the reader's model (server/costs.js)
+  delays: { turns: [{ turnSeq, lane, endpointMs, conductorMs, firstAudioMs, deliveryMs, totalMs }], medianMs, p90Ms }  // call.timing spans; lane of the caller turn before it
+```
+The voice session hands its paid speech use to the conductor once, just before `end`, through `onUsage({ listenSec, spoken })`. Older summaries without these fields read as: booked from the outcome, cost 0, delay from `firstWordMs`.
+`GET /api/od/desk/calls` rows add `booked, costTotal, medianMs, p90Ms, promptVersion` (the per-turn delays stay on the one-call route).
+
+**Overview** (`GET /api/od/desk/overview?range=today|week|all`, desk staff, default week):
+```
+{ ok, range, sample, calls, booked, bookingCalls, bookingRate,   // bookingRate = booked / booking calls (status and ring calls left out)
+  costTotal, costPerCall, costPerBooking, costSplit: { claude, listening, speaking },
+  delay: { medianMs, p90Ms },                     // over every turn of every call
+  handoverRate, fallbackRate,                     // share of calls handed over / with at least one fallback reply
+  byService: [{ key, calls, booked, bookingCalls, bookingRate, costPerCall }],          // most calls first; null service is "unknown"
+  byLang:    [{ key, calls, booked, bookingCalls, bookingRate, costPerCall, medianMs }],
+  byPrompt:  [{ version, firstAt, calls, booked, bookingCalls, bookingRate, costPerCall, medianMs }],  // newest version first
+  fixNext:   [{ key, reason, calls, costTotal, exampleCallId }],   // top 3 points rows by calls hit; example = newest such call
+  replay: null|{ runId, at, promptVersion, passed, total } }      // replay.js latestRun(), null when the module isn't there
+```
+
 **Points: which calls went worst.** W6 adds points per call. The reasons are the labels of every row that scored:
 
 | What happened | Points |
@@ -573,7 +599,7 @@ So the five branches fit together on the first merge. Every function returns `{o
 - `server/ondemand/ring.js`: `attach()` / `detach()`, watching `job.updated` (§9)
 
 **`server/ondemand/learning.js` (W6)**
-- `summaries({range?})`, `points(summary)` → `{points, reasons}`, `worst({range?, limit?})`, `missed({range?})`, `numbers({range?})`, `exportArchive({format})`
+- `summaries({range?})`, `points(summary)` → `{points, reasons}`, `worst({range?, limit?})`, `missed({range?})`, `numbers({range?})`, `exportArchive({format})`, `overview({range?})`
 - It reads `call.summary` and `call.lesson` from `events.history`. With dev tools on and no real summaries yet, it adds the samples from `call-summaries.json`.
 
 **Started with the server (W7):** `dispatch.attach()`, `fleet-sim.startSim()`, `ring.attach()`, so they run automatically.

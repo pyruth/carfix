@@ -4,7 +4,7 @@
  * Claude for what the on-demand agent's rules miss (contracts/ondemand.md section 3).
  *
  *   const reader = createReader({ apiKey, model?, timeoutMs?, client? })   null without a key
- *   await reader.read({ text, lang, stage, question, options }, { signal })
+ *   await reader.read({ text, lang, stage, question, options }, { signal, onUsage })
  *       -> { intent, option, kind, en } | null
  *   await reader.translate([text, ...]) -> [english, ...] | null       (the call summary's English lines)
  *   await reader.carSize(text, { signal }) -> { name, segment } | null  (a car the rules don't know: its size)
@@ -17,6 +17,11 @@
  * Same request shape as server/voice/extractor.js: Claude Haiku 5.5 by default
  * (CARFIX_OD_MODEL or CARFIX_V2_MODEL), thinking off, structured output, no SDK
  * retries. Haiku is the house choice for this per-turn, latency-bound lane.
+ *
+ * onUsage(usage, model), optional on read / translate / carSize: called with each
+ * Anthropic response's `usage`, so the call summary can count tokens and cost.
+ * PROMPT_VERSION: 8 characters of sha1 over the prompts, schemas and model, so the
+ * desk can compare calls before and after a prompt change.
  */
 
 const Anthropic = require('@anthropic-ai/sdk');
@@ -66,6 +71,22 @@ Return JSON with:
 
 Choose unclear rather than guess.`;
 
+const CAR_PROMPT = `A caller in India named their car on a phone call. The text comes from speech recognition, in English, Hindi, Kannada, Tamil or Telugu, and can be misspelt.
+Return the car's make and model in English (for example "Skoda Slavia"), and its size:
+- hatchback: small cars (Swift, i20, Tiago, Kwid, Polo)
+- sedan: cars with a boot (City, Dzire, Verna, Ciaz, Slavia, Virtus)
+- suv: SUVs, MUVs and vans (Creta, Nexon, Innova, Ertiga, XUV700, Hector, Carens)
+If the text does not name a car you recognise, segment is null. Never guess from a brand alone when the brand makes cars of different sizes.`;
+
+const TRANSLATE_PROMPT = 'Translate each line a caller said on a phone call into short, plain English. Keep brand and package names as they are. Return one English line per input line, in the same order.';
+
+const modelFromEnv = () => process.env.CARFIX_OD_MODEL || process.env.CARFIX_V2_MODEL || DEFAULT_MODEL;
+const PROMPT_VERSION = require('node:crypto')
+  .createHash('sha1')
+  .update([SYSTEM_PROMPT, JSON.stringify(SCHEMA), CAR_PROMPT, TRANSLATE_PROMPT, modelFromEnv()].join('\n---\n'))
+  .digest('hex')
+  .slice(0, 8);
+
 function turnMessage({ text, lang, stage, question, options }) {
   const lines = [`Stage: ${stage || 'other'}`, `Caller's language: ${lang || 'unknown'}`];
   if (question) lines.push(`The agent just asked: ${question}`);
@@ -89,11 +110,11 @@ function sanitize(out, optionCount) {
 
 function createReader({ apiKey = '', model, timeoutMs, client = null, log = (m) => console.warn(m) } = {}) {
   if (!client && !apiKey) return null;
-  const useModel = model || process.env.CARFIX_OD_MODEL || process.env.CARFIX_V2_MODEL || DEFAULT_MODEL;
+  const useModel = model || modelFromEnv();
   const deadline = Number(timeoutMs) > 0 ? Number(timeoutMs) : Number(process.env.CARFIX_OD_MODEL_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
   const api = client || new Anthropic({ apiKey, maxRetries: 0, timeout: deadline });
 
-  async function ask(system, content, schema, { signal, maxTokens = 400, timeout = deadline } = {}) {
+  async function ask(system, content, schema, { signal, maxTokens = 400, timeout = deadline, onUsage = null } = {}) {
     const response = await api.messages.create(
       {
         model: useModel,
@@ -105,14 +126,21 @@ function createReader({ apiKey = '', model, timeoutMs, client = null, log = (m) 
       },
       { signal, timeout },
     );
+    if (typeof onUsage === 'function' && response && response.usage) {
+      try {
+        onUsage(response.usage, response.model || useModel);
+      } catch {
+        /* counting never breaks a turn */
+      }
+    }
     if (!response || response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens') return null;
     const block = (response.content || []).find((b) => b.type === 'text');
     return block ? JSON.parse(block.text) : null;
   }
 
-  async function read(turn, { signal } = {}) {
+  async function read(turn, { signal, onUsage } = {}) {
     try {
-      return sanitize(await ask(SYSTEM_PROMPT, turnMessage(turn), SCHEMA, { signal }), (turn.options || []).length);
+      return sanitize(await ask(SYSTEM_PROMPT, turnMessage(turn), SCHEMA, { signal, onUsage }), (turn.options || []).length);
     } catch (err) {
       if (!(signal && signal.aborted)) log(`[ondemand-agent] Claude: ${err && err.name}: ${err && err.message}; rules only for this turn`);
       return null;
@@ -120,14 +148,9 @@ function createReader({ apiKey = '', model, timeoutMs, client = null, log = (m) 
   }
 
   const TRANSLATE_SCHEMA = { type: 'object', additionalProperties: false, required: ['en'], properties: { en: { type: 'array', items: { type: 'string' } } } };
-  async function translate(texts) {
+  async function translate(texts, { onUsage } = {}) {
     try {
-      const out = await ask(
-        'Translate each line a caller said on a phone call into short, plain English. Keep brand and package names as they are. Return one English line per input line, in the same order.',
-        JSON.stringify(texts),
-        TRANSLATE_SCHEMA,
-        { maxTokens: 1200, timeout: 4000 },
-      );
+      const out = await ask(TRANSLATE_PROMPT, JSON.stringify(texts), TRANSLATE_SCHEMA, { maxTokens: 1200, timeout: 4000, onUsage });
       return out && Array.isArray(out.en) ? out.en : null;
     } catch {
       return null;
@@ -143,16 +166,10 @@ function createReader({ apiKey = '', model, timeoutMs, client = null, log = (m) 
     required: ['name', 'segment'],
     properties: { name: { type: 'string' }, segment: { anyOf: [{ type: 'string', enum: ['hatchback', 'sedan', 'suv'] }, { type: 'null' }] } },
   };
-  const CAR_PROMPT = `A caller in India named their car on a phone call. The text comes from speech recognition, in English, Hindi, Kannada, Tamil or Telugu, and can be misspelt.
-Return the car's make and model in English (for example "Skoda Slavia"), and its size:
-- hatchback: small cars (Swift, i20, Tiago, Kwid, Polo)
-- sedan: cars with a boot (City, Dzire, Verna, Ciaz, Slavia, Virtus)
-- suv: SUVs, MUVs and vans (Creta, Nexon, Innova, Ertiga, XUV700, Hector, Carens)
-If the text does not name a car you recognise, segment is null. Never guess from a brand alone when the brand makes cars of different sizes.`;
-  async function carSize(text, { signal } = {}) {
+  async function carSize(text, { signal, onUsage } = {}) {
     try {
       const said = String(text || '').slice(0, 200);
-      const out = await ask(CAR_PROMPT, 'The caller said: ' + JSON.stringify(said), CAR_SCHEMA, { signal, maxTokens: 120, timeout: CAR_TIMEOUT_MS });
+      const out = await ask(CAR_PROMPT, 'The caller said: ' + JSON.stringify(said), CAR_SCHEMA, { signal, maxTokens: 120, timeout: CAR_TIMEOUT_MS, onUsage });
       if (!out || !['hatchback', 'sedan', 'suv'].includes(out.segment)) return null;
       return { name: String(out.name || '').trim().slice(0, 60) || null, segment: out.segment };
     } catch (err) {
@@ -171,4 +188,4 @@ function defaultReader() {
   return shared;
 }
 
-module.exports = { createReader, defaultReader, sanitize, turnMessage, SYSTEM_PROMPT, SCHEMA, INTENTS, KINDS, DEFAULT_MODEL };
+module.exports = { createReader, defaultReader, sanitize, turnMessage, SYSTEM_PROMPT, SCHEMA, INTENTS, KINDS, DEFAULT_MODEL, PROMPT_VERSION };

@@ -8,6 +8,8 @@
  *                                                      (jobs.js once W1 is merged, the fixtures until then)
  *   GET  /api/od/desk/stream?staff_token=              every on-demand event, live
  *   GET  /api/od/desk/voice?range=today|week|all       the voice numbers, overall and per language
+ *   GET  /api/od/desk/overview?range=today|week|all    the Voice AI page: booking rate, cost, delay, by
+ *                                                      service / language / prompt version, fix next, replay
  *   GET  /api/od/desk/calls?sort=worst|newest&range=&lang=&outcome=&limit=
  *                                                      call summaries with points and reasons, no transcript
  *   GET  /api/od/desk/calls/:callId                    one call: summary, transcript, points, lessons
@@ -50,6 +52,13 @@ async function handle(ctx) {
   if (ctx.match('GET', '/api/od/desk/voice')) {
     await desk(ctx);
     return ctx.send(200, { ok: true, ...learning.numbers({ range: rangeOf(ctx, 'week') }) }), true;
+  }
+
+  if (ctx.match('GET', '/api/od/desk/overview')) {
+    await desk(ctx);
+    const out = learning.overview({ range: rangeOf(ctx, 'week') });
+    out.replay = await Promise.resolve(out.replay).catch(() => null);
+    return ctx.send(200, { ok: true, ...out }), true;
   }
 
   if (ctx.match('GET', '/api/od/desk/calls')) {

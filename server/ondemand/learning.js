@@ -13,6 +13,8 @@
  *   missed({range})         the words the agent missed, by stage and language
  *   numbers({range})        the voice numbers, overall and per language
  *   exportArchive({format}) the archive as one file: 'md' (a string) or 'json'
+ *   overview({range})       the Voice AI page's numbers: booking rate, cost, delay, by service,
+ *                           language and prompt version, what to fix next, the latest replay
  *
  * Also here, for the desk routes: list() (the calls table), call(callId),
  * lessons(), addLesson() and markFixed() (each saved as a call.lesson event),
@@ -92,7 +94,42 @@ function normalize(s, extra = {}) {
     handover: s.handover || (s.outcome === 'handover' ? { reason: 'other' } : null),
     missed: Array.isArray(s.missed) ? s.missed : [],
     transcript: Array.isArray(s.transcript) ? s.transcript : [],
+    // The Voice AI fields (call-summary.js). Older summaries have none: booked from the outcome,
+    // no cost, and the delay from the first-word numbers.
+    promptVersion: s.promptVersion || null,
+    booked: typeof s.booked === 'boolean' ? s.booked : s.outcome === 'paid',
+    usage: normUsage(s.usage),
+    cost: normCost(s.cost),
+    delays: normDelays(s.delays, s.firstWordMs),
     ...extra,
+  };
+}
+
+function normUsage(u) {
+  const c = (u && u.claude) || {};
+  return {
+    claude: { model: c.model || null, calls: num(c.calls), input: num(c.input), cacheRead: num(c.cacheRead), cacheWrite: num(c.cacheWrite), output: num(c.output) },
+    listenSec: num(u && u.listenSec),
+    spoken: u && u.spoken && typeof u.spoken === 'object' ? u.spoken : {},
+  };
+}
+function normCost(c) {
+  const p = (c && c.claudeParts) || {};
+  return {
+    claude: num(c && c.claude),
+    claudeParts: { input: num(p.input), cacheRead: num(p.cacheRead), cacheWrite: num(p.cacheWrite), output: num(p.output) },
+    listening: num(c && c.listening),
+    speaking: num(c && c.speaking),
+    total: num(c && c.total),
+  };
+}
+function normDelays(d, fw) {
+  const turns = d && Array.isArray(d.turns) ? d.turns : [];
+  const ms = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+  return {
+    turns,
+    medianMs: d ? ms(d.medianMs) : ms(fw && fw.median),
+    p90Ms: d ? ms(d.p90Ms) : ms(fw && fw.p95),
   };
 }
 
@@ -189,7 +226,15 @@ function list({ sort = 'worst', range = 'week', lang = '', outcome = '', limit =
     .map(scored)
     .sort(sort === 'newest' ? newestFirst : worstFirst)
     .slice(0, limit)
-    .map(({ transcript, ...s }) => ({ ...s, lines: transcript.length, openLessons: open(s.callId), lessons: lessons.filter((l) => l.callId === s.callId).length }));
+    .map(({ transcript, delays, ...s }) => ({
+      ...s,
+      costTotal: s.cost.total,
+      medianMs: delays.medianMs,
+      p90Ms: delays.p90Ms,
+      lines: transcript.length,
+      openLessons: open(s.callId),
+      lessons: lessons.filter((l) => l.callId === s.callId).length,
+    }));
   return { calls, sample };
 }
 
@@ -503,7 +548,118 @@ function exportArchive({ format = 'md', range = 'all', limit = 10, now = Date.no
   return { format: 'md', filename: `carfix-voice-learning-${date}.md`, contentType: 'text/markdown', body: out.join('\n') };
 }
 
+/* ---------- the Voice AI overview ---------- */
+
+const r4 = (n) => Math.round(n * 1e4) / 1e4;
+const perOf = (total, n) => (n ? r4(total / n) : null);
+
+// What to fix next: one plain label per points row (learning.points breakdown ids).
+const FIX_LABEL = {
+  dropped: 'Callers hung up or dropped before paying',
+  handover: 'Handed to a person (not for safety)',
+  screen: 'Options had to go on the screen',
+  unclear: 'Caller turns nobody understood',
+  claude_timeouts: 'Claude too slow to answer',
+  speech: 'Speech-to-text failed or the browser had to listen',
+  slow: 'Slow first words (p95 over 2.5 s)',
+  long: 'Booking calls over 4 minutes',
+  again: '“Say that again” and silences',
+};
+
+/** Each call's waits (totalMs per turn), or its median when it has no turns. */
+function waitsOf(s) {
+  const t = s.delays.turns.map((d) => Number(d && d.totalMs)).filter((v) => Number.isFinite(v) && v > 0);
+  return t.length ? t : s.delays.medianMs ? [s.delays.medianMs] : [];
+}
+
+/** Booking rate, cost and delay for one group of calls. bookingRate is over booking calls only. */
+function group(list) {
+  const calls = list.length;
+  const booked = list.filter((s) => s.booked).length;
+  const bookingCalls = list.filter((s) => s.kind === 'booking').length;
+  const costTotal = r4(list.reduce((a, s) => a + s.cost.total, 0));
+  return { calls, booked, bookingCalls, bookingRate: bookingCalls ? round2(booked / bookingCalls) : null, costTotal, costPerCall: perOf(costTotal, calls), medianMs: percentile(list.flatMap(waitsOf), 50) };
+}
+
+/** The latest replay run, if the replay module is there (it's built on its own branch). May be a promise. */
+function latestReplay() {
+  try {
+    const run = require('./replay').latestRun();
+    if (run && typeof run.then === 'function') return run.then(shortRun, () => null);
+    return shortRun(run);
+  } catch {
+    return null;
+  }
+}
+const shortRun = (r) => (r && typeof r === 'object' ? { runId: r.runId || null, at: r.at || null, promptVersion: r.promptVersion || null, passed: num(r.passed), total: num(r.total) } : null);
+
+/**
+ * The Voice AI page's numbers for the range (GET /api/od/desk/overview). Costs in rupees,
+ * rates 0..1 (null with nothing to count). `replay` may be a promise (the route awaits it).
+ */
+function overview({ range = 'week', now = Date.now() } = {}) {
+  const { summaries: all, sample } = read();
+  const list = inRange(all, range, now);
+  const g = group(list);
+  const waits = list.flatMap(waitsOf);
+  const split = (k) => r4(list.reduce((a, s) => a + s.cost[k], 0));
+  const by = (keyOf) => {
+    const m = new Map();
+    for (const s of list) {
+      const k = keyOf(s);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(s);
+    }
+    return m;
+  };
+  const rows = (m) => [...m].map(([key, l]) => ({ key, ...group(l) })).sort((a, b) => b.calls - a.calls || String(a.key).localeCompare(String(b.key)));
+
+  const byPrompt = [...by((s) => s.promptVersion || 'unknown')]
+    .map(([version, l]) => {
+      const { calls, booked, bookingCalls, bookingRate, costPerCall, medianMs } = group(l);
+      const firstAt = l.map(timeOf).filter(Boolean).sort((a, b) => a - b)[0];
+      return { version, firstAt: firstAt ? new Date(firstAt).toISOString() : null, calls, booked, bookingCalls, bookingRate, costPerCall, medianMs };
+    })
+    .sort((a, b) => Date.parse(b.firstAt || 0) - Date.parse(a.firstAt || 0));
+
+  const fixes = new Map();
+  for (const s of list.map(scored).sort(newestFirst)) {
+    for (const row of s.breakdown) {
+      if (!fixes.has(row.id)) fixes.set(row.id, { key: row.id, reason: FIX_LABEL[row.id] || row.label, calls: 0, costTotal: 0, exampleCallId: s.callId });
+      const f = fixes.get(row.id);
+      f.calls += 1;
+      f.costTotal += s.cost.total;
+    }
+  }
+  const fixNext = [...fixes.values()]
+    .map((f) => ({ ...f, costTotal: r4(f.costTotal) }))
+    .sort((a, b) => b.calls - a.calls || b.costTotal - a.costTotal)
+    .slice(0, 3);
+
+  return {
+    range,
+    sample,
+    calls: g.calls,
+    booked: g.booked,
+    bookingCalls: g.bookingCalls,
+    bookingRate: g.bookingRate,
+    costTotal: g.costTotal,
+    costPerCall: g.costPerCall,
+    costPerBooking: perOf(g.costTotal, g.booked),
+    costSplit: { claude: split('claude'), listening: split('listening'), speaking: split('speaking') },
+    delay: { medianMs: percentile(waits, 50), p90Ms: percentile(waits, 90) },
+    handoverRate: share(list.filter((s) => s.handover).length, g.calls),
+    fallbackRate: share(list.filter((s) => s.fallbackReplies > 0).length, g.calls),
+    byService: rows(by((s) => s.service || 'unknown')).map(({ key, calls, booked, bookingCalls, bookingRate, costPerCall }) => ({ key, calls, booked, bookingCalls, bookingRate, costPerCall })),
+    byLang: rows(by((s) => s.lang)).map(({ key, calls, booked, bookingCalls, bookingRate, costPerCall, medianMs }) => ({ key, calls, booked, bookingCalls, bookingRate, costPerCall, medianMs })),
+    byPrompt,
+    fixNext,
+    replay: latestReplay(),
+  };
+}
+
 module.exports = {
+  overview,
   summaries,
   points,
   worst,

@@ -92,6 +92,8 @@ test('points: every sample call scores exactly the contract table, with its reas
     'call-fx-refunded-ring': [0, []],
     'call-od-sample-7': [2, ['Handed to a person (out of scope)']],
     'call-fx-partner_cancelled-ring': [0, []],
+    'call-od-sample-9': [0, []],
+    'call-od-sample-10': [0, []],
   };
   assert.deepEqual(Object.keys(want).sort(), SAMPLES.summaries.map((s) => s.callId).sort(), 'every sample call is checked');
   for (const s of SAMPLES.summaries) {
@@ -233,6 +235,7 @@ const ROUTES = [
   ['GET', '/api/od/desk/jobs'],
   ['GET', '/api/od/desk/stream'],
   ['GET', '/api/od/desk/voice?range=today'],
+  ['GET', '/api/od/desk/overview?range=today'],
   ['GET', '/api/od/desk/calls?sort=worst'],
   ['GET', '/api/od/desk/calls/call-od-sample-2'],
   ['POST', '/api/od/desk/calls/call-od-sample-2/lessons'],
@@ -280,7 +283,7 @@ test('calls, one call, voice numbers and missed words over HTTP (samples)', asyn
   assert.equal(worst.body.calls[0].transcript, undefined, 'the list has no transcripts');
   assert.equal(worst.body.calls[0].openLessons, 1);
   const newest = await get('/api/od/desk/calls?sort=newest&range=all');
-  assert.equal(newest.body.calls[0].callId, 'call-fx-partner_cancelled-ring');
+  assert.equal(newest.body.calls[0].callId, 'call-od-sample-10');
   assert.deepEqual((await get('/api/od/desk/calls?lang=hi&range=all')).body.calls.map((c) => c.callId), ['call-od-sample-2']);
   assert.deepEqual((await get('/api/od/desk/calls?outcome=dropped&range=all')).body.calls.map((c) => c.callId), ['call-od-sample-4']);
 
