@@ -156,6 +156,7 @@ const PHRASES = {
     alreadyBooked: "You already have a visit for your {car} {slot}.",
     sameSlotBooked: "That time is already booked for your {car}, so I have not booked it again.",
     handoffManage: "I cannot see a booking on this number. I am connecting you to our team; they can find it with your booking number or the number you booked from.",
+    askingAgain: 'Sorry, I just need this one detail.',
   },
 
   hi: {
@@ -294,6 +295,7 @@ const PHRASES = {
     alreadyBooked: "आपकी {car} की विज़िट पहले से बुक है: {slot}।",
     sameSlotBooked: "आपकी {car} के लिए यह समय पहले से बुक है, इसलिए मैंने दोबारा बुक नहीं किया।",
     handoffManage: "इस नंबर पर मुझे कोई बुकिंग नहीं दिख रही। मैं आपको हमारी टीम से जोड़ रही हूँ; वे आपके बुकिंग नंबर या जिस नंबर से बुक किया था, उससे ढूँढ लेंगे।",
+    askingAgain: 'माफ़ कीजिए, मुझे बस यह एक जानकारी चाहिए।',
   },
 
   kn: {
@@ -432,6 +434,7 @@ const PHRASES = {
     alreadyBooked: "You already have a visit for your {car} {slot}.",
     sameSlotBooked: "That time is already booked for your {car}, so I have not booked it again.",
     handoffManage: "I cannot see a booking on this number. I am connecting you to our team; they can find it with your booking number or the number you booked from.",
+    askingAgain: 'ಕ್ಷಮಿಸಿ, ನನಗೆ ಈ ಒಂದು ವಿವರ ಮಾತ್ರ ಬೇಕು.',
   },
 
   ta: {
@@ -570,6 +573,7 @@ const PHRASES = {
     alreadyBooked: "உங்க {car}-க்கு ஏற்கனவே ஒரு வருகை புக் ஆகியிருக்கு: {slot}.",
     sameSlotBooked: "உங்க {car}-க்கு இந்த நேரம் ஏற்கனவே புக் ஆகியிருக்கு, அதனால மறுபடியும் புக் செய்யல.",
     handoffManage: "இந்த நம்பரில் எனக்கு புக்கிங் எதுவும் தெரியல. உங்களை எங்க டீமோட இணைக்கிறேன்; உங்க புக்கிங் எண் அல்லது புக் செய்த நம்பர் வெச்சு அவங்க கண்டுபிடிப்பாங்க.",
+    askingAgain: 'மன்னிக்கவும், எனக்கு இந்த ஒரு விவரம் மட்டும் வேணும்.',
   },
 
   te: {
@@ -708,6 +712,7 @@ const PHRASES = {
     alreadyBooked: "You already have a visit for your {car} {slot}.",
     sameSlotBooked: "That time is already booked for your {car}, so I have not booked it again.",
     handoffManage: "I cannot see a booking on this number. I am connecting you to our team; they can find it with your booking number or the number you booked from.",
+    askingAgain: 'క్షమించండి, నాకు ఈ ఒక్క వివరం మాత్రమే కావాలి.',
   },
 };
 

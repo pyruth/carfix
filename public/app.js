@@ -1599,6 +1599,16 @@ function sendSockText(s, text, label = null) {
   return s.call.sendText(text);
 }
 
+/** True (and counted) when an automatic rejoin is still allowed: at most 2 in 60 s. */
+let rejoins = [];
+function autoRejoin() {
+  const now = Date.now();
+  rejoins = rejoins.filter((t) => now - t < 60_000);
+  if (rejoins.length >= 2 || navigator.onLine === false) return false;
+  rejoins.push(now);
+  return true;
+}
+
 /** How a socket call ended: the same screens as before, from the server's reason and its last view. */
 function onSockEnded(s, e, again) {
   if (s.ended) return;
@@ -1657,6 +1667,13 @@ function onSockEnded(s, e, again) {
     case 'server_restart':
     case 'server_shutdown':
     case 'connection_lost':
+      // The server keeps the call (2 minutes for a dropped line, 10 for a restart): call back in by
+      // ourselves, twice at most in a minute, and the assistant picks up where it stopped.
+      if (view.status !== 'booked' && autoRejoin()) {
+        showEnded({ iconName: 'phone', tone: 'amber', title: 'Reconnecting…', sub: 'The line dropped. Getting you back to the same call.', soFar: view, primary: DONE });
+        setTimeout(() => startCall(again && again.typing ? { typing: true } : {}), 1500);
+        return null;
+      }
       return showEnded({
         iconName: 'phoneOff',
         tone: 'amber',

@@ -29,7 +29,7 @@ const SCHEMA = {
   additionalProperties: false,
   required: [
     'language', 'emergency', 'complaint', 'complex', 'wants_human', 'frustrated', 'repeat', 'job_codes', 'confidence',
-    'follow_up_question', 'likely_causes', 'problem_summary', 'car', 'area', 'choice', 'yes_no', 'handoff_note',
+    'follow_up_question', 'reply', 'likely_causes', 'problem_summary', 'car', 'area', 'choice', 'yes_no', 'handoff_note',
     'intent', 'faq', 'time_day', 'time_part', 'problems',
   ],
   properties: {
@@ -43,6 +43,7 @@ const SCHEMA = {
     job_codes: { type: 'array', items: { type: 'string', enum: JOB_CODES } },
     confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
     follow_up_question: nullable(text),
+    reply: nullable(text),
     likely_causes: nullable(text),
     problem_summary: nullable(text),
     car: nullable(text),
@@ -77,6 +78,7 @@ How to fill each field:
 - emergency: true for an accident, the car broken down on a road or highway right now, brakes that are not working, fire, smoke with a burning smell, a fuel smell or leak, anyone hurt, or the caller stuck somewhere unsafe. When safety is in doubt, set it to true. A noisy brake that still works is not an emergency, and neither is an engine that stalls at signals or while idling but starts again.
 - complaint: true if the caller is unhappy about a past job, a mechanic, a bill, or asks for a refund.
 - wants_human: true if they ask to talk to a person, an agent or customer care.
+- reply: only when the caller said or asked something the call's current question doesn't cover (a question we have no fixed answer for, a comment, "what did you say?", a complaint about the assistant, a test like "tell me a joke"): ONE short sentence of at most 20 words, in the caller's language, that responds to exactly what they said, warmly and honestly ("I'm an automated assistant for CarFix.", "Sorry, I'll keep it short."). Never a price, time, booking, discount or promise, and never a question (the call asks its own question next). Otherwise null.
 - complex: true when the work is more than a doorstep repair we can price: an insurance claim, flood or water damage inside the car, an accident repair through insurance or the police, a full engine or gearbox overhaul or rebuild, fire damage. Not for an ordinary repair, a warning light or a dent we can fix.
 - frustrated: true if they are annoyed with you or this call: insults, "you are useless", "you are not listening", "this is taking too long". Not for being upset about the car itself.
 - repeat: true if they ask you to say something again.
@@ -168,6 +170,7 @@ function clip(value, max) {
 /** Keep only well-formed fields, so an odd reply cannot corrupt the call. */
 function sanitize(raw) {
   const question = clip(raw.follow_up_question, 220);
+  const said = clip(raw.reply, 160);
   return {
     language: LANGS.includes(raw.language) ? raw.language : null,
     emergency: raw.emergency === true,
@@ -180,6 +183,8 @@ function sanitize(raw) {
     confidence: ['high', 'medium', 'low'].includes(raw.confidence) ? raw.confidence : 'low',
     // The caller hears this one, so it must never carry a price.
     followUp: question && !MONEY.test(question) && !PROMISE.test(question) ? question : null,
+    // Said before the call's own question when the caller's words don't fit it; never money or a promise.
+    reply: said && !MONEY.test(said) && !PROMISE.test(said) && !/\?\s*$/.test(said) ? said : null,
     likelyCauses: clip(raw.likely_causes, 80),
     problemSummary: clip(raw.problem_summary, 200),
     car: clip(raw.car, 40),
@@ -205,7 +210,7 @@ function sanitize(raw) {
 const FLAGS = ['emergency', 'complaint', 'complex', 'wants_human', 'frustrated', 'repeat'];
 const COMPACT_KEYS = {
   lang: 'language', jobs: 'job_codes', conf: 'confidence', ask: 'follow_up_question', causes: 'likely_causes', summary: 'problem_summary',
-  car: 'car', area: 'area', pick: 'choice', yn: 'yes_no', note: 'handoff_note', intent: 'intent', faq: 'faq', day: 'time_day', part: 'time_part', more: 'problems',
+  reply: 'reply', car: 'car', area: 'area', pick: 'choice', yn: 'yes_no', note: 'handoff_note', intent: 'intent', faq: 'faq', day: 'time_day', part: 'time_part', more: 'problems',
 };
 const COMPACT_SCHEMA = {
   type: 'object',

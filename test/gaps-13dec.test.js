@@ -59,3 +59,12 @@ test('Gap 8: compact output carries all six flags back', () => {
   assert.equal(raw.wants_human, false);
   assert.equal(brain.sanitize(raw).complex, true);
 });
+
+test('Live 13 Dec: a complaint about repeating gets a short answer first, never the same words again; "repeat" still repeats', async () => {
+  const r = await play('en', ['hmm', 'why do you keep asking the same thing']);
+  const lines = call.getCall(r.callId).replies.map((x) => x.text);
+  assert.notEqual(lines.at(-1), lines.at(-2), 'not word for word');
+  assert.match(r.say, /^Sorry/, 'it answers the complaint first');
+  const again = await play('en', ['hmm', 'say that again']);
+  assert.doesNotMatch(again.say, /^Sorry, I just need this one detail/, 'asked to repeat: the same question');
+});

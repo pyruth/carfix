@@ -245,8 +245,16 @@ function deskView(call) {
 
 const average = (list) => (list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : null);
 
+// "Why do you keep asking the same thing?", in our languages.
+const REPEAT_COMPLAINT = /same (thing|question)|again and again|keep asking|already told|told you|baar baar|phir se wahi|बार बार|वही सवाल|திரும்ப திரும்ப|அதையே|மறுபடியும் மறுபடியும்|ಮತ್ತೆ ಮತ್ತೆ|మళ్ళీ మళ్ళీ/i;
+
 function payload(call, text, extra = {}) {
   text = edgePayload(call, text);
+  // The same words as last time would ignore what the caller just said: answer it first (live test, 13 Dec).
+  const recent = (call.replies || []).slice(-3).map((r) => r.text);
+  const repeats = Boolean(text) && recent.some((b) => b === text || b.endsWith(text));
+  if (repeats && call.pendingReply && call.status === 'in_progress') text = `${call.pendingReply} ${text}`;
+  call.pendingReply = null;
   call.updatedAt = Date.now();
   let replyN = null;
   if (text) {
@@ -1385,6 +1393,10 @@ async function understandTurn(call, rawText, heardLang) {
     if (!call.languagesHeard.includes(call.lang)) call.languagesHeard.push(call.lang);
   }
   const u = merge(r, ai, call.step, text);
+  // Said before a repeated question (payload): Claude's own answer to what they said, or a short
+  // fixed line when they sound fed up. Never when they asked to hear it again.
+  const fedUp = u.frustrated || REPEAT_COMPLAINT.test(text);
+  call.pendingReply = u.repeat && !fedUp ? null : ai && ai.reply ? ai.reply : fedUp ? say(call.lang, 'askingAgain') : null;
   edgeMerge(call, u, r, ai);
 
   // Safety exits come before anything else.
