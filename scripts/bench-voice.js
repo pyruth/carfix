@@ -57,6 +57,9 @@ const USAGE = `Usage: node scripts/bench-voice.js [options]
   --compare a.json b.json   print two results side by side
   --help`;
 
+/** The developer panel's lines from every call of this run (when the server sends them). */
+const DEV_LOG = [];
+
 function parseArgs(argv) {
   const opts = { url: null, langs: null, runs: 1, label: 'run', target: 800, pass: null, gap: 600, lines: null, clips: null, out: null, compare: null, help: false };
   const need = (i, name) => {
@@ -645,6 +648,9 @@ async function runCall(opts) {
       return;
     }
     switch (m.type) {
+      case 'dev':
+        DEV_LOG.push({ lang: st.lang || null, ...m });
+        break;
       case 'lane':
         st.lane = { value: m.value, reason: m.reason, listen: m.listen, speak: m.speak };
         break;
@@ -720,7 +726,8 @@ async function runCall(opts) {
       ws.addEventListener('open', resolve, { once: true });
       ws.addEventListener('error', () => reject(new Error('the voice socket did not open')), { once: true });
     });
-    send({ type: 'hello', v: 1, client: 'web', in: 'pcm16/16000', out: ['audio/mpeg'], echoCancel: true });
+    // dev: the developer panel's lines (only if the server allows CARFIX_DEV_PANEL); kept in DEV_LOG.
+    send({ type: 'hello', v: 1, client: 'web', in: 'pcm16/16000', out: ['audio/mpeg'], echoCancel: true, dev: true });
     await waitFor(() => st.lane || st.closed, 10_000, 'lane');
     if (!st.lane) throw new Error(`the socket closed before ready (${st.closed && st.closed.code})`);
     result.lane = st.lane;
@@ -1039,7 +1046,14 @@ async function main(argv = process.argv.slice(2)) {
 
 if (require.main === module) {
   main().then(
-    (code) => process.exit(code),
+    (code) => {
+      if (DEV_LOG.length) {
+        const out = require('node:path').join(__dirname, '..', 'bench', `dev-log-${Date.now()}.json`);
+        require('node:fs').writeFileSync(out, JSON.stringify(DEV_LOG, null, 2));
+        console.log(`developer panel lines: ${DEV_LOG.length}, saved ${out}`);
+      }
+      process.exit(code);
+    },
     (err) => {
       console.error(`bench-voice: ${err.message}`);
       process.exit(1);
@@ -1049,6 +1063,7 @@ if (require.main === module) {
 
 module.exports = {
   parseArgs,
+  DEV_LOG,
   median,
   percentile,
   summarize,

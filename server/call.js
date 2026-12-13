@@ -1609,6 +1609,21 @@ function isBackchannel(callId, text) {
   return words.length <= 3 && words.every((w) => BACKCHANNEL.has(w));
 }
 
+/**
+ * True when a short piece is a whole answer to the question being asked: a car we know
+ * at the car question, an area we know at the area question. The voice server then hands
+ * it on after the short pause instead of the long one.
+ */
+function isCompleteAnswer(callId, text) {
+  const call = getCall(callId);
+  if (!call || call.status !== 'in_progress') return false;
+  const norm = rules.normalize(text);
+  if (!norm) return false;
+  if (['car', 'carPick'].includes(call.step)) return Boolean(rules.detectCar(norm));
+  if (['area', 'landmark', 'lastArea'].includes(call.step)) return Boolean(rules.detectArea(norm));
+  return false;
+}
+
 /* ---------- public API ---------- */
 
 /* ---------- the reminder call: keep, change the time, or cancel ---------- */
@@ -2470,6 +2485,7 @@ module.exports = {
   getCall,
   noteInterrupted,
   isBackchannel,
+  isCompleteAnswer,
   lastQuestionNow: (callId) => {
     const c = getCall(callId);
     return c ? lastQuestionNow(c) : null;

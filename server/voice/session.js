@@ -123,7 +123,7 @@ const DEFAULTS = {
   ttsTimeoutMs: 10_000,
   ttsFailuresBeforeSwitch: 2,
   conductorTimeoutMs: 20_000,
-  farVoiceRatio: 0.25, // a voice under a quarter of the caller's own level is someone else
+  farVoiceRatio: 0.2, // a voice under a quarter of the caller's own level is someone else
   echoGuard: true, // drop the agent's own voice coming back, and talk over the agent that never interrupted it
   silenceMs: [9000, 20000, 35000], // a caller looking up their car's name needs more than 5 s
   mediaGapMs: 3000, // no microphone frames for this long: the line is down, not quiet
@@ -450,6 +450,7 @@ function startCaller(g, conn, claims, visitor = 'unknown') {
     heardWords: false, // a partial or final with words since the speech began
     faintCount: 0,
     farCount: 0,
+    levels: [], // { at, rms } of the last 2 s of microphone frames
     lastVoiceAt: null,
     lastAudioAt: 0,
     lastSeq: -1,
@@ -514,7 +515,14 @@ function onCallerHello(g, s, msg) {
   s.devStart = g.clock.now();
   if (s.dev) dev(g, s, 'dev.setup', devSetup(g, s));
   s.phase = 'agent';
-  s.merger = createTurnMerger({ clock: g.clock, holds: g.opts.holds, fastAnswers: g.speed.fastAnswers, onTurn: (turn) => onMergedTurn(g, s, turn) });
+  s.merger = createTurnMerger({
+    clock: g.clock,
+    holds: g.opts.holds,
+    fastAnswers: g.speed.fastAnswers,
+    // "Creta" to "Which car is it?" is a whole answer: the short hold, not the long one.
+    isWhole: (text) => Boolean(s.conductor && typeof s.conductor.isCompleteAnswer === 'function' && s.conductor.isCompleteAnswer(text)),
+    onTurn: (turn) => onMergedTurn(g, s, turn),
+  });
   s.timing = createCallTiming({ callId: s.callId, clock: g.clock, emit: (data) => callEvent(g, s, 'call.timing', data) });
   // A native-audio dialogue (createConductor.nativeAudio) hears the caller itself: no ears.
   s.native = Boolean(g.createConductor.nativeAudio) && s.hello.in === INPUT_FORMAT && s.hello.out.includes(LIVE_FORMAT);
@@ -822,6 +830,10 @@ function onCallerAudio(g, s, data) {
       onEarsError(g, s, err);
     }
     const rms = frameRms(frame.pcm);
+    // Loudness of the last 2 s, so a short word is measured whole even though speech to text
+    // reports its start late ("Yes" was taken for a far-off voice on 13 Dec).
+    s.levels.push({ at: g.clock.now(), rms });
+    while (s.levels.length && g.clock.now() - s.levels[0].at > 2000) s.levels.shift();
     if (s.userSpeaking && rms > s.speechPeak) s.speechPeak = rms;
     // Only speech counts toward the per-call listening budget, not silence or the agent's own voice (gap 2).
     if (s.userSpeaking || (rms > VOICED_RMS && !(g.opts.echoGuard && agentAudible(g, s)))) countListening(g, s, frame.pcm.length);
@@ -1115,9 +1127,13 @@ function frameRms(pcm) {
  * so they are asked to speak up instead of being ignored again.
  */
 function farVoice(g, s) {
-  if (!g.opts.echoGuard || personHasFloor(s) || !s.speechPeak) return null;
+  if (!g.opts.echoGuard || personHasFloor(s)) return null;
+  // The loudest frame from a little before speech to text said it started, to now.
+  const from = (s.speechStartedAt || g.clock.now()) - 800;
+  for (const l of s.levels) if (l.at >= from && l.rms > s.speechPeak) s.speechPeak = l.rms;
+  if (!s.speechPeak) return null;
   const peaks = s.voicePeaks;
-  if (peaks.length >= 2) {
+  if (peaks.length >= 3) {
     const typical = [...peaks].sort((a, b) => a - b)[Math.floor(peaks.length / 2)];
     if (s.speechPeak < typical * g.opts.farVoiceRatio) {
       s.farCount += 1;

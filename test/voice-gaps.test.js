@@ -141,9 +141,12 @@ test('Gap 6 and 9: a far-off voice is ignored once the caller\'s level is known;
     };
     await speak(40, 'my AC is not cooling'); // the caller, close to the phone
     await speak(40, 'it is a Swift');
-    assert.equal(c.all('final').length, 2);
+    await speak(40, 'I am in Koramangala');
+    assert.equal(c.all('final').length, 3);
+    await settle(900); // the agent's reply: the caller's loud frames leave the 800 ms look-back
     await speak(3, 'and in other news today'); // a TV across the room: a tenth of the level
-    assert.equal(c.all('final').length, 2, 'the TV is not a turn');
+    assert.equal(c.all('final').length, 3, 'the TV is not a turn');
+    await settle(900);
     await speak(3, 'the weather will be');
     assert.ok(c.all('say').some((m) => m.promptId === 'speak_up'), 'twice: "please speak up", in case it was the caller');
   } finally {
@@ -208,4 +211,48 @@ test('Gap 8: the silence prompts default to 9, 20 and 35 seconds', () => {
   const g = session.attach(server, { createEars: ears.createEars, mouth: null, log: h.quietLog() });
   assert.deepEqual(g.options.silenceMs, [9000, 20000, 35000]);
   g.close();
+});
+
+test('Live 13 Dec: a short "Yes" whose start is reported late is still the caller, not a far voice', async () => {
+  const { srv, c, e, first } = await setup('v1.greet', 'Hello.');
+  try {
+    played(c, first, 'started');
+    played(c, first, 'ended');
+    await settle();
+    let seq = 0;
+    const turn = async (text, lateStart) => {
+      for (const m of c.all('say')) played(c, m, 'ended');
+      await settle(40);
+      if (!lateStart) e.onSpeechStart();
+      for (let i = 0; i < 3; i++) c.sendBinary(h.upFrame(++seq, 320, 40)); // loud, close to the phone
+      await settle(60);
+      if (lateStart) e.onSpeechStart(); // speech to text says "started" only after the word
+      e.onSpeechEnd();
+      e.onFinal({ text, lang: 'en' });
+      await settle(200);
+    };
+    await turn('my AC is not cooling');
+    await turn('it is a Swift');
+    await turn('I am in Koramangala');
+    await turn('Yes', true);
+    assert.equal(c.all('final').length, 4, '"Yes" counts');
+  } finally {
+    c.close();
+    await srv.close();
+  }
+});
+
+test('Live 13 Dec: a one-word whole answer ("Creta" to "Which car is it?") goes on after the short hold', () => {
+  const { createTurnMerger } = require('../server/voice/turn');
+  let now = 0;
+  const timers = [];
+  const clock = { now: () => now, setTimeout: (fn, ms) => (timers.push({ fn, at: now + ms }), timers.length), clearTimeout: (id) => timers[id - 1] && (timers[id - 1].fn = null) };
+  const turns = [];
+  const m = createTurnMerger({ clock, holds: { short: 350, long: 1400 }, isWhole: (t) => /creta/i.test(t), onTurn: (t) => turns.push(t.text) });
+  m.segment('Creta.', 'en');
+  const live = timers.filter((t) => t.fn);
+  assert.equal(live.at(-1).at, 350, 'the short hold');
+  const m2 = createTurnMerger({ clock, holds: { short: 350, long: 1400 }, isWhole: () => false, onTurn: () => {} });
+  m2.segment('Creta.', 'en');
+  assert.equal(timers.filter((t) => t.fn).at(-1).at, 1400, 'without the check: the long hold, as before');
 });
