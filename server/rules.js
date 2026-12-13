@@ -929,6 +929,13 @@ const FAQ_LISTS = [
     'kaun bol raha', 'kaun bol rahi', 'aap kaun', 'robot ho', 'कौन बोल रहा', 'कौन बोल रही', 'आप कौन', 'रोबोट',
     'ನೀವು ಯಾರು', 'ಯಾರು ಮಾತಾಡ್ತಿರೋದು', 'ರೋಬೋಟ್', 'நீங்க யாரு', 'நீங்கள் யார்', 'யார் பேசுறது', 'ரோபோ',
     'మీరు ఎవరు', 'ఎవరు మాట్లాడుతున్నారు', 'రోబో',
+    // Live test, 13 Dec 2026: "sorry, who's talking?", "யாரு நீங்க", "உன்னோட பேரு என்ன".
+    'who is talking', 'who s talking', 'whos talking', 'who am i talking to', 'who is calling', 'who s this', 'whos this',
+    'yaaru neenga', 'yaru neenga', 'neenga yaaru', 'neenga yaru', 'yaaru pesurathu', 'yaaru pesuradhu', 'yaaru pesura', 'yar pesuradhu',
+    'unoda peru', 'unnoda peru', 'un peru', 'unga peru', 'ungaloda peru', 'ungal peyar', 'peru enna',
+    'யாரு நீங்க', 'யார் நீங்க', 'நீங்க யார்', 'யாரு பேசுறது', 'யாரு பேசுற', 'யார் பேசுறீங்க',
+    'உன்னோட பேரு', 'உன் பேரு', 'உன் பெயர்', 'உங்க பேரு', 'உங்க பெயர்', 'உங்கள் பெயர்', 'பேரு என்ன', 'பெயர் என்ன',
+    'aapka naam', 'tumhara naam', 'kaun hai', 'आपका नाम', 'तुम्हारा नाम', 'कौन है', 'कौन बात कर',
   ])],
   ['visit', makeList(['what happens', 'what will the mechanic do', 'what will he do', 'kya karega', 'kya karenge', 'क्या करेंगे', 'ಏನು ಮಾಡುತ್ತಾರೆ', 'என்ன பண்ணுவாங்க', 'ఏం చేస్తారు'])],
 ];
