@@ -5,7 +5,7 @@
  * how many tokens it writes, and what the call ends up understanding.
  *
  *   node scripts/bench-claude.js                    every setup below, one after another
- *   node scripts/bench-claude.js haiku-compact      one setup
+ *   node scripts/bench-claude.js haiku-compact      one setup (or several, space-separated)
  *
  * Each setup runs in its own process (the settings are read once at start), with the
  * real Claude key from .env, an in-memory database and no Supabase, so nothing real
@@ -21,6 +21,8 @@ const SETUPS = {
   'haiku-compact': { CARFIX_CLAUDE_MODEL: 'claude-haiku-5-5', CARFIX_CLAUDE_COMPACT: 'true' },
   'sonnet-full': { CARFIX_CLAUDE_MODEL: 'claude-sonnet-5-5', CARFIX_CLAUDE_COMPACT: '', CARFIX_CLAUDE_EFFORT: 'low' },
   'sonnet-compact': { CARFIX_CLAUDE_MODEL: 'claude-sonnet-5-5', CARFIX_CLAUDE_COMPACT: 'true', CARFIX_CLAUDE_EFFORT: 'low' },
+  // Opus 5.5 cannot turn thinking off; low effort keeps it short.
+  'opus-compact': { CARFIX_CLAUDE_MODEL: 'claude-opus-5-5', CARFIX_CLAUDE_COMPACT: 'true', CARFIX_CLAUDE_EFFORT: 'low' },
 };
 
 // Lines from the live test calls of 13 Dec, plus English and Hindi ones.
@@ -76,7 +78,7 @@ function median(xs) {
 }
 
 function main() {
-  const names = process.argv[2] ? [process.argv[2]] : Object.keys(SETUPS);
+  const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(SETUPS);
   const results = {};
   for (const name of names) {
     process.stderr.write(`running ${name}...\n`);
