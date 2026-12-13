@@ -63,8 +63,12 @@ test('The setup asks for audio, BLOCKING tools, both transcriptions, low start s
     assert.equal(g.seen[0].key, 'test-key');
     assert.equal(setup.model, 'models/gemini-4-live');
     assert.deepEqual(setup.generationConfig.responseModalities, ['AUDIO']);
-    assert.equal(setup.generationConfig.speechConfig.languageCode, 'ta-IN');
-    assert.equal(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'ta-in-assistant-1');
+    // Tamil: Google's default voice, set up as in the benchmark (no speechConfig at all).
+    assert.equal(setup.generationConfig.speechConfig, undefined);
+    const { setupMessage, settingsFrom } = require('../server/voice/gemini-lane');
+    const en = setupMessage({ settings: settingsFrom(ENV), lang: 'en', systemInstruction: 'S', tools: [] }).setup;
+    assert.equal(en.generationConfig.speechConfig.languageCode, 'en-IN');
+    assert.equal(en.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'en-in-csagent-2');
     assert.equal(setup.tools[0].functionDeclarations[0].behavior, 'BLOCKING');
     assert.deepEqual(setup.inputAudioTranscription, {});
     assert.deepEqual(setup.outputAudioTranscription, {});

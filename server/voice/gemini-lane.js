@@ -55,7 +55,9 @@ const OUT_RATE = 24000;
 const VOICES = {
   en: { voice: 'en-in-csagent-2', languageCode: 'en-IN' },
   hi: { voice: 'hi-in-assistant-2', languageCode: 'hi-IN' },
-  ta: { voice: 'ta-in-assistant-1', languageCode: 'ta-IN' },
+  // Tamil: Google's default Gemini voice (Ruthran, 13 Dec: it sounded best in the benchmark,
+  // which sent no speechConfig at all). 'default' = no voice and no language settings.
+  ta: { voice: 'default', languageCode: 'ta-IN' },
 };
 const LANE_LANGS = Object.keys(VOICES);
 
@@ -86,12 +88,14 @@ function settingsFrom(env = process.env) {
 /** The setup message. `handle` resumes an earlier session. */
 function setupMessage({ settings, lang, systemInstruction, tools, handle = null, voice = true }) {
   const v = VOICES[lang] || VOICES.en;
-  const speechConfig = { languageCode: v.languageCode };
-  if (voice) speechConfig.voiceConfig = { prebuiltVoiceConfig: { voiceName: settings.voices[lang] || v.voice } };
+  const name = settings.voices[lang] || v.voice;
+  // 'default': Google's own voice, set up exactly as in the benchmark (no speechConfig).
+  const speechConfig = name === 'default' ? null : { languageCode: v.languageCode };
+  if (speechConfig && voice) speechConfig.voiceConfig = { prebuiltVoiceConfig: { voiceName: name } };
   return {
     setup: {
       model: `models/${settings.model}`,
-      generationConfig: { responseModalities: ['AUDIO'], speechConfig },
+      generationConfig: speechConfig ? { responseModalities: ['AUDIO'], speechConfig } : { responseModalities: ['AUDIO'] },
       systemInstruction: { parts: [{ text: systemInstruction }] },
       tools: [{ functionDeclarations: tools.map((t) => ({ ...t, behavior: 'BLOCKING' })) }],
       inputAudioTranscription: {},

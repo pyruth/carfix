@@ -497,3 +497,18 @@ test('gemini-lane: sendText with turnComplete false adds a note without asking f
     await new Promise((r) => server.close(r));
   }
 });
+
+test('CARFIX_GEMINI_LANGS=ta: only Tamil calls take the Gemini lane; English and Hindi stay on the cascade', async () => {
+  const { createHybridConductorFactory } = require('../server/voice/hybrid-conductor');
+  const why = {};
+  for (const lang of ['ta', 'en', 'hi']) {
+    // No key, so Tamil stops at the key check: that shows it got past the language check.
+    const make = createHybridConductorFactory({ env: { CARFIX_GEMINI_LANGS: 'ta', GEMINI_API_KEY: '' } });
+    const c = make({ callId: `c-${lang}`, session: { lang, nativeAudio: true, direction: 'inbound' }, emit: (a) => {
+      if (a && a.type === 'event' && a.name === 'call.lane') why[lang] = a.data.reason;
+    } });
+    await c.start();
+    if (typeof c.end === 'function') await c.end('hangup');
+  }
+  assert.deepEqual(why, { ta: 'no_gemini_key', en: 'language_not_on_lane', hi: 'language_not_on_lane' });
+});

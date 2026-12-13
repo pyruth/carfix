@@ -284,7 +284,9 @@ function createHybridConductor({
   function cannotUseLane() {
     if (!session.nativeAudio) return 'client_no_stream';
     if (session.direction === 'outbound') return 'reminder_call';
-    if (!LANE_LANGS.includes(session.lang)) return 'language_not_on_lane';
+    // CARFIX_GEMINI_LANGS: which call languages Gemini takes (default all it can); the rest stay on the cascade.
+    const laneLangs = String(env.CARFIX_GEMINI_LANGS || LANE_LANGS.join(',')).split(',').map((x) => x.trim());
+    if (!LANE_LANGS.includes(session.lang) || !laneLangs.includes(session.lang)) return 'language_not_on_lane';
     if (!settingsFrom(env).apiKey) return 'no_gemini_key';
     return null;
   }
