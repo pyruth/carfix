@@ -36,7 +36,7 @@ const MAX_JOBS = 3;
 const MAX_CAR_TRIES = 3; // the same rule as call.js: after three misses the car is 'Unclear'
 const HOLD_MS = 3 * 60 * 1000; // an offered time is held this long (call.js HOLD_MS)
 const MAX_BOOKINGS = 2; // bookings on one call: one per car (call.js MAX_BOOKINGS)
-const HANDOFF_REASONS = ['emergency', 'caller_asked', 'complaint', 'complex', 'unsure', 'frustrated', 'off_topic', 'no_coverage'];
+const HANDOFF_REASONS = ['emergency', 'caller_asked', 'complaint', 'complex', 'unsure', 'frustrated', 'off_topic', 'no_coverage', 'language'];
 const PARTS = ['morning', 'afternoon', 'evening'];
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
@@ -581,6 +581,7 @@ function systemInstruction(lang = 'en') {
     'The flow: identify_problem for every problem the caller describes; identify_car for the car; check_area for where the car is; then get_quote; then find_slots; offer the times and ask "Shall I book it?"; only when the caller says yes, book_visit with its slot_id. Follow the action in each tool result.',
     'If there is danger (smoke, fire, a crash, brakes failed while driving, someone hurt): call identify_problem at once; it gives you the safety line. Say that line straight away, word for word, in the caller\'s language, then call transfer_to_desk with reason emergency. For a complaint, insurance, flood damage, an engine rebuild or anything the tools say is complex, or when the caller asks for a person, call transfer_to_desk. After transfer_to_desk, say nothing more.',
     'When confirming a booking, say the weekday and date, the booking id and the mechanic name exactly as book_visit gave them.',
+    'If the caller speaks a language other than English, Hindi or Tamil, say in English that you can talk in English, Hindi or Tamil. If they still use that language after you have said it twice, or ask for it, call transfer_to_desk with reason language and a note naming the language: someone on the team who speaks it will take the call.',
     `If asked who you are or your name, say only that you are ${config.brand || 'CarFix'}'s assistant, in one short sentence, then continue.`,
     'If what the caller said makes no sense or does not answer your question, say "Sorry, I didn\'t understand that." in their language, then ask your question again in other words. Never repeat the same sentence word for word.',
     'We only work in Bengaluru. Do not discuss anything unrelated to the car repair; bring the caller back politely.',
