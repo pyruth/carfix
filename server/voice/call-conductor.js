@@ -440,11 +440,13 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
       startGapFill(said);
       // Only speech recognition detects a language; typed text keeps the call's own.
       let reply;
+      const turnStart = Date.now();
       try {
         reply = await call.handleTurn(v1, said, source === 'stt' ? heard || null : null);
       } finally {
         stopGapFill();
       }
+      decided(reply, Date.now() - turnStart);
       if (mode === 'ended') return null; // hung up while call.js was thinking
       if (ack && !(reply && reply.say)) {
         // Nothing follows the acknowledgement: its generation is done.
@@ -545,6 +547,29 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
     } catch {
       /* a note, never a reason to fail the call */
     }
+  }
+
+  /** For the developer panel: who decided this turn (rules or Claude), how long it took, and what it decided. */
+  function decided(reply, ms) {
+    const a = reply && reply.agent;
+    if (!a) return;
+    const last = (a.turnLog || []).at(-1) || {};
+    event('call.turn.decided', {
+      by: last.by || 'rules',
+      model: last.by === 'claude' ? a.model || null : null,
+      brainMs: last.ms ?? null,
+      totalMs: ms,
+      tokens: last.tokens || null,
+      step: a.step,
+      status: a.status,
+      jobs: a.job ? a.job.codes || [a.job.code] : [],
+      car: a.car ? a.car.name : null,
+      area: a.area ? a.area.name : null,
+      offer: a.offer ? { low: a.offer.low, high: a.offer.high, slot: a.offer.slot } : null,
+      handoff: a.handoffReason || null,
+      lang: a.languageId || lang,
+      reply: reply.say ? reply.say.slice(0, 300) : '',
+    });
   }
 
   /* ----- a caller on hold who has gone quiet (gap 10) ----- */

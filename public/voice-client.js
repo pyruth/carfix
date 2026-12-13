@@ -544,6 +544,7 @@
             // audio/pcm: we can play the native-audio lane's stream (the agent's voice from Gemini Live).
             out: c.ctx ? ['audio/mpeg', 'audio/pcm;rate=16000'] : ['none'], // no audio output: the server sends text only
             echoCancel: c.echoCancel,
+            dev: Boolean(o.dev), // the developer panel (the server decides if it is allowed)
           });
         }
       };
@@ -660,6 +661,9 @@
           return emit('hold', m);
         case 'caption':
           return emit('caption', m);
+        case 'dev':
+          // A line for the developer panel: { t, name, data }.
+          return emit('dev', m);
         case 'resumed':
           // The call picked up where it dropped: from 'connection_lost', 'other_device' or 'server_restart'.
           return emit('resumed', m);

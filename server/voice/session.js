@@ -509,6 +509,10 @@ function onCallerHello(g, s, msg) {
     out: playable(msg.out),
     echoCancel: msg.echoCancel !== false,
   };
+  // The developer panel: only when the server allows it (CARFIX_DEV_PANEL) and the page asks (?dev=1).
+  s.dev = Boolean(config.devPanel && msg.dev === true);
+  s.devStart = g.clock.now();
+  if (s.dev) dev(g, s, 'dev.setup', devSetup(g, s));
   s.phase = 'agent';
   s.merger = createTurnMerger({ clock: g.clock, holds: g.opts.holds, fastAnswers: g.speed.fastAnswers, onTurn: (turn) => onMergedTurn(g, s, turn) });
   s.timing = createCallTiming({ callId: s.callId, clock: g.clock, emit: (data) => callEvent(g, s, 'call.timing', data) });
@@ -872,6 +876,7 @@ function onEarsFinal(g, s, x) {
     return;
   }
   const { text, lang } = heardNow;
+  if (s.dev && text) dev(g, s, 'stt.final', { provider: s.earsProvider || 'sarvam', afterVoiceStopMs: s.lastVoiceAt ? g.clock.now() - s.lastVoiceAt : null, lang, words: text.split(/\s+/).length, text });
   s.merger.segment(text, lang);
   if (!text) return;
   const held = s.merger.peek();
@@ -1334,12 +1339,14 @@ async function speakClauses(g, s, sp) {
 
 /** Text to speech for one clause. Always resolves: { audio, mime } | { failed } | { unavailable }. */
 async function synthesize(g, s, c) {
+  const ttsStart = g.clock.now();
   try {
     const out = await withTimeout(
       g.clock,
       (async () => g.mouth.speak({ text: c.text, lang: c.lang, promptId: c.promptId, cache: c.cache }))(),
       g.opts.ttsTimeoutMs,
     );
+    if (s.dev) dev(g, s, 'tts.done', { provider: out && out.provider ? out.provider : 'sarvam bulbul', ms: g.clock.now() - ttsStart, chars: c.text.length, lang: c.lang, cached: Boolean(out && out.cached) });
     if (!out) return { unavailable: true };
     const audio = Buffer.isBuffer(out.audio) ? out.audio : out.audio ? Buffer.from(out.audio) : null;
     if (!audio || !audio.length) return { failed: true };
@@ -1604,6 +1611,7 @@ function toDesk(s, msg) {
 
 function callEvent(g, s, name, data) {
   if (typeof name !== 'string' || !name) return;
+  if (s.dev && name !== 'call.view') dev(g, s, name, data);
   if (name === 'call.view') {
     // The caller's own screen: the step, the "Book this visit?" offer, the booking (call-conductor's customerView).
     if (s.phase !== 'ended' && data && typeof data === 'object') s.conn.send({ type: 'call', view: data });
@@ -1621,6 +1629,27 @@ function callEvent(g, s, name, data) {
   } catch (err) {
     g.log.error(`[voice] onCallEvent failed: ${err.message}`);
   }
+}
+
+/* ---------- the developer panel ---------- */
+
+/** One line on the caller's developer panel: ms since the call began, what happened, and its data. */
+function dev(g, s, name, data) {
+  if (!s.dev || !s.conn || !s.conn.open) return;
+  s.conn.send({ type: 'dev', t: g.clock.now() - (s.devStart || g.clock.now()), name, data: data === undefined ? null : data });
+}
+
+/** What this call runs on: shown once at the top of the panel. */
+function devSetup(g, s) {
+  return {
+    engine: process.env.CARFIX_VOICE_ENGINE || 'call',
+    ears: s.native ? 'the dialogue model hears the caller itself' : g.createEars ? process.env.CARFIX_STT || 'sarvam' : 'none (the browser listens)',
+    brain: config.claudeEnabled ? `${config.claudeModel}${config.claudeCompact ? ', compact' : ''}, effort ${config.claudeEffort}, rules first` : 'rules only',
+    voice: g.mouth ? 'sarvam bulbul' : 'the browser',
+    languages: config.languages,
+    echoGuard: g.opts.echoGuard,
+    silenceMs: g.opts.silenceMs,
+  };
 }
 
 /* ---------- ending ---------- */

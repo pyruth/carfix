@@ -1399,7 +1399,9 @@ async function startSocketCall({ ringId = null, typing = false, ask = null } = {
       session: () => voiceSession(ringId ? { ringId, lang: state.lang } : { lang: state.lang }),
       role: 'customer',
       lang: state.lang,
+      dev: Boolean(window.CarfixDevPanel && window.CarfixDevPanel.enabled), // ?dev=1
       on: {
+        dev: (m) => window.CarfixDevPanel && window.CarfixDevPanel.add(m),
         ready: on(() => onSockReady(s)),
         state: on((m) => onSockState(s, m.value)),
         say: on((m) => onSockSay(s, m)),
