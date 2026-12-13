@@ -408,6 +408,25 @@ const SIZE_KEY = { hatchback: 'sizeHatchback', sedan: 'sizeSedan', suv: 'sizeSuv
 const sizeName = (lang, segment) => say(lang, SIZE_KEY[segment] || 'sizeHatchback').replace(/^./, (c) => c.toLowerCase());
 
 /** No model named: "Not given" on the desk and the booking; the size, if they knew it, sets the price. */
+/** Asked three times and still not understood (the caller did not want the team): marked unclear. */
+const carUnclear = () => ({ name: 'Unclear', segment: pricing.catalogue.defaultSegment, known: false, missing: true, unclear: true });
+const MAX_CAR_TRIES = 3;
+
+/** The car name was not understood: offer the team or another try; after three, mark it unclear and go on. */
+function carMissed(call) {
+  call.carAsks += 1;
+  call.misses = 0;
+  call.step = 'car';
+  if (call.carAsks >= MAX_CAR_TRIES) {
+    call.car = carUnclear();
+    call.carTeamOffered = false;
+    call.prefix = say(call.lang, 'carUnclearQuote');
+    return null;
+  }
+  call.carTeamOffered = true;
+  return ask(call, say(call.lang, 'carUnclearTeam'));
+}
+
 const carNotGiven = (size = null) => ({
   name: 'Not given',
   segment: size || pricing.catalogue.defaultSegment,
@@ -487,6 +506,8 @@ function askWhere(call, question) {
 }
 
 const label = (call, slot) => bookings.slotLabel(call.lang, slot, clock());
+/** With the weekday and date always: "today, Saturday 13 December, 11 am to 1 pm". */
+const fullLabel = (call, slot) => bookings.slotLabelFull(call.lang, slot, clock());
 
 /** "A mechanic can come today, 3 to 5 pm. Shall I book it?" */
 function offerLine(call) {
@@ -543,7 +564,12 @@ function giveQuote(call) {
     return ask(call, say(lang, 'askCity'));
   }
   const codes = call.jobs.length ? call.jobs : [call.job];
-  const est = bookings.estimate({ codes, segment: call.car.segment, city: call.area.city });
+  let est = bookings.estimate({ codes, segment: call.car.segment, city: call.area.city });
+  if (est && call.car.unclear) {
+    // The car name never came through: the range from the smallest car to the biggest.
+    const all = Object.keys(pricing.catalogue.segments).map((segment) => bookings.estimate({ codes, segment, city: call.area.city }));
+    est = { ...est, low: Math.min(...all.map((e) => e.low)), high: Math.max(...all.map((e) => e.high)) };
+  }
   const area = call.area.missing ? null : call.area;
   // A new search, unless the caller already asked for a time: keep that wish.
   releaseHolds(call);
@@ -577,7 +603,7 @@ function book(call) {
     summary: call.problemSummary,
     transcript: call.transcript,
     codes: o.codes,
-    car: { name: call.car.missing ? 'Not given' : call.car.name, segment: call.car.segment },
+    car: { name: call.car.unclear ? 'Unclear' : call.car.missing ? 'Not given' : call.car.name, segment: call.car.segment },
     city: call.area.city,
     area: { name: call.area.missing ? null : call.area.name, zone: call.area.zone || null },
     slot: o.slot,
@@ -595,10 +621,11 @@ function book(call) {
   const mechanic = bookings.getMechanic(b.mechanicId);
   // `booking` is the latest one (what the caller just heard); `bookingsMade` has them all.
   call.booking = { id: b.id, mechanic: mechanic.firstName, years: mechanic.years, slot: slotEn(b.slot) };
-  call.bookingsMade.push({ ...call.booking, car: call.car.missing ? 'Not given' : call.car.name, codes: [...o.codes] });
+  call.bookingsMade.push({ ...call.booking, car: call.car.unclear ? 'Unclear' : call.car.missing ? 'Not given' : call.car.name, codes: [...o.codes] });
   if (call.customer) call.customer.lastArea = call.area.missing ? call.customer.lastArea : { name: call.area.name, zone: call.area.zone, city: call.area.city };
   const key = o.where === 'workshop' ? 'bookedPickup' : 'booked';
-  const done = say(call.lang, key, { id: b.id, mechanic: mechanic.firstName, slot: label(call, b.slot), brand: config.brand });
+  call.lastSlot = b.slot;
+  const done = say(call.lang, key, { id: b.id, mechanic: mechanic.firstName, slot: fullLabel(call, b.slot), brand: config.brand });
   // The other car they named: offer it now, on the same call.
   if (call.secondCar && call.bookingsMade.length < MAX_BOOKINGS) {
     call.step = 'secondCar';
@@ -862,6 +889,14 @@ const MAX_FRUSTRATED = 2;
 const MAX_JOBS = 3;
 
 /** Say something, then the question we were waiting on, without losing our place. */
+/** "Which day?": the weekday and date of the time offered, or of the visit just booked. */
+function whenAnswer(call) {
+  const { lang } = call;
+  if (call.step === 'choose' && call.offer && call.offer.slot) return payload(call, say(lang, 'faqWhenOffer', { slot: fullLabel(call, call.offer.slot) }));
+  if (call.lastSlot) return payload(call, [say(lang, 'faqWhenBooked', { slot: fullLabel(call, call.lastSlot) }), call.lastQuestion].filter(Boolean).join(' '));
+  return payload(call, [say(lang, 'faqWhenNone'), call.lastQuestion].filter(Boolean).join(' '));
+}
+
 function sayThenAgain(call, text) {
   // At the quotes, a short "Shall I book X?" rather than reading every price again.
   const again = call.step === 'choose' && call.offer ? offerLine(call) : call.lastQuestion;
@@ -930,6 +965,7 @@ function commonSide(call, u) {
   if (u.faq && !u.yesNo && !u.choice && !(call.step === 'problem' && u.jobCodes.length)) {
     call.misses = 0;
     if (u.faq === 'why') return sayThenAgain(call, whyPrice(call));
+    if (u.faq === 'when') return whenAnswer(call);
     // Only jobs that need a check first carry the visit fee; a fixed repair has none.
     const key = u.faq === 'fee' && call.offer && !call.offer.visitFee ? 'faqNoFee' : FAQ_PHRASE[u.faq];
     return sayThenAgain(call, say(lang, key, { fee: pricing.catalogue.inspectionFee, brand: config.brand }));
@@ -1341,6 +1377,15 @@ async function understandTurn(call, rawText, heardLang) {
     }
 
     case 'car': {
+      if (!call.car && call.carTeamOffered && !u.car && !u.carSize) {
+        // "Shall I connect you to our team, or will you say the car name again?"
+        const yn = rules.detectYesNo(rules.normalize(text));
+        if (u.wantsHuman || yn === 'yes') return handoff(call, 'unsure');
+        if (yn === 'no') {
+          call.carTeamOffered = false;
+          return ask(call, say(call.lang, 'carSayAgain'));
+        }
+      }
       if (!call.car) {
         if (u.carSize) {
           // "It's an SUV, I don't know the model": the size is enough for the price.
@@ -1355,8 +1400,10 @@ async function understandTurn(call, rawText, heardLang) {
         } else {
           const free = ai || u.dontKnow ? null : rules.freeTextAnswer(text);
           if (free) call.car = { name: free, segment: pricing.catalogue.defaultSegment, known: false };
-          else if (++call.carAsks < 2 && !u.dontKnow) return ask(call, say(call.lang, 'askCarAgain'));
-          else {
+          else if (!u.dontKnow) {
+            const missed = carMissed(call);
+            if (missed) return missed;
+          } else {
             call.car = carNotGiven();
             call.prefix = say(call.lang, 'typicalCar');
           }
@@ -1471,6 +1518,32 @@ async function understandTurn(call, rawText, heardLang) {
     default:
       return payload(call, '');
   }
+}
+
+/* ---------- "okay", "hello" while no answer is asked for ---------- */
+
+// Words a caller says to show they are listening, not to answer: "okay", "hello", "aam", "haan".
+const BACKCHANNEL = new Set([
+  'ok', 'okay', 'okk', 'okey', 'hello', 'hallo', 'hi', 'hey', 'yes', 'yeah', 'yep', 'ya', 'yaa', 'hmm', 'hm', 'mm', 'mhm', 'um', 'uh', 'ah', 'i', 'i mean', 'so', 'right', 'sure', 'fine', 'alright', 'ok ok',
+  'haan', 'han', 'haa', 'ha', 'ji', 'haan ji', 'achha', 'accha', 'theek hai', 'thik hai', 'हाँ', 'हां', 'जी', 'हाँ जी', 'अच्छा', 'ठीक है', 'हेलो', 'हैलो',
+  'haudu', 'sari', 'hu', 'ಹೌದು', 'ಸರಿ', 'ಹಲೋ', 'ಓಕೆ',
+  'aam', 'aama', 'aamaa', 'aamam', 'seri', 'sari sari', 'ஆமா', 'ஆமாம்', 'சரி', 'ஹலோ', 'ஓகே', 'ம்', 'ம்ம்',
+  'avunu', 'sare', 'అవును', 'సరే', 'హలో', 'ఓకే', 'హా',
+]);
+
+/**
+ * True when the caller only said "okay" / "hello" / "aam" while the agent is waiting
+ * for the problem: on a phone call that is not an answer, so the agent stays quiet
+ * and keeps listening instead of asking the same question again.
+ */
+function isBackchannel(callId, text) {
+  const call = getCall(callId);
+  if (!call || call.status !== 'in_progress' || call.step !== 'problem' || call.job) return false;
+  const norm = rules.normalize(text).trim();
+  if (!norm) return false;
+  if (BACKCHANNEL.has(norm)) return true;
+  const words = norm.split(' ');
+  return words.length <= 3 && words.every((w) => BACKCHANNEL.has(w));
 }
 
 /* ---------- public API ---------- */
@@ -2043,11 +2116,7 @@ function carCheck(call) {
   if (rules.detectYesNo(rules.normalize(car.name))) {
     // "Just book it" is not a car: ask once more, then a typical car.
     call.car = null;
-    call.step = 'car';
-    if (++call.carAsks < 2) return ask(call, say(call.lang, 'askCarAgain'));
-    call.car = carNotGiven();
-    call.prefix = say(call.lang, 'typicalCar');
-    return null;
+    return carMissed(call);
   }
   call.carChecked = car.name;
   const make = rules.brandOnly(car.name);
@@ -2335,6 +2404,7 @@ module.exports = {
   MAX_LISTEN_SEC,
   getCall,
   noteInterrupted,
+  isBackchannel,
   setClock: (fn) => {
     clock = fn;
     bookings.setClock(fn);

@@ -310,15 +310,15 @@ test('rows 5 and 6: reply in the caller\'s language and follow switches; one wor
 
 test('row 7: a brand only: which model, asked once more if unsure, then the size', async () => {
   const r = await talk('en', ['brakes are squeaking', 'my Hyundai', 'Creta']);
-  assert.equal(r.says[2], 'Which Hyundai is it? For example i20, Creta or Venue.');
+  assert.equal(r.says[2], 'Which Hyundai is it? Please say the model.');
   assert.equal(r.agent.car.name, 'Hyundai Creta');
   const unsure = await talk('en', ['brakes are squeaking', 'my Hyundai', 'not sure', 'no idea', 'SUV']);
-  assert.equal(unsure.says[3], 'Sorry, which Hyundai model is it? For example i20, Creta or Venue.');
+  assert.equal(unsure.says[3], 'Sorry, which Hyundai model is it?');
   assert.equal(unsure.says[4], PHRASES.en.askCarSize);
   assert.equal(unsure.agent.car.segment, 'suv');
   // In Tamil, the brand and the examples are said in Tamil script where we have them.
   const ta = await talk('ta', ['பிரேக் சத்தம் வருது', 'ஹூண்டாய்']);
-  assert.match(ta.last.say, /^எந்த ஹூண்டாய் கார்\? உதாரணமா/);
+  assert.match(ta.last.say, /^எந்த ஹூண்டாய் கார்\? மாடல் சொல்லுங்க/);
 });
 
 test('row 7: a model not in our list: a rough price by size (known size, or asked), or the team', async () => {

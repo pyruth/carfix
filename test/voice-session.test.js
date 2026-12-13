@@ -999,7 +999,7 @@ test('The settings reach the ears (silence) and the turn merger (holds, fast ans
 test('Voice warm-up: the fixed sentences once, capped per language, one log line, never fatal', async () => {
   const { warmUp, warmUpSentences, SPEED_DEFAULTS } = require('../server/voice/session');
   const en = warmUpSentences('en');
-  for (const s of ['What is the problem with your car?', 'Which car is it?', 'Which area and city are you in?', 'Shall I book it?', 'Our team is still busy with another caller.', "We'll call you back on this number as soon as someone is free.", 'Goodbye.']) {
+  for (const s of ["What's the problem with your car?", 'Which car is it?', 'Which area and city are you in?', 'Shall I book it?', 'Our team is still busy with another caller.', "We'll call you back on this number as soon as someone is free.", 'Goodbye.']) {
     assert.ok(en.includes(s), s);
   }
   assert.ok(!en.some((s) => /\{|CF\d/.test(s)), 'no placeholders');

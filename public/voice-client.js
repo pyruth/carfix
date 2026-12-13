@@ -629,6 +629,8 @@
         case 'state':
           return onState(m);
         case 'say':
+          // The greeting plays to the end: talking over it does not stop it (a phone call's opening line).
+          c.noBarge = m.promptId === 'v1.greet' || m.promptId === 'v1.remind_greet';
           player.say(m, c.lane.speak !== 'server' || !c.ctx);
           return emit('say', m);
         case 'audio_start':
@@ -815,7 +817,7 @@
     let levelAt = 0;
     function onMicLevel(rms) {
       const level = c.muted ? 0 : Number(rms) || 0;
-      if (role === 'customer') {
+      if (role === 'customer' && !c.noBarge) {
         const act = detector.update(level, set.levelMs);
         if (act === 'duck') player.duck(true);
         else if (act === 'restore') player.duck(false);

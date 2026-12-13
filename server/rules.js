@@ -875,6 +875,14 @@ const saysAlso = (norm) => norm.split(' ').some((w) => ALSO_WORDS.has(w)) || /(^
 
 // Questions with a fixed, approved answer. Order matters: specific first.
 const FAQ_LISTS = [
+  // Which day the visit is ("which day?", "என்னைக்கு?"): the day and date, never how long it takes.
+  ['when', makeList([
+    'which day', 'what day', 'which date', 'what date', 'when will he come', 'when will the mechanic come', 'when is the visit', 'when is my booking', 'what time will',
+    'kis din', 'kab aayega', 'kab aaenge', 'kab ayega', 'किस दिन', 'कब आएगा', 'कब आएंगे', 'कौन सी तारीख',
+    'yaava dina', 'yavaga barthare', 'ಯಾವ ದಿನ', 'ಯಾವಾಗ ಬರುತ್ತಾರೆ', 'ಯಾವ ತಾರೀಖು',
+    'ennaiku', 'ennaikku', 'endha naal', 'eppo varuvaanga', 'என்னைக்கு', 'எந்த நாள்', 'எந்த தேதி', 'எப்போ வருவாங்க', 'எப்ப வருவாங்க',
+    'e roju', 'eppudu vastaru', 'ఏ రోజు', 'ఎప్పుడు వస్తారు', 'ఏ తేదీ',
+  ])],
   ['fee', makeList([
     'visit fee', 'visiting fee', 'visiting charge', 'inspection fee', '299', 'why fee', 'fee kyu', 'fees kyu', 'फीस', 'चार्ज क्यों', 'ಫೀಸ್', 'ಶುಲ್ಕ', 'கட்டணம்', 'ஃபீஸ்', 'ఫీజు', 'ఛార్జ్',
     // "Is the inspection free?" is a fair question, not a trick: it gets the fee answer.

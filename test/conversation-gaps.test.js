@@ -61,13 +61,13 @@ const turn = (r, text) => call.handleTurn(r.callId, text);
 
 /* ---------- A. Bengaluru only ---------- */
 
-test('A: the greeting and the area question name Bengaluru, in all five languages', async () => {
+test('A: the greeting is one short line in the chosen language; the area question names Bengaluru', async () => {
   const r = await play('en', ['my brakes are squeaking', 'Swift']);
-  assert.equal(call.startCall({ lang: 'en' }).say, "Hello, this is CarFix. We're currently available in Bengaluru. What is the problem with your car?");
+  assert.equal(call.startCall({ lang: 'en' }).say, "Hello, this is CarFix. What's the problem with your car?");
   assert.equal(r.say, 'Got it, Maruti Swift. Which area in Bengaluru is the car in?');
   const city = { hi: 'बेंगलुरु', kn: 'ಬೆಂಗಳೂರು', ta: 'பெங்களூரு', te: 'బెంగళూరు' };
   for (const [lang, name] of Object.entries(city)) {
-    assert.ok(call.startCall({ lang }).say.includes(name), `${lang} greeting`);
+    assert.ok(!call.startCall({ lang }).say.includes(name), `${lang} greeting: one short line`);
     const q = await play(lang, ['AC not cooling', 'Swift']);
     assert.equal(q.agent.step, 'area', lang);
     assert.ok(q.say.includes(name), `${lang} area question: ${q.say}`);
@@ -152,7 +152,7 @@ test('B: not knowing the car asks the size once; not knowing again is a typical 
   assert.equal(r.say, 'No problem. Is it a small car, a sedan, or an SUV?');
   const again = await turn(r, "I don't know the model");
   assert.equal(again.agent.step, 'area');
-  assert.equal(again.say, 'No problem, I will give the price for a typical car. Which area in Bengaluru is the car in? For example, Koramangala or Whitefield.');
+  assert.equal(again.say, 'No problem, I will give the price for a typical car. Which area in Bengaluru is the car in?');
   assert.deepEqual(again.agent.car, { name: 'Not given', segment: 'hatchback', known: false, given: false });
   const quoted = await turn(r, 'Koramangala');
   assert.equal(quoted.agent.step, 'choose');

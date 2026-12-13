@@ -390,6 +390,11 @@ function createCallConductor({ session = {}, emit, clock, call, bookings, rules,
         resumePending = false;
         if (answerResume(said)) return null;
       }
+      // "Okay", "hello", "aam" while we wait for the problem: not an answer. Stay quiet and keep listening.
+      if (source !== 'typed' && typeof call.isBackchannel === 'function' && call.isBackchannel(v1, said)) {
+        event('call.turn.backchannel', { callId: v1 });
+        return null;
+      }
       send({ type: 'state', value: 'processing' });
       sayThinkingAck(said);
       // Only speech recognition detects a language; typed text keeps the call's own.
