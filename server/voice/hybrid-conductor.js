@@ -36,7 +36,21 @@
  *     so the desk ticket, hold music, waiting lines, the 20-minute callback rule,
  *     "You're connected" and the live line to a person all work as before;
  *   - the caller's line drops (pause): the cascade keeps the call, as it does today.
+ *   - the caller's voiced audio sent to Gemini reaches call.MAX_LISTEN_SEC ('call_limit'),
+ *     the same per-call budget the cascade gives Sarvam.
  * Each switch is a call event, 'call.lane' { lane: 'cascade', reason }.
+ *
+ * Guards on this lane:
+ *   - Gemini is opened when the conductor is made. If it is not ready EARLY_GREET_MS after
+ *     start (hello), the fixed greeting plays through the cascade's say/TTS path and
+ *     Gemini is told (a note that asks for no reply) not to greet again.
+ *   - Echo: the caller's words that are mostly the agent's own words of the last 15 s
+ *     (at least 2 words, 60% or more) are not a turn: not in the transcript, not given
+ *     to the tools, and tool calls they set off are refused ('lane.echo_ignored').
+ *   - book_visit needs the caller's own yes (lane-tools.js); the conductor gives the
+ *     tools every finished caller turn.
+ *   - Emergency: Gemini says the safety line itself, then transfer_to_desk. Its audio
+ *     plays out before the cascade's handoff line, which then leaves the safety line out.
  */
 
 const realCall = require('../call');
@@ -47,11 +61,19 @@ const P = require('./prompts');
 const { say: phrase } = require('../phrases');
 const { createCallConductorFactory, customerView } = require('./call-conductor');
 const { createGeminiLane, settingsFrom } = require('./gemini-lane');
-const { createLaneTools, systemInstruction, LANE_LANGS } = require('./lane-tools');
+const { createLaneTools, systemInstruction, safetyLine, DECLARATIONS, LANE_LANGS } = require('./lane-tools');
 
 const CONNECT_MS = 6000; // Gemini not ready by then: the cascade greets instead
 const ENDING_MS = 8000; // after end_call, the goodbye may take this long before we end anyway
 const QUIET_AFTER_AGENT_MS = 6000; // the session's silence count is ignored this soon after our own voice
+const EARLY_GREET_MS = 600; // Gemini not ready this long after hello: the fixed greeting plays through TTS
+const VOICED_RMS = 300; // session.js VOICED_RMS: quieter frames are silence, not paid listening
+const ECHO_MEMORY_MS = 15000; // the agent's words this recent can come back as echo
+const ECHO_SHARE = 0.6; // this share of the caller's words being the agent's own: echo
+const ECHO_TAIL_MS = 800; // words first heard this soon after our audio ends can still be its echo (playback and transcription lag)
+const DRAIN_MAX_MS = 12000; // the longest we let Gemini's safety line play out before the handoff
+const DRAIN_MARGIN_MS = 300; // the client's jitter buffer
+const SAFETY_SKIP_MS = 20000; // after Gemini said the safety line, the cascade leaves it out this long
 
 const HANDOFF_PHRASE = {
   emergency: 'handoffEmergency',
@@ -74,6 +96,33 @@ function languageOf(text) {
   if (/[ऀ-ॿ]/.test(t)) return 'hi';
   if ((t.match(TANGLISH) || []).length >= 2) return 'ta';
   return null;
+}
+
+/** Words of a line, for comparing what was heard with what was said (any script). */
+function wordsOf(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFC')
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** The loudness of a frame (RMS of PCM16), from every fourth sample (session.js frameRms). */
+function frameRms(pcm) {
+  if (!pcm || pcm.length < 2) return 0;
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i + 1 < pcm.length; i += 8) {
+    const v = pcm.readInt16LE(i);
+    sum += v * v;
+    n += 1;
+  }
+  return n ? Math.sqrt(sum / n) : 0;
+}
+
+/** A line as clauses, a sentence each (as the cascade sends them). */
+function sentences(text) {
+  return (String(text || '').match(/[^.?!।]+[.?!।]*/g) || []).map((t) => t.trim()).filter(Boolean);
 }
 
 function withTimeout(clock, promise, ms) {
@@ -111,6 +160,8 @@ function createHybridConductor({
   log = console,
   connectMs = CONNECT_MS,
   endingMs = ENDING_MS,
+  earlyGreetMs = EARLY_GREET_MS,
+  maxListenSec = call && Number.isFinite(call.MAX_LISTEN_SEC) ? call.MAX_LISTEN_SEC : realCall.MAX_LISTEN_SEC,
 }) {
   const send = typeof emit === 'function' ? emit : () => {};
   const timers = clock && typeof clock.setTimeout === 'function' ? clock : { setTimeout, clearTimeout, now: () => Date.now() };
@@ -130,6 +181,18 @@ function createHybridConductor({
   let ending = null; // { timer, armed }: end_call was called
   let paused = false;
   let lastAgentAt = 0;
+  let greetedEarly = false; // the fixed greeting played through TTS while Gemini connected
+  let earlyGreet = null; // { genId, last }: that greeting, until it has played
+  let listenedSec = 0; // the caller's voiced audio sent to Gemini (the per-call budget)
+  let agentSaid = []; // { at, words }: the agent's recent words, for the echo check
+  let lastTurnEcho = false; // the caller's last turn was the agent's own voice
+  let heardOverAgent = false; // the caller's words now began while the agent's voice was playing
+  let playEnd = 0; // when the reply audio sent so far ends playing (about)
+  let emergencyAt = 0; // a tool flagged danger
+  let emergencyAudio = false; // Gemini spoke after that (the safety line, we expect)
+  let drainTimer = null;
+  let safetySkip = null; // { until, lines }: the cascade leaves out the safety line Gemini said
+  const remapped = new Map(); // cascade genId -> { lastKept, lastOrig }: a say whose last clauses were left out
   const switches = [];
 
   const callObj = () => (v1 ? call.getCall(v1) : null);
@@ -154,6 +217,33 @@ function createHybridConductor({
 
   /* ---------- starting ---------- */
 
+  /** The Gemini session, opened as soon as the conductor is made (its setup takes 1 to 2 s). */
+  function openLane() {
+    return createLane({
+      lang: session.lang,
+      systemInstruction: systemInstruction(session.lang),
+      tools: DECLARATIONS,
+      env,
+      log,
+      on: { audio: onLaneAudio, heard: onHeard, said: onSaid, interrupted: onInterrupted, turnComplete: onTurnComplete, toolCalls: onToolCalls, error: onLaneError, resumed: () => event('call.lane.resumed', { callId: v1 }) },
+    });
+  }
+
+  /** Gemini is slow to connect: the cascade's fixed greeting, through the say/TTS path, so the caller is not met by silence. */
+  function greetEarly() {
+    if (mode !== 'starting' || greetedEarly || !greeting) return;
+    greetedEarly = true;
+    genId += 1;
+    const clauses = sentences(greeting.say).map((text, clauseId) => ({ clauseId, text }));
+    earlyGreet = { genId, last: clauses.length - 1 };
+    send({ type: 'state', value: 'speaking' });
+    send({ type: 'say', genId, promptId: 'v1.greet', lang: session.lang, lane: 'template', clauses, cache: true });
+    note('assistant', greeting.say);
+    rememberSaid(greeting.say);
+    lastAgentAt = now();
+    event('call.lane.early_greeting', { callId: v1, afterMs: earlyGreetMs });
+  }
+
   async function start() {
     const why = cannotUseLane();
     if (why) return toCascade(why, { adopt: false });
@@ -166,25 +256,27 @@ function createHybridConductor({
     // call.js's daily limits say no paid voice on this call: the cascade, in the browser's voice.
     if (greeting.speech === 'browser' && greeting.voiceNotice) return toCascade(greeting.voiceNotice, { adopt: true, greet: true });
     tools = createLaneTools({ callId: v1, call, bookings, onTransfer, onEnd, log });
-    lane = createLane({
-      lang: session.lang,
-      systemInstruction: systemInstruction(session.lang),
-      tools: tools.declarations,
-      env,
-      log,
-      on: { audio: onLaneAudio, heard: onHeard, said: onSaid, interrupted: onInterrupted, turnComplete: onTurnComplete, toolCalls: onToolCalls, error: onLaneError, resumed: () => event('call.lane.resumed', { callId: v1 }) },
-    });
+    if (!lane) lane = openLane();
+    const early = timers.setTimeout(greetEarly, earlyGreetMs);
     try {
       await withTimeout(timers, lane.ready, connectMs);
     } catch (err) {
+      timers.clearTimeout(early);
       if (mode !== 'starting') return null;
-      return toCascade(`gemini_${err.code || 'failed'}`, { adopt: true, greet: true, detail: err.message });
+      // The greeting was said already: the cascade just listens (nothing asked twice).
+      return toCascade(`gemini_${err.code || 'failed'}`, { adopt: true, greet: !greetedEarly, silent: greetedEarly, detail: err.message });
     }
+    timers.clearTimeout(early);
     if (mode !== 'starting') return null; // the caller left while it connected
     mode = 'native';
     send({ type: 'lane', value: 'native-audio', reason: 'gemini' });
-    event('call.lane', { callId: v1, lane: 'gemini', model: lane.stats ? lane.stats.model : null });
-    lane.sendText('[The call has connected. Say the greeting now.]');
+    event('call.lane', { callId: v1, lane: 'gemini', model: lane.stats ? lane.stats.model : null, greetedEarly });
+    if (greetedEarly) {
+      // Into the conversation without asking for a reply: Gemini waits for the caller.
+      lane.sendText(`[Our system already said the greeting to the caller: "${greeting.say}" Do not greet again. Say nothing now; wait for the caller to speak.]`, { turnComplete: false });
+    } else {
+      lane.sendText('[The call has connected. Say the greeting now.]');
+    }
     track();
     return null;
   }
@@ -205,18 +297,53 @@ function createHybridConductor({
     return turn;
   }
 
-  /** The caller's words so far are one turn: show them as final and keep them. */
+  /** The agent's words, kept 15 s for the echo check. */
+  function rememberSaid(text) {
+    const words = new Set(wordsOf(text));
+    if (!words.size) return;
+    const t = now();
+    agentSaid = agentSaid.filter((x) => t - x.at < ECHO_MEMORY_MS);
+    agentSaid.push({ at: t, words });
+  }
+
+  /**
+   * Mostly the agent's own recent words (its voice through the caller's speaker): at least
+   * 2 words, 60% or more. Echo can only begin while the agent is heard, so words that began
+   * after it stopped always count, even "yes, book it" after "Shall I book it?".
+   */
+  function isEcho(text) {
+    if (!heardOverAgent) return false;
+    const words = wordsOf(text);
+    if (words.length < 2) return false;
+    const t = now();
+    const recent = agentSaid.filter((x) => t - x.at < ECHO_MEMORY_MS);
+    if (!recent.length) return false;
+    const own = words.filter((w) => recent.some((x) => x.words.has(w))).length;
+    return own / words.length >= ECHO_SHARE;
+  }
+
+  /** The caller's words so far are one turn: show them as final and keep them (unless they are echo). */
   function closeHeard() {
     const text = heardText.replace(/\s+/g, ' ').trim();
     heardText = '';
-    if (!text) return;
+    if (!text) return null;
+    if (isEcho(text)) {
+      lastTurnEcho = true;
+      log.info(`[gemini] ${String(v1 || '').slice(0, 8)} lane.echo_ignored (${wordsOf(text).length} words)`);
+      event('lane.echo_ignored', { callId: v1, chars: text.length });
+      return 'echo';
+    }
+    lastTurnEcho = false;
     note('caller', text);
+    if (tools) tools.heard(text);
     send({ type: 'live', kind: 'heard', text, final: true, lang: lang() });
     event('call.turn.final', { callId: v1, chars: text.length, source: 'gemini' });
+    return 'turn';
   }
 
   function onHeard({ text }) {
     if (mode !== 'native') return;
+    if (!heardText.trim()) heardOverAgent = now() < playEnd + ECHO_TAIL_MS;
     heardText += text;
     const l = languageOf(heardText);
     if (l && tools) tools.setLanguage(l);
@@ -224,7 +351,7 @@ function createHybridConductor({
   }
 
   function onLaneAudio(pcm) {
-    if (mode !== 'native') return;
+    if (mode !== 'native' && mode !== 'draining') return;
     const t = turn || newTurn();
     if (!t.audio) {
       t.audio = true;
@@ -232,6 +359,8 @@ function createHybridConductor({
       send({ type: 'state', value: 'speaking' });
     }
     lastAgentAt = now();
+    playEnd = Math.max(playEnd, lastAgentAt) + pcm.length / 32; // ms of PCM16 at 16 kHz
+    if (emergencyAt) emergencyAudio = true;
     if (ending) ending.heardGoodbye = true;
     send({ type: 'live', kind: 'audio', genId: t.genId, pcm });
   }
@@ -250,7 +379,8 @@ function createHybridConductor({
   }
 
   function onSaid({ text }) {
-    if (mode !== 'native') return;
+    if (mode !== 'native' && mode !== 'draining') return;
+    rememberSaid(text);
     (turn || newTurn()).caption += text;
     flushCaption(false);
   }
@@ -282,10 +412,25 @@ function createHybridConductor({
   function onToolCalls(list) {
     if (mode !== 'native') return;
     closeHeard();
+    if (lastTurnEcho) {
+      // Set off by the agent's own voice coming back, not by the caller: nothing runs.
+      for (const fc of list) {
+        log.info(`[gemini] ${String(v1 || '').slice(0, 8)} lane.echo_ignored: tool ${fc.name} not run`);
+        event('lane.echo_ignored', { callId: v1, tool: fc.name });
+        lane.respond(fc.id, fc.name, {
+          ok: false,
+          error: 'echo',
+          action: 'What you heard was your own voice coming back through the caller\'s speaker, not the caller. Do nothing with it. Wait for the caller.',
+          say_language: lang(),
+        });
+      }
+      return;
+    }
     send({ type: 'state', value: 'processing' });
     for (const fc of list) {
       const result = tools.run(fc.name, fc.args);
       event('call.tool', { callId: v1, name: fc.name, ok: Boolean(result && result.ok) });
+      if (result && result.emergency && !emergencyAt) emergencyAt = now();
       if (mode !== 'native') return; // transfer_to_desk: the cascade has the call now
       lane.respond(fc.id, fc.name, result);
     }
@@ -300,8 +445,35 @@ function createHybridConductor({
   /* ---------- what the tools ask of the call ---------- */
 
   function onTransfer({ reason }) {
+    if (reason === 'emergency' && emergencyAt && emergencyAudio) {
+      // Gemini spoke after the danger was flagged (the safety line): let it play out, then
+      // the cascade's handoff, without the safety line if Gemini said it.
+      mode = 'draining';
+      const wait = Math.min(DRAIN_MAX_MS, Math.max(0, playEnd - now())) + DRAIN_MARGIN_MS;
+      drainTimer = timers.setTimeout(() => {
+        drainTimer = null;
+        if (mode !== 'draining') return;
+        if (safetySaid()) {
+          safetySkip = { until: now() + SAFETY_SKIP_MS, lines: new Set(LANE_LANGS.map((l) => safetyLine(l))) };
+          event('call.lane.safety_said', { callId: v1, by: 'gemini' });
+        }
+        toCascade('transfer', { adopt: true, detail: reason, keepAudio: true });
+      }, wait);
+      return;
+    }
     endTurn(true);
     toCascade('transfer', { adopt: true, detail: reason });
+  }
+
+  /** Gemini said the safety line (most of its words, in any of our languages) since the danger was flagged. */
+  function safetySaid() {
+    const spoken = new Set();
+    for (const x of agentSaid) if (x.at >= emergencyAt) for (const w of x.words) spoken.add(w);
+    if (turn) for (const w of wordsOf(`${turn.said} ${turn.caption}`)) spoken.add(w);
+    return LANE_LANGS.some((l) => {
+      const words = wordsOf(safetyLine(l));
+      return words.length && words.filter((w) => spoken.has(w)).length / words.length >= ECHO_SHARE;
+    });
   }
 
   function onEnd() {
@@ -393,11 +565,12 @@ function createHybridConductor({
    * call (no new one) with `say` as its first line. Its restore-after-restart lookup
    * is switched off (this call is the one to carry on).
    */
-  function adopted({ greet }) {
+  function adopted({ greet, silent = false }) {
     const c = callObj();
-    const say = greet ? greeting.say : nextQuestion(c);
-    c.lastQuestion = c.status === 'handoff' ? c.lastQuestion : say;
-    c.transcript.push({ who: 'assistant', text: say, at: Date.now() });
+    // silent: the greeting was just said (early, through TTS): the cascade listens for the answer.
+    const say = silent ? '' : greet ? greeting.say : nextQuestion(c);
+    c.lastQuestion = c.status === 'handoff' ? c.lastQuestion : say || greeting.say;
+    if (say) c.transcript.push({ who: 'assistant', text: say, at: Date.now() });
     const st = call.callStatus(v1);
     const reply = { callId: v1, lang: c.lang, say, speech: c.useSarvam ? 'sarvam' : 'browser', voiceNotice: c.useSarvam ? null : c.voiceNotice, ended: false, agent: st.agent };
     return {
@@ -407,13 +580,15 @@ function createHybridConductor({
   }
 
   /** The cascade takes the call from here on (see the header for when). */
-  function toCascade(reason, { adopt, greet = false, detail = null }) {
+  function toCascade(reason, { adopt, greet = false, silent = false, detail = null, keepAudio = false }) {
     if (mode === 'cascade' || mode === 'ended') return null;
     const from = mode;
     mode = 'cascade';
     if (ending) timers.clearTimeout(ending.timer);
-    if (turn && turn.audio) send({ type: 'live', kind: 'clear', genId: turn.genId });
-    endTurn(true);
+    if (drainTimer) timers.clearTimeout(drainTimer);
+    drainTimer = null;
+    if (turn && turn.audio && !keepAudio) send({ type: 'live', kind: 'clear', genId: turn.genId });
+    endTurn(!keepAudio);
     closeHeard();
     if (lane) lane.close();
     offset = genId;
@@ -421,10 +596,30 @@ function createHybridConductor({
     if (from !== 'starting' || adopt) log.info(`[gemini] ${String(v1 || '').slice(0, 8)} into the cascade: ${reason}${detail ? ` (${String(detail).slice(0, 160)})` : ''}`);
     event('call.lane', { callId: v1, lane: 'cascade', reason, from, detail: detail ? String(detail).slice(0, 200) : null });
     send({ type: 'live', kind: 'cascade', reason });
-    const factory = adopt && v1 ? createFallback(adopted({ greet })) : createFallback({ call, bookings });
-    fallback = factory({ session, clock, emit: (a) => send(shifted(a)), desksOnline });
+    const factory = adopt && v1 ? createFallback(adopted({ greet, silent })) : createFallback({ call, bookings });
+    fallback = factory({ session, clock, emit: (a) => send(shifted(withoutSafety(a))), desksOnline });
     if (paused && typeof fallback.pause === 'function') fallback.pause();
     return fallback.start();
+  }
+
+  /**
+   * Gemini already said the safety line: the cascade's handoff leaves it out (no repeat).
+   * A say whose last clause was left out ends at its last kept clause (onPlayback maps it back).
+   */
+  function withoutSafety(a) {
+    if (!safetySkip || !a || a.type !== 'say' || a.lane === 'native-audio' || !Array.isArray(a.clauses)) return a;
+    if (now() > safetySkip.until) {
+      safetySkip = null;
+      return a;
+    }
+    const kept = a.clauses.filter((c) => !safetySkip.lines.has(String(c.text || '').trim()));
+    if (kept.length === a.clauses.length) return a;
+    event('call.lane.safety_skipped', { callId: v1, genId: a.genId });
+    if (!kept.length) return null; // nothing else in it: the cascade's grace timer moves on
+    const lastOrig = a.clauses[a.clauses.length - 1].clauseId;
+    const lastKept = kept[kept.length - 1].clauseId;
+    if (lastKept !== lastOrig) remapped.set(a.genId, { lastKept, lastOrig });
+    return { ...a, clauses: kept };
   }
 
   /** The cascade's generations come after ours. */
@@ -437,7 +632,18 @@ function createHybridConductor({
   /* ---------- the conductor interface ---------- */
 
   function onAudio(pcm) {
-    if (mode === 'native' && lane) lane.push(pcm);
+    if (mode !== 'native' || !lane) return;
+    lane.push(pcm);
+    // Only voiced audio counts toward the per-call budget (as session.js counts Sarvam):
+    // loud enough, or while Gemini is hearing the caller's words.
+    if (frameRms(pcm) <= VOICED_RMS && !heardText) return;
+    const sec = pcm.length / 32000; // 16 kHz, 16-bit mono
+    listenedSec += sec;
+    const c = callObj();
+    if (c) c.listenedSec = (c.listenedSec || 0) + sec;
+    if (listenedSec < maxListenSec) return;
+    log.info(`[gemini] ${String(v1 || '').slice(0, 8)} listened ${Math.round(listenedSec)} s: the cascade takes the call`);
+    toCascade('call_limit', { adopt: true, detail: `${Math.round(listenedSec)} s of voiced audio` });
   }
 
   function onFinal(turnIn = {}) {
@@ -447,6 +653,8 @@ function createHybridConductor({
     const text = String(turnIn.text || '').trim();
     if (!text) return null;
     note('caller', text);
+    lastTurnEcho = false;
+    tools.heard(text);
     lane.sendText(text);
     return null;
   }
@@ -464,15 +672,23 @@ function createHybridConductor({
   }
 
   function onPlayback(x = {}) {
+    if (earlyGreet && x.genId === earlyGreet.genId && (x.state === 'interrupted' || (x.state === 'ended' && x.clauseId === earlyGreet.last))) {
+      earlyGreet = null;
+      if (mode === 'native' && !turn) send({ type: 'state', value: 'listening' });
+      return null;
+    }
     if (mode !== 'cascade' || !fallback) return null;
     if (!(x.genId > offset)) return null; // one of ours
-    return fallback.onPlayback({ ...x, genId: x.genId - offset });
+    const gen = x.genId - offset;
+    const map = remapped.get(gen);
+    const clauseId = map && x.state === 'ended' && x.clauseId === map.lastKept ? map.lastOrig : x.clauseId;
+    return fallback.onPlayback({ ...x, genId: gen, clauseId });
   }
 
   function pause(info) {
     paused = true;
-    if (mode === 'native' || mode === 'starting') {
-      toCascade('connection_lost', { adopt: Boolean(v1) });
+    if (mode === 'native' || mode === 'starting' || mode === 'draining') {
+      toCascade('connection_lost', { adopt: Boolean(v1), keepAudio: mode === 'draining' });
       return;
     }
     if (fallback && typeof fallback.pause === 'function') fallback.pause(info);
@@ -489,6 +705,7 @@ function createHybridConductor({
     if (mode === 'ended') return null;
     mode = 'ended';
     if (ending) timers.clearTimeout(ending.timer);
+    if (drainTimer) timers.clearTimeout(drainTimer);
     endTurn(true);
     closeHeard();
     if (lane) lane.close();
@@ -506,7 +723,10 @@ function createHybridConductor({
     return null;
   }
 
-  return {
+  // Gemini's setup takes 1 to 2 s: start it now, before start() (hello) asks for it.
+  if (!cannotUseLane()) lane = openLane();
+
+  const conductor = {
     start,
     onAudio,
     onPartial() {},
@@ -518,8 +738,10 @@ function createHybridConductor({
     pause,
     resume,
     end,
-    inspect: () => ({ callId: v1, mode, switches, lane: lane ? lane.stats : null, tools: tools ? tools.lane : null, cascade: fallback ? fallback.inspect() : null }),
+    inspect: () => ({ callId: v1, mode, switches, greetedEarly, listenedSec, lane: lane ? lane.stats : null, tools: tools ? tools.lane : null, cascade: fallback ? fallback.inspect() : null }),
   };
+
+  return conductor;
 }
 
-module.exports = { createHybridConductorFactory, createHybridConductor, languageOf };
+module.exports = { createHybridConductorFactory, createHybridConductor, languageOf, wordsOf };

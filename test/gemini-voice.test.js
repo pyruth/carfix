@@ -138,6 +138,7 @@ test('Tools book the visit; end_call then the goodbye ends the call as booked wi
     const view = await c.json('call', (m) => m.view && m.view.offer);
     assert.ok(view.view.offer.low > 0, 'the customer app gets the offer card');
     const slots = await tool(lane, 'find_slots', { part: 'evening' });
+    lane.on.heard({ text: 'Yes, please book it.' }); // book_visit needs the caller's own yes
     const b = await tool(lane, 'book_visit', { slot_id: slots.slots[0].slot_id });
     assert.match(b.booking_id, /^CF/);
     await tool(lane, 'end_call');

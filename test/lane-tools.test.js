@@ -58,6 +58,7 @@ test('A whole booking through the tools: problem, car, area, quote, slots, booki
   const held = bookings.activeHolds().filter((h) => h.holder === c.id);
   assert.equal(held.length, 3);
 
+  t.heard('Yes, book the second one.');
   const b = t.run('book_visit', { slot_id: s.slots[1].slot_id });
   assert.equal(b.ok, true);
   assert.match(b.booking_id, /^CF/);
@@ -68,7 +69,8 @@ test('A whole booking through the tools: problem, car, area, quote, slots, booki
   assert.equal(c.step, 'anythingElse');
   const saved = bookings.getBooking(b.booking_id);
   assert.equal(saved.car.name, 'Maruti Swift');
-  // A second booking on the same tool call is refused.
+  // A second booking for the same car right after is refused (a second car needs identify_car first).
+  t.heard('yes');
   assert.equal(t.run('book_visit', { slot_id: s.slots[0].slot_id }).ok, false);
 });
 

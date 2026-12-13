@@ -8,7 +8,9 @@
  *   const lane = createGeminiLane({ lang, systemInstruction, tools, on: { … } });
  *   await lane.ready              resolves once Gemini said setupComplete; rejects if it never does
  *   lane.push(pcm16k)             the caller's microphone, PCM16 mono 16 kHz
- *   lane.sendText(text)           a typed turn, or a note to the model ("[the caller is quiet]")
+ *   lane.sendText(text, { turnComplete = true })
+ *                                 a typed turn, or a note to the model ("[the caller is quiet]");
+ *                                 turnComplete false only adds it to the conversation (no reply now)
  *   lane.respond(id, name, obj)   the result of a tool call Gemini asked for
  *   lane.close()                  the end; no callback runs after it
  *
@@ -29,7 +31,9 @@
  *                                  less background noise count as the caller talking
  *   CARFIX_GEMINI_END_SENS         end-of-speech sensitivity, LOW (default) or HIGH
  *   CARFIX_GEMINI_SILENCE_MS       end-of-speech silence, default 500
- *   CARFIX_GEMINI_PREFIX_MS        speech kept before the detected start, default 300
+ *   CARFIX_GEMINI_PREFIX_MS        prefixPaddingMs: how long speech must last before its start is
+ *                                  committed, default 300 (a shorter burst, such as a click or the
+ *                                  tail of our own voice, does not count as the caller talking)
  *   CARFIX_GEMINI_VOICE_EN|HI|TA   a prebuilt voice per language (defaults below)
  *
  * Session resumption is on: Gemini sends a new handle every so often. A goAway
@@ -329,9 +333,9 @@ function createGeminiLane({
       stats.framesIn += 1;
       sendJson({ realtimeInput: { audio: { data: Buffer.from(pcm).toString('base64'), mimeType: `audio/pcm;rate=${IN_RATE}` } } });
     },
-    /** Text into the conversation, in order (a typed turn or a note for the model). */
-    sendText(text) {
-      return sendJson({ clientContent: { turns: [{ role: 'user', parts: [{ text: String(text) }] }], turnComplete: true } });
+    /** Text into the conversation, in order (a typed turn or a note for the model). turnComplete false: no reply to it now. */
+    sendText(text, { turnComplete = true } = {}) {
+      return sendJson({ clientContent: { turns: [{ role: 'user', parts: [{ text: String(text) }] }], turnComplete: Boolean(turnComplete) } });
     },
     respond(id, name, result) {
       return sendJson({ toolResponse: { functionResponses: [{ id, name, response: { result } }] } });

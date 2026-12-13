@@ -9,6 +9,8 @@
  *   t.declarations            the function declarations for the Gemini setup
  *   await t.run(name, args)   one tool call -> { ok, …facts, say_language }
  *   t.setLanguage(lang)       en | hi | ta (the caller's language; Tanglish is ta)
+ *   t.heard(text)             one finished turn of the caller's words (book_visit needs a yes in it)
+ *   t.safetyLine(lang?)       the exact safety line (prompts.js 'safety') Gemini is told to say
  *
  * The call state is call.js's own call object (call.getCall(callId)): the tools
  * write the same fields call.js writes (problemText, job, jobs, jobCodes, car, area,
@@ -26,12 +28,14 @@ const realBookings = require('../bookings');
 const pricing = require('../pricing');
 const rules = require('../rules');
 const config = require('../config');
+const P = require('./prompts');
 const { say } = require('../phrases');
 
 const LANE_LANGS = ['en', 'hi', 'ta'];
 const MAX_JOBS = 3;
 const MAX_CAR_TRIES = 3; // the same rule as call.js: after three misses the car is 'Unclear'
 const HOLD_MS = 3 * 60 * 1000; // an offered time is held this long (call.js HOLD_MS)
+const MAX_BOOKINGS = 2; // bookings on one call: one per car (call.js MAX_BOOKINGS)
 const HANDOFF_REASONS = ['emergency', 'caller_asked', 'complaint', 'complex', 'unsure', 'frustrated', 'off_topic', 'no_coverage'];
 const PARTS = ['morning', 'afternoon', 'evening'];
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -94,7 +98,8 @@ const DECLARATIONS = [
   },
   {
     name: 'book_visit',
-    description: 'Book the visit at one of the times find_slots returned, once the caller said yes to it.',
+    description:
+      'Book the visit at one of the times find_slots returned. Only after you asked "Shall I book it?" and the caller answered yes: the tool checks the caller\'s own words and refuses without a yes. A second car on the same call can be booked too.',
     parameters: { type: 'OBJECT', properties: { slot_id: { type: 'STRING', description: 'The slot_id from find_slots.' } }, required: ['slot_id'] },
   },
   {
@@ -136,8 +141,17 @@ function dayOffset(day, bookings) {
   return null;
 }
 
+/** The safety line the cascade says on an emergency handoff (prompts.js 'safety'), in one of our languages. */
+function safetyLine(lang = 'en') {
+  return P.text('safety', LANE_LANGS.includes(lang) ? lang : 'en');
+}
+
 function createLaneTools({ callId, call = realCall, bookings = realBookings, onTransfer = () => {}, onEnd = () => {}, log = console } = {}) {
-  const lane = { carTries: 0, offered: [], transferred: null, ending: false, lastTool: null };
+  // callerTurns: the caller's turns since find_slots last offered times (book_visit needs a yes in the last).
+  // justBooked: a visit was just booked; no other until the caller names another car or problem.
+  // fresh: the next problem starts a new booking's job list (a second car).
+  // emergency: { lang, at } once a tool flagged danger (the conductor checks Gemini said the safety line).
+  const lane = { carTries: 0, offered: [], transferred: null, ending: false, lastTool: null, callerTurns: [], justBooked: false, fresh: false, emergency: null };
   const c = () => call.getCall(callId);
   const lang = () => {
     const x = c();
@@ -148,7 +162,7 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
   /** The step call.js would be at, from what is known (shown on the desk; used by a switch to the cascade). */
   function setStep(x) {
     if (x.status !== 'in_progress') return;
-    if (x.booking) x.step = 'anythingElse';
+    if (x.booking && lane.justBooked) x.step = 'anythingElse';
     else if (!x.job) x.step = 'problem';
     else if (!x.car) x.step = 'car';
     else if (!x.area) x.step = 'area';
@@ -176,9 +190,7 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
     if (!said && !jobCode) return reply({ ok: false, error: 'no_description', action: 'Ask what is wrong with the car.' });
     const u = rules.ruleUnderstand(said, 'problem');
     x.problemText = [x.problemText, said].filter(Boolean).join(' ').slice(0, 400);
-    if (u.emergency && !u.emergencyNegated) {
-      return reply({ ok: true, emergency: true, action: 'Call transfer_to_desk with reason emergency now, before saying anything. Our system gives the caller the safety line and connects our team.' });
-    }
+    if (u.emergency && !u.emergencyNegated) return emergencyReply();
     if (u.wantsHuman) return reply({ ok: true, wants_person: true, action: 'Call transfer_to_desk with reason caller_asked.' });
     if (u.complaint) return reply({ ok: true, complaint: true, action: 'Call transfer_to_desk with reason complaint now.' });
     if (u.complex) return reply({ ok: true, complex: true, action: 'This work is quoted by a person: call transfer_to_desk with reason complex.' });
@@ -187,6 +199,15 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
     if (!codes.length) {
       x.misses = (x.misses || 0) + 1;
       return reply({ ok: false, found: false, tries: x.misses, action: 'Not one of our jobs yet. Ask the caller to describe the problem again, in other words (what they see, hear or feel).' });
+    }
+    if (lane.fresh) {
+      // The first visit is booked: this problem starts the next booking (call.js startNextBooking).
+      lane.fresh = false;
+      lane.justBooked = false;
+      x.prevJobs = x.jobs.length ? [...x.jobs] : x.job ? [x.job] : null;
+      x.jobs = [];
+      x.job = null;
+      x.offer = null;
     }
     const before = x.jobs.length ? x.jobs : x.job ? [x.job] : [];
     const jobs = [...new Set([...before, ...codes])].slice(0, MAX_JOBS);
@@ -208,6 +229,23 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
     });
   }
 
+  /**
+   * Danger: Gemini says the safety line itself at once, in the caller's language (the
+   * cascade's own words, prompts.js 'safety'), then hands over. The cascade's handoff
+   * line follows without the safety line when Gemini already said it.
+   */
+  function emergencyReply() {
+    const l = lang();
+    lane.emergency = { lang: l, at: Date.now() };
+    const line = safetyLine(l);
+    return reply({
+      ok: true,
+      emergency: true,
+      safety_line: line,
+      action: `Danger. Right now, before anything else, say exactly this, in these words: "${line}" Then at once call transfer_to_desk with reason emergency. Say nothing else.`,
+    });
+  }
+
   function carUnclear() {
     return { name: 'Unclear', segment: pricing.catalogue.defaultSegment, known: false, missing: true, unclear: true };
   }
@@ -218,6 +256,7 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
     const found = norm ? rules.detectCar(norm, true) : null;
     if (found) {
       x.car = { name: found.name, segment: found.segment, known: true };
+      lane.justBooked = false; // another car after a booking: it can be booked too (same problem, unless a new one is named)
       const year = rules.detectYear(norm);
       if (year) x.carYear = { year };
       lane.carTries = 0;
@@ -345,6 +384,7 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
       return reply({ ok: false, none: true, action: 'No mechanic is free in the next two weeks. Say so, and offer to connect them to our team (transfer_to_desk, reason no_coverage) if they want.' });
     }
     lane.offered = list.map((slot, i) => ({ id: `${slot.date}T${String(slot.startHour).padStart(2, '0')}`, slot, n: i }));
+    lane.callerTurns = []; // a yes counts only after these times were offered
     x.offered = list;
     x.offer.slot = list[0];
     setStep(x);
@@ -352,16 +392,57 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
       ok: true,
       asked_time_free: exact,
       slots: lane.offered.map((o) => ({ slot_id: o.id, label: bookings.slotLabelFull(lang(), o.slot) })),
-      action: `${exact ? '' : 'Nothing free then; these are the next free times. '}Offer these times (weekday and date as given) and ask which one suits. Book only after the caller says yes.`,
+      action: `${exact ? '' : 'Nothing free then; these are the next free times. '}Offer these times (weekday and date as given) and ask which one suits, then ask "Shall I book it?". Call book_visit only after the caller says yes.`,
     });
+  }
+
+  /**
+   * Did the caller say yes? Their last turn since the times were offered, read by the
+   * cascade's own rules (all languages): 'yes', 'no' or null (not clear).
+   */
+  function callerAnswer() {
+    const last = lane.callerTurns[lane.callerTurns.length - 1];
+    if (!last) return null;
+    return rules.ruleUnderstand(last, 'choose').yesNo || null;
+  }
+
+  /** This car already has a visit at this very time (this call, or another call of this customer). call.js sameCarVisit + book(). */
+  function sameCarSameTime(x, slot) {
+    if (!x.car || x.car.missing || x.car.unclear) return null;
+    const at = (s) => s && s.date === slot.date && s.startHour === slot.startHour;
+    const mine = x.bookingsMade.map((m) => m.id);
+    let theirs = [];
+    try {
+      if (x.customer && x.customer.id) theirs = (bookings.bookingsForCustomer(x.customer.id) || []).map((v) => v.id);
+    } catch {
+      theirs = [];
+    }
+    for (const id of new Set([...mine, ...theirs])) {
+      const b = bookings.getBooking(id);
+      if (b && ['booked', 'confirmed'].includes(b.status) && b.car && b.car.name === x.car.name && at(b.slot)) return b;
+    }
+    return null;
   }
 
   function bookVisit({ slot_id: slotId } = {}) {
     const x = c();
-    if (x.booking && x.bookingsMade.length) return reply({ ok: false, already: x.booking.id, action: 'Already booked on this call. Ask if there is anything else.' });
+    if (x.bookingsMade.length >= MAX_BOOKINGS) return reply({ ok: false, already: x.bookingsMade.map((b) => b.id), action: 'Two visits are booked on this call already, the most we book on one call. Ask if there is anything else.' });
+    if (lane.justBooked) return reply({ ok: false, already: x.booking.id, action: 'That visit is booked already. For another car, call identify_car (and identify_problem) for it first.' });
     if (!x.offer) return reply({ ok: false, action: 'Call get_quote first.' });
     const pick = lane.offered.find((o) => o.id === String(slotId || '').trim()) || (lane.offered.length === 1 ? lane.offered[0] : null);
     if (!pick) return reply({ ok: false, error: 'unknown_slot', offered: lane.offered.map((o) => o.id), action: 'Use a slot_id from find_slots (call it again if needed).' });
+    // Never booked without the caller's own yes (their words, not the model's reading of them).
+    const answer = callerAnswer();
+    if (answer === 'no') return reply({ ok: false, error: 'caller_said_no', action: 'The caller said no. Do not book. Ask which time suits them instead, or if there is anything else.' });
+    if (answer !== 'yes') {
+      return reply({ ok: false, error: 'no_yes_heard', action: 'Not booked: the caller has not said yes to this time. Say the time again and ask "Shall I book it?", then wait for their answer.' });
+    }
+    const same = sameCarSameTime(x, pick.slot);
+    if (same) {
+      bookings.releaseHoldsFor(x.id);
+      lane.offered = [];
+      return reply({ ok: false, error: 'same_car_same_time', booking_id: same.id, action: `This car already has a visit booked at this time (${same.id}). Say so; do not book it again. Ask if there is anything else.` });
+    }
     const o = x.offer;
     o.slot = pick.slot;
     const carName = x.car.unclear ? 'Unclear' : x.car.missing ? 'Not given' : x.car.name;
@@ -394,6 +475,9 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
     if (x.customer && !x.area.missing) x.customer.lastArea = { name: x.area.name, zone: x.area.zone, city: x.area.city };
     x.lastSlot = b.slot;
     lane.offered = [];
+    lane.callerTurns = [];
+    lane.justBooked = true;
+    lane.fresh = true;
     setStep(x);
     return reply({
       ok: true,
@@ -401,7 +485,7 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
       mechanic: mechanic.firstName,
       slot: bookings.slotLabelFull(lang(), b.slot),
       at: o.where,
-      action: 'Confirm: the booking id, the mechanic first name, and the time with the weekday and date exactly as given. Then ask if there is anything else.',
+      action: `Confirm: the booking id, the mechanic first name, and the time with the weekday and date exactly as given. Then ask if there is anything else${x.bookingsMade.length < MAX_BOOKINGS ? ' (another car can be booked on this call too)' : ''}.`,
     });
   }
 
@@ -472,7 +556,15 @@ function createLaneTools({ callId, call = realCall, bookings = realBookings, onT
     if (x && LANE_LANGS.includes(l)) x.lang = l;
   }
 
-  return { declarations: DECLARATIONS, run, setLanguage, lane, language: lang, nextAction: () => nextAction(c()) };
+  /** One finished turn of the caller's words (the conductor sends Gemini's input transcription, or a typed turn). */
+  function heard(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t) return;
+    lane.callerTurns.push(t.slice(0, 400));
+    if (lane.callerTurns.length > 8) lane.callerTurns.shift();
+  }
+
+  return { declarations: DECLARATIONS, run, setLanguage, heard, lane, language: lang, nextAction: () => nextAction(c()), safetyLine: (l) => safetyLine(l || lang()) };
 }
 
 /** Exactly what Gemini is told. `lang` is the language the caller picked in the app. */
@@ -486,12 +578,12 @@ function systemInstruction(lang = 'en') {
     `The caller chose ${name}. Speak only English, Hindi or Tamil: always reply in the language the caller is speaking now. If they speak Tamil written or spoken with English words (Tanglish), reply in Tamil. Each tool result has say_language: use it.`,
     'Use short, plain sentences. Ask one thing at a time. Never list examples in a question. If you did not understand, ask again in other words.',
     'You decide nothing yourself. Never say a price, a time, a date, a booking number, a mechanic name or any promise unless a tool gave it to you in this call. Say numbers exactly as the tool gave them.',
-    'The flow: identify_problem for every problem the caller describes; identify_car for the car; check_area for where the car is; then get_quote; then find_slots; when the caller agrees to a time, book_visit with its slot_id. Follow the action in each tool result.',
-    'If there is danger (smoke, fire, a crash, brakes failed while driving, someone hurt): call transfer_to_desk with reason emergency at once, before saying anything; our system then tells the caller what to do to stay safe and connects our team. For a complaint, insurance, flood damage, an engine rebuild or anything the tools say is complex, or when the caller asks for a person, call transfer_to_desk. After transfer_to_desk, say nothing more.',
+    'The flow: identify_problem for every problem the caller describes; identify_car for the car; check_area for where the car is; then get_quote; then find_slots; offer the times and ask "Shall I book it?"; only when the caller says yes, book_visit with its slot_id. Follow the action in each tool result.',
+    'If there is danger (smoke, fire, a crash, brakes failed while driving, someone hurt): call identify_problem at once; it gives you the safety line. Say that line straight away, word for word, in the caller\'s language, then call transfer_to_desk with reason emergency. For a complaint, insurance, flood damage, an engine rebuild or anything the tools say is complex, or when the caller asks for a person, call transfer_to_desk. After transfer_to_desk, say nothing more.',
     'When confirming a booking, say the weekday and date, the booking id and the mechanic name exactly as book_visit gave them.',
     'We only work in Bengaluru. Do not discuss anything unrelated to the car repair; bring the caller back politely.',
     'When the caller has nothing more, call end_call, then say one short goodbye.',
   ].join('\n');
 }
 
-module.exports = { createLaneTools, systemInstruction, DECLARATIONS, LANE_LANGS, dayOffset };
+module.exports = { createLaneTools, systemInstruction, safetyLine, DECLARATIONS, LANE_LANGS, MAX_BOOKINGS, dayOffset };
