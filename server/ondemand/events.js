@@ -53,9 +53,11 @@ function publish({ type, jobId = null, partnerIds = [], data = {} }) {
   if (!TYPES.has(type)) throw new Error(`Unknown on-demand event type: ${type}`);
   const e = { type, jobId, partnerIds, data, at: new Date().toISOString() };
   if (!NOT_SAVED.has(type)) save(e);
-  bus.emit('event', e);
+  // Screens first, then in-process listeners: a listener that reacts with its
+  // own change (dispatch on "paid") must not reach the screens before this one.
   const line = `event: ${type}\ndata: ${JSON.stringify(e)}\n\n`;
   for (const c of clients) if (allowed(c, e)) c.res.write(line);
+  bus.emit('event', e);
   return e;
 }
 
