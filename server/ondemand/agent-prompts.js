@@ -7,6 +7,7 @@
  *   await reader.read({ text, lang, stage, question, options }, { signal })
  *       -> { intent, option, kind, en } | null
  *   await reader.translate([text, ...]) -> [english, ...] | null       (the call summary's English lines)
+ *   await reader.carSize(text, { signal }) -> { name, segment } | null  (a car the rules don't know: its size)
  *
  * Claude only classifies. It never speaks to the caller and never produces a
  * price, a brand or a warranty: `option` is a number from the list it was given,
@@ -133,7 +134,34 @@ function createReader({ apiKey = '', model, timeoutMs, client = null, log = (m) 
     }
   }
 
-  return { read, translate, model: useModel, timeoutMs: deadline };
+  // Callers don't know if their car is a sedan or an SUV, so they name it and Claude
+  // works out the size (the wash price and battery size depend on it).
+  const CAR_TIMEOUT_MS = Math.max(deadline, 4000); // asked once per call, so a little longer than a turn
+  const CAR_SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'segment'],
+    properties: { name: { type: 'string' }, segment: { anyOf: [{ type: 'string', enum: ['hatchback', 'sedan', 'suv'] }, { type: 'null' }] } },
+  };
+  const CAR_PROMPT = `A caller in India named their car on a phone call. The text comes from speech recognition, in English, Hindi, Kannada, Tamil or Telugu, and can be misspelt.
+Return the car's make and model in English (for example "Skoda Slavia"), and its size:
+- hatchback: small cars (Swift, i20, Tiago, Kwid, Polo)
+- sedan: cars with a boot (City, Dzire, Verna, Ciaz, Slavia, Virtus)
+- suv: SUVs, MUVs and vans (Creta, Nexon, Innova, Ertiga, XUV700, Hector, Carens)
+If the text does not name a car you recognise, segment is null. Never guess from a brand alone when the brand makes cars of different sizes.`;
+  async function carSize(text, { signal } = {}) {
+    try {
+      const said = String(text || '').slice(0, 200);
+      const out = await ask(CAR_PROMPT, 'The caller said: ' + JSON.stringify(said), CAR_SCHEMA, { signal, maxTokens: 120, timeout: CAR_TIMEOUT_MS });
+      if (!out || !['hatchback', 'sedan', 'suv'].includes(out.segment)) return null;
+      return { name: String(out.name || '').trim().slice(0, 60) || null, segment: out.segment };
+    } catch (err) {
+      if (!(signal && signal.aborted)) log(`[ondemand-agent] Claude car size: ${err && err.name}: ${err && err.message}`);
+      return null;
+    }
+  }
+
+  return { read, translate, carSize, model: useModel, timeoutMs: deadline };
 }
 
 let shared;

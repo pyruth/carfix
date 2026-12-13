@@ -283,6 +283,7 @@ These are the fallbacks the agent must handle. W3 tests each one.
 | Another service (AC, repairs, insurance) | *"Right now I can book a wash, breakdown help or a battery."* It offers a person (`handover` with the reason `out_of_scope`) |
 | Outside Bengaluru (`quote` says `out_of_area`) | *"We're only in Bengaluru for now. I'm sorry I can't help with this one."* It ends politely |
 | "That's not my car" (QR car is wrong) | asks for the car and updates the job before quoting |
+| No sticker, or a car name it doesn't know | asks the car's name, never "sedan or SUV" (callers don't know). The size comes from the built-in list, else from Claude (`reader.carSize`, up to 4 s). If neither can tell: *"Which car is it? For example Swift, City or Creta."* After a second miss, a person (`handover`) |
 | The location is wrong | before paying: *"Tap Share location again on your screen."* After paying: `handover` |
 | "Too expensive" / asks for a discount | no discounts. It offers the cheaper option if there is one |
 | A price the data doesn't have (fuel for `bd-fuel`, the repair for `bd-check`) | says what's known: fuel at the pump price, paid to the mechanic; the repair price is agreed on the spot before work starts |

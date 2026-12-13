@@ -402,6 +402,7 @@ function createAgent({
     statusUnclear: 0,
     pickSilences: 0,
     kindTries: 0,
+    carTries: 0, // car names neither the rules nor Claude could size
     payFailures: 0,
     onScreen: false,
     lastAsk: null, // { key, params } or 'options'
@@ -876,6 +877,28 @@ function createAgent({
     return r;
   }
 
+  /** A car the rules don't know: Claude names it and gives its size. Asked once per call, so up to 4 s. */
+  async function carFromClaude(text) {
+    if (!read || typeof read.carSize !== 'function') return null;
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer = null;
+    const out = await Promise.race([
+      Promise.resolve()
+        .then(() => read.carSize(text, { signal: ac ? ac.signal : undefined }))
+        .catch(() => null),
+      new Promise((resolve) => {
+        timer = clock.setTimeout(() => {
+          sum.count('claudeTimeouts');
+          if (ac) ac.abort();
+          resolve(null);
+        }, Math.max(modelTimeoutMs, 4000));
+      }),
+    ]);
+    clock.clearTimeout(timer);
+    if (!out || !['hatchback', 'sedan', 'suv'].includes(out.segment)) return null;
+    return { name: out.name || String(text).slice(0, 60), segment: out.segment };
+  }
+
   async function handleTurn(text) {
     st.lastCaller = text;
     const sumStage = STAGE_OF[stage] || 'other';
@@ -933,7 +956,14 @@ function createAgent({
         return ask('bd_kind', [ln('sayAgainPlease')], 'askBreakdown');
       case 'car': {
         if (t.intent === 'repeat') return ask('car', [], 'askCar');
-        const car = t.u.car ? { ...t.u.car } : { name: text.slice(0, 60) };
+        // The caller names the car; its size (for the price) comes from the rules' list, else from Claude.
+        const car = t.u.car && t.u.car.segment ? { name: t.u.car.name, segment: t.u.car.segment } : await carFromClaude(text);
+        if (!car) {
+          st.carTries += 1;
+          if (st.carTries >= 2) return handOver('other', { lineKey: 'carUnknown' });
+          return ask('car', [], 'askCarAgain');
+        }
+        st.carTries = 0;
         await update({ car });
         if (job.state === 'quoted') return doQuote();
         return nextStep();

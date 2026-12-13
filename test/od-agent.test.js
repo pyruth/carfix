@@ -461,6 +461,41 @@ test('"anyone free?" in English: asked before the service, no one free, no pin y
   assert.equal(call.last(), `${en('availNoPin')} ${en('whichOne')}`);
 });
 
+test('no sticker: the caller names the car, never "sedan or SUV"; the list, then Claude, then once more, then a person', async () => {
+  // A car the rules know: its size comes from the list, and the price follows it.
+  let id = fake.seed('draft', { car: null });
+  let call = textCall(id);
+  await call.start();
+  has(call.last(), en('askCar'));
+  await call.say('Honda City');
+  assert.equal(fake.job(id).car.segment, 'sedan');
+  assert.equal(call.last(), en('askWhen'));
+  await call.say('now');
+  has(call.last(), '₹349');
+
+  // Not in the list: Claude names it and gives the size.
+  const asked = [];
+  const reader = { read: async () => null, carSize: async (text) => (asked.push(text), { name: 'Citroen Basalt', segment: 'suv' }) };
+  id = fake.seed('draft', { car: null });
+  call = textCall(id, { reader });
+  await call.start();
+  await call.say('citroen basalt');
+  assert.deepEqual(asked, ['citroen basalt']);
+  assert.deepEqual(fake.job(id).car, { name: 'Citroen Basalt', segment: 'suv' });
+  assert.equal(call.last(), en('askWhen'));
+
+  // Nobody can tell: once more with examples, then a person. Never a made-up size.
+  id = fake.seed('draft', { car: null });
+  call = textCall(id);
+  await call.start();
+  await call.say('my car');
+  assert.equal(call.last(), en('askCarAgain'));
+  assert.ok(!fake.job(id).car || !fake.job(id).car.segment);
+  await call.say('the blue one');
+  assert.equal(call.last(), en('carUnknown'));
+  assert.ok(call.handoff());
+});
+
 test('wash books in Hindi, and with no mechanic in time the call ends with "taking a little longer"', async () => {
   const id = fake.seed('draft');
   const call = textCall(id, { lang: 'hi', assignWaitMs: 40 });
