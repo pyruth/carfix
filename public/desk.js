@@ -44,18 +44,32 @@ const PAGE_OF = { call: 'needs' }; // which rail item a page belongs to
 
 /* ---------- signing in ---------- */
 
-const signin = { email: '', available: true, busy: false, error: '' };
+// mode: 'email' with Supabase accounts; otherwise 'passcode': pick your name, type the team passcode.
+const signin = { email: '', available: true, busy: false, error: '', mode: null, people: [], open: false };
 
-function showSignIn(message = '') {
+async function loadSignInMode() {
+  try {
+    const c = await (await fetch('/api/config', { cache: 'no-store' })).json();
+    signin.mode = c.staffAuth === 'email' ? 'email' : 'passcode';
+    signin.open = c.staffAuth === 'open';
+    signin.people = Array.isArray(c.deskPeople) ? c.deskPeople : [];
+  } catch {
+    signin.mode = 'email';
+  }
+}
+
+async function showSignIn(message = '') {
   $('app').hidden = true;
   $('signin').hidden = false;
   stopLive();
   hangUpLine();
   if (message) signin.error = message;
+  if (!signin.mode) await loadSignInMode();
   drawSignIn();
 }
 
 function drawSignIn() {
+  if (signin.mode === 'passcode' && signin.people.length) return drawPasscodeSignIn();
   const email = h('input', { class: 'input', type: 'email', id: 'email', autocomplete: 'username', maxlength: 200, required: true, value: signin.email, placeholder: 'you@carfix.in' });
   const pass = h('input', { class: 'input', type: 'password', id: 'pass', autocomplete: 'current-password', maxlength: 200, required: true });
   const sw = h('button', {
@@ -92,12 +106,59 @@ function drawSignIn() {
   (signin.email ? pass : email).focus();
 }
 
-async function doSignIn(e, email, password) {
+/** No Supabase (a laptop, a demo): who you are from the team list, and the team passcode. */
+function drawPasscodeSignIn() {
+  if (!signin.people.some((p) => p.email === signin.email)) signin.email = signin.people[0].email;
+  const who = h(
+    'select',
+    { class: 'input', id: 'who', on: { change: (e) => (signin.email = e.target.value) } },
+    ...signin.people.map((p) => h('option', { value: p.email, selected: p.email === signin.email }, `${p.name} · ${p.speaks.join(', ')}`)),
+  );
+  const pass = h('input', { class: 'input', type: 'password', id: 'pass', autocomplete: 'current-password', maxlength: 200, required: true, placeholder: 'Team passcode' });
+  const sw = h('button', {
+    type: 'button',
+    class: 'switch',
+    role: 'switch',
+    'aria-checked': String(signin.available),
+    'aria-label': 'Start as Available',
+    on: {
+      click: () => {
+        signin.available = !signin.available;
+        sw.setAttribute('aria-checked', String(signin.available));
+      },
+    },
+  });
+  const form = h(
+    'form',
+    { class: 'card signin-card', on: { submit: (e) => doSignIn(e, who.value, pass.value, 'passcode') } },
+    h('span', { class: 'mark' }, icon('car', 24)),
+    h('div', {}, h('h1', { text: 'Who’s on the desk?' }), h('p', { class: 'sub' }, 'Pick your name and type the team passcode. Callers on hold are offered to you in your languages.')),
+    h('label', { class: 'field' }, h('span', {}, 'Your name'), who),
+    h('label', { class: 'field' }, h('span', {}, 'Team passcode'), pass),
+    h(
+      'div',
+      { class: 'switch-row' },
+      h('span', {}, h('b', {}, 'Start as Available'), h('small', {}, 'Callers waiting on hold in your languages are offered to you, and you can talk to them here. Use headphones.')),
+      sw,
+    ),
+    signin.error ? h('p', { class: 'form-error', role: 'alert' }, signin.error) : null,
+    btn(signin.busy ? 'Opening…' : 'Open the desk', { type: 'submit', size: 'lg', extra: 'block', disabled: signin.busy }),
+    h(
+      'p',
+      { class: 'muted', style: { 'font-size': '14px' } },
+      signin.open ? 'No passcode is set on this computer, so any passcode opens the desk. Set STAFF_PASSCODE to require one.' : 'Ask the person who runs CarFix for the passcode.',
+    ),
+  );
+  $('signin').replaceChildren(form);
+  pass.focus();
+}
+
+async function doSignIn(e, email, password, mode = 'email') {
   e.preventDefault();
   if (signin.busy) return;
   signin.email = String(email || '').trim();
   if (!signin.email || !password) {
-    signin.error = 'Enter your email and password.';
+    signin.error = mode === 'passcode' ? 'Type the team passcode.' : 'Enter your email and password.';
     return drawSignIn();
   }
   signin.busy = true;
@@ -118,7 +179,7 @@ async function doSignIn(e, email, password) {
     if (signin.available) connectLine();
   } catch (err) {
     signin.busy = false;
-    signin.error = err.status === 403 ? 'This account is for the mechanic app.' : err.message;
+    signin.error = err.status === 403 ? 'This account is for the mechanic app.' : mode === 'passcode' && err.status === 401 ? 'That passcode is not right.' : err.message;
     drawSignIn();
   }
 }
@@ -336,7 +397,7 @@ function drawRail() {
     h('div', { class: 'brand' }, h('span', { class: 'mark sm' }, icon('car', 19)), h('span', {}, h('b', {}, 'CarFix'), h('span', {}, 'Service desk'))),
     nav,
     todayCard,
-    lineCard(),
+    lineCard() || '', // replaceChildren would print a null as "null"
     bell,
     h('div', { class: 'tools-rel' }, meBtn, menu),
     h('div', { class: 'rail-links' }, h('a', { href: '/', target: '_blank', rel: 'noopener' }, 'Customer app ↗'), h('a', { href: '/mechanic', target: '_blank', rel: 'noopener' }, 'Mechanic app ↗')),

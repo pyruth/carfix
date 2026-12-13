@@ -606,6 +606,10 @@ async function route(req, res) {
       staffLocked: Boolean(config.supabaseEnabled || config.staffPasscode),
       // email: Supabase accounts; passcode: the built-in emails with STAFF_PASSCODE; open: your own machine.
       staffAuth: config.supabaseEnabled ? 'email' : config.staffPasscode ? 'passcode' : 'open',
+      // Without Supabase the desk signs in with a name and the team passcode: the built-in desk people.
+      ...(config.supabaseEnabled
+        ? {}
+        : { deskPeople: team.DEFAULT_ROSTER.map((p) => ({ email: p.email, name: p.name, speaks: p.speaks.map((l) => team.LANGUAGE_NAMES[l] || l) })) }),
     });
   }
 
