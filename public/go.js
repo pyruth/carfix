@@ -48,6 +48,7 @@ const S = {
   at: parseAt(params.get('at')),
   lang: readSaved('carfix-lang') || 'en',
   q: null, // the QR lookup: { car, customer }
+  services: null, // services.json, for the "from ₹…" prices on the welcome screen
   loc: null, // { lat, lng, accuracyM } or { address, landmark }, via 'web'
   job: null,
   jobId: null,
@@ -704,8 +705,38 @@ function renderWelcome() {
       ? "We couldn't read this sticker. The call will ask which car."
       : 'The call will ask which car.';
   $('carLine').classList.toggle('muted', !car);
+  drawPrices();
   drawLocation();
   show('welcome');
+}
+
+/**
+ * "from ₹…" beside each service: the lowest price in services.json (the prices the
+ * quote uses), for this car when the QR code knows it. Hidden when the list didn't load.
+ */
+function drawPrices() {
+  const sv = S.services && S.services.services;
+  if (!sv) return;
+  const car = (S.q && S.q.car) || {};
+  const seg = car.segment;
+  const low = (list) => list.filter((n) => Number.isFinite(n)).reduce((a, b) => Math.min(a, b), Infinity);
+  const from = {};
+  try {
+    from.wash = low(sv.wash.packages.map((p) => (seg && Number.isFinite(p.price[seg]) ? p.price[seg] : low(Object.values(p.price)))));
+    from.breakdown = low(sv.breakdown.jobs.map((j) => j.price));
+    const b = sv.battery;
+    const spec = b.fitment[`${car.carId}|${car.fuel}`] || (seg && b.segmentSpec[seg]);
+    const specs = spec && b.specs[spec] ? [b.specs[spec]] : Object.values(b.specs);
+    from.battery = low(specs.flatMap((x) => Object.values(x))) - (b.oldBatteryCreditPaise || 0);
+  } catch {
+    return; // a different services.json: no prices rather than wrong ones
+  }
+  for (const [name, paise] of Object.entries(from)) {
+    const node = document.querySelector(`[data-from="${name}"]`);
+    if (!node) continue;
+    node.hidden = !(Number.isFinite(paise) && paise > 0);
+    if (!node.hidden) node.replaceChildren(el('span', { text: 'from' }), el('b', { text: money(paise) }));
+  }
 }
 
 function drawLocation() {
@@ -1406,8 +1437,10 @@ async function boot() {
   const qr = code ? api(`/api/od/q/${encodeURIComponent(code)}`) : Promise.resolve(null);
   const savedId = savedJobId();
   const saved = savedId ? api(`/api/od/jobs/${encodeURIComponent(savedId)}`) : Promise.resolve(null);
-  const [q, s] = await Promise.all([qr, saved]);
+  const prices = api('/api/od/services');
+  const [q, s, sv] = await Promise.all([qr, saved, prices]);
   if (q && q.ok) S.q = { car: q.car, customer: q.customer || null };
+  if (sv && sv.ok && sv.services) S.services = sv;
   if (s && s.ok && s.job) {
     const job = s.job;
     const old = ENDED.includes(job.state) && Date.now() - Date.parse(job.updatedAt || 0) > 6 * 3600_000;

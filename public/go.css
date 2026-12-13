@@ -615,6 +615,76 @@ input {
   letter-spacing: -0.02em;
 }
 
+/* The three services: one card, three rows, "from ₹…" on the right. */
+.services {
+  display: grid;
+  padding: 2px 16px;
+  background: var(--white);
+  border-radius: 22px;
+  box-shadow: var(--card-shadow);
+}
+
+.services li {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  column-gap: 14px;
+  padding: 14px 0;
+}
+
+.services li + li {
+  border-top: 1px solid var(--line);
+}
+
+.services .tile {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  background: var(--green-tint);
+  color: var(--green-dark);
+}
+
+.svc-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.svc-text b {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.svc-text span {
+  color: var(--grey);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.svc-price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.svc-price[hidden] {
+  display: none;
+}
+
+.svc-price span {
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.svc-price b {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .how-steps {
   display: grid;
   gap: 12px;
