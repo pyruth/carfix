@@ -44,7 +44,7 @@ function gate() {
   return g;
 }
 
-test('A late reply: one filler at 1.8 s, one "still checking" 4 s later, no more, and the reply after them', async () => {
+test('A late reply: one filler at 3 s, one "still checking" 5 s later, no more, and the reply after them', async () => {
   const g = gate();
   const clock = handClock();
   const { c, says, events } = conductor(slowCall(g), clock);
@@ -52,9 +52,9 @@ test('A late reply: one filler at 1.8 s, one "still checking" 4 s later, no more
   const pending = c.onFinal({ text: 'my AC is not cooling', source: 'stt' });
   await tick();
   assert.equal(fillersOf(says()).length, 0, 'never at once');
-  assert.equal(clock.pending()[0].ms, 1800);
+  assert.equal(clock.pending()[0].ms, 3000);
   clock.fire();
-  assert.equal(clock.pending()[0].ms, 4000);
+  assert.equal(clock.pending()[0].ms, 5000);
   clock.fire();
   assert.equal(clock.pending().length, 0, 'one "still" line at most');
   const fillers = fillersOf(says());

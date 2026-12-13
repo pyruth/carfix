@@ -65,13 +65,15 @@ const P = require('./prompts');
 const FILLERS = ['filler_1', 'filler_2', 'filler_3', 'filler_4', 'filler_5'];
 const STILL_FILLERS = ['still_1', 'still_2', 'still_3'];
 // Sparse on purpose: a filler on every turn annoyed the caller in live tests (13 Dec 2026).
-// Only a reply that is really late gets one; CARFIX_FILLER_AFTER_MS tunes it.
+// Only a reply that is really late gets one (3 s; was 1.8 s, which put a filler on almost every
+// Claude turn and made the reply wait behind it); CARFIX_FILLER_AFTER_MS tunes it.
 const msFromEnv = (name, fallback) => {
   const n = Number(process.env[name]);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 };
-const FILL_FIRST_MS = msFromEnv('CARFIX_FILLER_AFTER_MS', 1800);
-const FILL_AGAIN_MS = msFromEnv('CARFIX_FILLER_AGAIN_MS', 4000);
+const FILL_FIRST_MS = msFromEnv('CARFIX_FILLER_AFTER_MS', 3000); // a typical Claude turn is about 2 s: no filler for it
+const FILL_AGAIN_MS_DEFAULT = 5000;
+const FILL_AGAIN_MS = msFromEnv('CARFIX_FILLER_AGAIN_MS', FILL_AGAIN_MS_DEFAULT);
 const FILL_MAX_STILL = 1;
 const config = require('../config');
 const pricing = require('../pricing');
