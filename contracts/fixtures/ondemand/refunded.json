@@ -1,7 +1,7 @@
 {
   "id": "fx-refunded",
-  "ref": "CF-1518",
-  "version": 6,
+  "ref": "CF-1666",
+  "version": 7,
   "service": "battery",
   "state": "refunded",
   "customer": {
@@ -17,11 +17,11 @@
     "year": 2022
   },
   "location": {
-    "lat": 12.9345,
-    "lng": 77.6268,
-    "accuracyM": 18,
-    "address": "4th Cross, 6th Block, Koramangala",
-    "landmark": "Near Sony World signal",
+    "lat": 12.8452,
+    "lng": 77.6602,
+    "accuracyM": 22,
+    "address": "Electronic City Phase 1",
+    "landmark": "Near the main bus stop",
     "via": "web"
   },
   "safety": {
@@ -107,51 +107,66 @@
     "ref": "DEMO-UPI-7802"
   },
   "dispatch": {
+    "rule": "nearest",
+    "round": 1,
     "wave": 3,
     "startedAt": "2026-12-13T05:01:41.000Z",
-    "offers": [
+    "waves": [
       {
-        "id": "of-20",
-        "partnerId": "p-manjunath",
-        "wave": 1,
-        "channel": "push",
-        "sentAt": "2026-12-13T05:01:41.000Z",
-        "answer": "timeout",
-        "answeredAt": "2026-12-13T05:02:26.000Z"
+        "n": 1,
+        "radiusKm": 3,
+        "asked": 0,
+        "startedAt": "2026-12-13T05:01:41.000Z",
+        "endedAt": "2026-12-13T05:01:50.000Z"
       },
       {
-        "id": "of-21",
-        "partnerId": "p-imran",
-        "wave": 2,
-        "channel": "voice",
-        "sentAt": "2026-12-13T05:02:26.000Z",
-        "answer": "declined",
-        "answeredAt": "2026-12-13T05:02:50.000Z",
-        "transcript": "Out of 65Ah stock today."
+        "n": 2,
+        "radiusKm": 6,
+        "asked": 0,
+        "startedAt": "2026-12-13T05:01:50.000Z",
+        "endedAt": "2026-12-13T05:01:59.000Z"
       },
       {
-        "id": "of-22",
-        "partnerId": "p-arjun",
-        "wave": 3,
-        "channel": "voice",
-        "sentAt": "2026-12-13T05:03:26.000Z",
-        "answer": "timeout",
-        "answeredAt": "2026-12-13T05:04:56.000Z"
+        "n": 3,
+        "radiusKm": 10,
+        "asked": 0,
+        "startedAt": "2026-12-13T05:01:59.000Z",
+        "endedAt": "2026-12-13T05:02:08.000Z"
       }
     ],
+    "offers": [],
     "assignedPartnerId": null,
+    "excludedPartnerIds": [],
     "scoreBreakdown": null
   },
   "partner": null,
+  "rings": [
+    {
+      "id": "rg-1",
+      "reasons": [
+        "no_partner"
+      ],
+      "state": "answered",
+      "at": "2026-12-13T05:02:08.000Z",
+      "endedAt": "2026-12-13T05:02:53.000Z",
+      "callId": "call-fx-refunded-ring"
+    }
+  ],
+  "cancel": {
+    "by": "customer",
+    "via": "voice",
+    "reason": "no_partner",
+    "at": "2026-12-13T05:02:48.000Z"
+  },
   "otp": {
-    "start": "6650"
+    "start": null
   },
   "extras": [],
   "flags": [
     {
       "reason": "no_partner",
-      "at": "2026-12-13T05:04:56.000Z",
-      "resolvedAt": "2026-12-13T05:15:00.000Z"
+      "at": "2026-12-13T05:02:08.000Z",
+      "resolvedAt": "2026-12-13T05:02:49.000Z"
     }
   ],
   "timeline": [
@@ -177,16 +192,25 @@
     },
     {
       "state": "no_partner",
-      "at": "2026-12-13T05:04:56.000Z",
+      "at": "2026-12-13T05:02:08.000Z",
       "by": "system"
     },
     {
+      "state": "cancelled",
+      "at": "2026-12-13T05:02:48.000Z",
+      "by": "customer"
+    },
+    {
       "state": "refunded",
-      "at": "2026-12-13T05:15:00.000Z",
-      "by": "desk"
+      "at": "2026-12-13T05:02:49.000Z",
+      "by": "system"
     }
   ],
   "callId": "call-fx-battery-quoted",
+  "callIds": [
+    "call-fx-battery-quoted",
+    "call-fx-refunded-ring"
+  ],
   "createdAt": "2026-12-13T05:00:00.000Z",
-  "updatedAt": "2026-12-13T05:15:00.000Z"
+  "updatedAt": "2026-12-13T05:02:49.000Z"
 }

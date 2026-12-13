@@ -1,7 +1,7 @@
 {
   "id": "fx-flagged",
-  "ref": "CF-1481",
-  "version": 1,
+  "ref": "CF-1592",
+  "version": 2,
   "service": "breakdown",
   "state": "draft",
   "customer": {
@@ -46,13 +46,19 @@
     "ref": null
   },
   "dispatch": {
+    "rule": "nearest",
+    "round": 0,
     "wave": 0,
     "startedAt": null,
+    "waves": [],
     "offers": [],
     "assignedPartnerId": null,
+    "excludedPartnerIds": [],
     "scoreBreakdown": null
   },
   "partner": null,
+  "rings": [],
+  "cancel": null,
   "otp": {
     "start": null
   },
@@ -61,6 +67,10 @@
     {
       "reason": "safety",
       "at": "2026-12-13T05:00:40.000Z"
+    },
+    {
+      "reason": "handover",
+      "at": "2026-12-13T05:00:42.000Z"
     }
   ],
   "timeline": [
@@ -71,6 +81,9 @@
     }
   ],
   "callId": "call-fx-flagged",
+  "callIds": [
+    "call-fx-flagged"
+  ],
   "createdAt": "2026-12-13T05:00:00.000Z",
-  "updatedAt": "2026-12-13T05:00:00.000Z"
+  "updatedAt": "2026-12-13T05:00:42.000Z"
 }

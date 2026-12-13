@@ -84,7 +84,7 @@ function makeCtx(req, res, deps) {
 const replays = new Map();
 
 function replay(ctx, body) {
-  const names = Array.isArray(body.fixtures) && body.fixtures.length ? body.fixtures.map(String).slice(0, 30) : ['draft', 'quoted', 'paid', 'dispatching', 'assigned', 'en_route', 'arrived', 'started', 'completed', 'rated'];
+  const names = Array.isArray(body.fixtures) && body.fixtures.length ? body.fixtures.map(String).slice(0, 30) : ['draft', 'quoted', 'paid', 'dispatching', 'assigned-ringing', 'assigned', 'en_route', 'arrived', 'started', 'completed'];
   const jobId = String(body.jobId || 'fx-replay').slice(0, 64);
   const everyMs = Math.min(Math.max(Number(body.everyMs) || 1500, 200), 20_000);
   const jobs = names.map((n) => fixtures.get(n));

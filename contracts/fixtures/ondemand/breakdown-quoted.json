@@ -1,6 +1,6 @@
 {
   "id": "fx-breakdown-quoted",
-  "ref": "CF-1444",
+  "ref": "CF-1555",
   "version": 2,
   "service": "breakdown",
   "state": "quoted",
@@ -62,13 +62,19 @@
     "ref": null
   },
   "dispatch": {
+    "rule": "nearest",
+    "round": 0,
     "wave": 0,
     "startedAt": null,
+    "waves": [],
     "offers": [],
     "assignedPartnerId": null,
+    "excludedPartnerIds": [],
     "scoreBreakdown": null
   },
   "partner": null,
+  "rings": [],
+  "cancel": null,
   "otp": {
     "start": null
   },
@@ -87,6 +93,9 @@
     }
   ],
   "callId": "call-fx-breakdown-quoted",
+  "callIds": [
+    "call-fx-breakdown-quoted"
+  ],
   "createdAt": "2026-12-13T05:00:00.000Z",
   "updatedAt": "2026-12-13T05:01:15.000Z"
 }

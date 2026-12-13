@@ -12,9 +12,13 @@
  *   GET  /api/od/fixtures/:name              one fixture job
  *   GET  /api/od/jobs/:id                    a job (fx-<name>: that fixture)
  *   GET  /api/od/jobs/:id/stream             the customer's live stream
- *   POST /api/od/jobs, PATCH /api/od/jobs/:id, POST .../quote|choose|show-options|pay|cancel|rate|extras/:extraId
- *   POST /api/od/jobs/:id/enroute|arrive|start|complete|extras       (the partner)
- *   POST /api/od/desk/jobs/:id/refund|resolve                        (the desk)
+ *   POST /api/od/jobs, PATCH /api/od/jobs/:id, POST .../quote|choose|show-options|pay
+ *   POST /api/od/jobs/:id/rings/:ringId/answer|decline               (CarFix calling, section 9)
+ *
+ * Later (not in this prototype): POST .../cancel|rate|extras/:extraId (the
+ * customer's buttons), .../enroute|arrive|start|complete|extras (the partner
+ * app), /api/od/desk/jobs/:id/refund|resolve (the desk). Cancel and refund are
+ * by voice for now, through agent-client.js (section 7).
  */
 
 const services = require('../data/services.json');

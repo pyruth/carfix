@@ -1,6 +1,7 @@
 /*
   CarFix on demand: the partner (mechanic) screen at /partner.
-  W5 owns this file (docs/ondemand/PLAN.md). Today: a stub that lists the
+  W5 owns this file (docs/ondemand/PLAN.md), and W5 is later: not in this
+  prototype, where every partner is simulated. Today: a stub that lists the
   sample partners. Sign-in will reuse staff-session.js (role mechanic,
   mapped to partners.json by staffMechanicId).
 */

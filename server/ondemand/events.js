@@ -8,9 +8,9 @@
  *       sends it to the open streams allowed to see it.
  *   subscribe(req, res, { role, id, headers })
  *       keeps a server-sent events response open. role:
- *         customer  id = jobId: that job's events, never offer.*
- *         partner   id = partnerId: events whose partnerIds include them
- *         desk      everything
+ *         customer  id = jobId: that job's events, never offer.* or call.*
+ *         partner   id = partnerId: events whose partnerIds include them, never call.*
+ *         desk      everything, including call.summary and call.lesson
  *   on(fn) / off(fn)   in-process listeners (dispatch, fleet-sim, metrics)
  *
  * Unlike server/live.js ("something changed, fetch again"), events here carry
@@ -20,8 +20,10 @@
 const { EventEmitter } = require('node:events');
 const store = require('./store');
 
-const TYPES = new Set(['job.updated', 'dispatch.wave', 'dispatch.offer', 'dispatch.answer', 'job.assigned', 'partner.moved', 'job.flagged', 'job.resolved', 'offer.new', 'offer.taken']);
+const TYPES = new Set(['job.updated', 'dispatch.wave', 'dispatch.offer', 'dispatch.answer', 'job.assigned', 'partner.moved', 'job.flagged', 'job.resolved', 'offer.new', 'offer.taken', 'call.summary', 'call.lesson']);
 const PARTNER_ONLY = new Set(['offer.new', 'offer.taken']);
+// The voice learning archive (contract section 10): transcripts and lessons, for the desk only.
+const DESK_ONLY = new Set(['call.summary', 'call.lesson']);
 // Saved for the desk's numbers; partner.moved is skipped (every 2 s per job, no use later).
 const NOT_SAVED = new Set(['partner.moved']);
 
@@ -32,6 +34,7 @@ bus.setMaxListeners(0);
 
 function allowed(client, e) {
   if (client.role === 'desk') return true;
+  if (DESK_ONLY.has(e.type)) return false;
   if (client.role === 'customer') return e.jobId === client.id && !PARTNER_ONLY.has(e.type);
   if (client.role === 'partner') return (e.partnerIds || []).includes(client.id);
   return false;

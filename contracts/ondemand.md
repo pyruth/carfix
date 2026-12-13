@@ -8,21 +8,43 @@ Same rules as `contracts/app-commands.md`:
 - Every command that changes something carries an `opId`, and sending the same `opId` twice changes nothing.
 - The voice agent says something happened only after the command for it succeeds ("say after commit").
 
-## Changed after W0 (13 Dec, on `main`)
+## Changes on `main` after W0
 
-Decided after W0 was committed and before the worktrees were made. Everything below already includes these changes:
+Both updates were made after W0 was committed and before the worktrees were made. Everything below already includes them.
+
+**Update 1 (13 Dec): picking by voice, payment, battery brands**
 1. **Options are read out on the call and picked by voice.** They are not shown on screen by default. The screen shows them only as a backup, when voice isn't working (§3). New: the job's `pick` field, the `showOptions` command and the `show-options` route.
 2. **Payment stays on screen** (demo UPI). The payment sheet shows the option picked and the amount.
 3. **Battery options name a brand and a warranty**, for trust: Livguard (2 years), Exide (3 years), Amaron (4 years). New: `brands` in `services.json`, and `brand` and `warrantyYears` on battery options. Stock is still by size only, so every partner with that size is assumed to have all three brands (a prototype simplification).
 
+**Update 2 (13 Dec): voice first, a smaller prototype**
+1. **Dispatch picks the nearest free partner.** The waves still run and show on screen, as distance rings of 3, 6 and 10 km, but there is no scoring and no pick window (§4).
+2. **No partner app, OTP, extra work or rating in this prototype.** They come later (see "Later" below). Every partner is simulated, `p-ravi` too.
+3. **After paying, the screen shows the mechanic's name and arrival time** (minutes and clock time), with no map or moving dot, and a **Call CarFix** button on every screen (§9).
+4. **CarFix calls the customer back** when there is news they would worry about: mechanic found, running late, no one free, mechanic cancelled. The same news shows on screen (§9). New: `job.rings` and the ring routes.
+5. **Cancel and refund happen by voice**, not on screen. The agent also handles a partner cancelling and no one being free (§3, "After booking").
+6. **Every on-demand call leaves a call summary**, and the desk keeps an archive of the worst calls, the lessons from them and the words the agent missed (§10). New event types: `call.summary` and `call.lesson` (desk only).
+7. **New fields:** `dispatch.rule`, `round`, `waves`, `excludedPartnerIds`; `partner.km`, `etaAt` and `promisedEtaAt`; `rings`, `cancel` and `callIds`; the offer answer `taken`. These stay but are unused for now: `otp` (always `{start: null}`), `extras` (always empty) and `dispatch.scoreBreakdown` (always null).
+
 ## Scope (prototype)
 
 - Customers use the web app only. The call is the existing phone-style screen in the browser. There is no real phone number yet.
-- **Three services:** `wash`, `breakdown`, `battery`. All other services are out of scope.
+- **Three services:** `wash`, `breakdown`, `battery`. All other services are out of scope; the agent offers a person instead (§3).
 - **Bengaluru only.** Screens are in English. The voice and live captions use the caller's language (en, hi, kn, ta, te).
 - **The call does the talking.** The assistant reads the options out and the caller picks by voice. The screen shows the options only as a backup (§3).
 - **Payment is a demo UPI screen** that can succeed or fail. It's the one step that always needs a tap. Refunds are simulated.
-- Mechanics are called **partners** in code. One partner is a real person using the mechanic screen. The rest are simulated bots.
+- **After booking, voice again:** updates come as a call from CarFix as well as on screen, and the customer changes or cancels by tapping Call CarFix.
+- Mechanics are called **partners** in code. In this prototype every partner is simulated, so the demo runs by itself.
+
+### Later (not in this prototype)
+
+Each of these has a place in the contract, but nothing builds it now:
+- the partner app (`public/partner.*`, the partner routes, offers sent to people), with `p-ravi` driven by a person
+- the start OTP, extra work and its approval, and the rating screen (fixtures `extra_pending` and `rated` show what they'd look like)
+- dispatch scoring by arrival time, rating and finish rate, and partners declining offers (§4, "Later")
+- cancel buttons on the screen; the desk's actions (assign by hand, redispatch, refund, resolve)
+- the desk's business numbers (funnel, speed, partners, money) and AI cost per call
+- keeping on-demand jobs and the call archive in Supabase (§10, "Keeping the archive")
 
 ## 1. Data: `server/data/services.json`
 
@@ -88,17 +110,37 @@ Partners live in `server/data/partners.json`:
   "skills": ["wash","breakdown","battery"], "home": { "lat": 12.9352, "lng": 77.6245 }, "rating": 4.7,
   "jobsDone": 312, "acceptRate": 0.82, "finishRate": 0.97, "batteryStock": ["35Ah","45Ah"], "online": true }
 ```
-There are 25 partners, one per area around Bengaluru. Two of them (`p-ganesh`, `p-harish`) start offline. Only `p-ravi` has `real: true`: a person drives it from the partner screen, signed in as staff mechanic `m1` (Ravi). The other 24 are bots.
+There are 25 partners, one per area around Bengaluru. Two of them (`p-ganesh`, `p-harish`) start offline. In this prototype all 25 are simulated. `real: true` on `p-ravi` is for later, when a person drives that partner from the partner app (signed in as staff mechanic `m1`). `acceptRate` and `finishRate` are for the later scoring and aren't used now.
 
 ## 2. The job and its states
 
+The main path:
 ```
-draft ─► quoted ─► paid ─► dispatching ─► assigned ─► en_route ─► arrived ─► started ─► completed ─► rated
-                     │           │  ▲                     │                     │
-                     │           │  └── partner_cancelled ┘                     ├─► extra_pending ─► started
-                     │           └─► no_partner ─► (desk) ─► assigned | refunded
-                     └─► cancelled ─► refunded         (any open state) ─► flagged (desk looks; the state stays)
+draft ─► quoted ─► paid ─► dispatching ─► assigned ─► en_route ─► arrived ─► started ─► completed
 ```
+
+Every allowed move. W1 rejects any other with `not_allowed`:
+
+| From | To | Who and when |
+|---|---|---|
+| `draft` | `quoted` | agent: `quote`, once the service details are known |
+| `quoted` | `quoted` | agent: `quote` again after the caller changes a detail |
+| `quoted` | `paid` | customer: demo payment succeeds, with an option chosen |
+| `draft`, `quoted` | `cancelled` | customer, by voice: nothing was paid |
+| `paid` | `dispatching` | system, at once |
+| `dispatching` | `assigned` | system: the nearest free partner (§4) |
+| `dispatching` | `no_partner` | system: nobody free after wave 3 |
+| `no_partner` | `dispatching` | customer, by voice: "keep trying" (`round` + 1), at most twice |
+| `assigned` | `en_route` | partner (simulated) |
+| `en_route` | `arrived` | partner |
+| `arrived` | `started` | partner: no OTP in this prototype |
+| `started` | `completed` | partner |
+| `assigned`, `en_route` | `partner_cancelled` | partner |
+| `partner_cancelled` | `dispatching` | system, at once: `round` + 1, that partner in `excludedPartnerIds` |
+| `paid`, `dispatching`, `no_partner`, `assigned`, `en_route`, `partner_cancelled` | `cancelled` | customer, by voice (§3, "After booking") |
+| `cancelled`, when something was paid | `refunded` | system, at once |
+
+`flagged` is not a state. A flag is added to `flags` and the state stays. Later, not in this prototype: `started ─► extra_pending ─► started` and `completed ─► rated`.
 
 ```
 Job {
@@ -111,23 +153,38 @@ Job {
   pick: { onScreen: bool, reason: null|"not_understood"|"silence"|"weak_connection"|"call_dropped"|"no_mic"|"asked",
           shownAt?, heardTries: number, via: null|"voice"|"screen" },   // how the option was picked, see 3
   payment: { mode: "full"|"visit_fee", amountPaise, status: "none"|"pending"|"paid"|"failed"|"refunded", ref? },
-  dispatch: { wave, startedAt, offers: [Offer], assignedPartnerId?, scoreBreakdown? },
-  partner?: { id, firstName, rating, etaMin, lat, lng },
-  otp: { start: "4 digits" },                                   // shown to the customer only
-  extras: [{ id, lines:[{name, pricePaise}], status: "pending"|"approved"|"declined" }],
+  dispatch: { rule: "nearest", round, wave, startedAt, waves: [Wave], offers: [Offer],
+              assignedPartnerId?, excludedPartnerIds: [partnerId], scoreBreakdown: null },   // see 4
+  partner?: { id, firstName, rating, km, etaMin, etaAt, promisedEtaAt, lat, lng },
+  rings: [Ring],                                                // CarFix calling the customer, see 9
+  cancel?: { by: "customer"|"partner"|"desk"|"system", via: "voice"|"desk"|"system", reason, at },
+  otp: { start: null },                                         // later; always null in this prototype
+  extras: [],                                                   // later; always empty in this prototype
   flags: [{ reason, at, resolvedAt? }],
   timeline: [{ state, at, by: "customer"|"agent"|"partner"|"desk"|"system" }],
-  callId?, createdAt, updatedAt
+  callId?,                                                      // the first (booking) call
+  callIds: [callId],                                            // every call about this job: booking, status, rings
+  createdAt, updatedAt
 }
 
 Option { id, title, lines:[{name, pricePaise}], totalPaise, payNowPaise, etaMin?, note?, brand?, warrantyYears? }   // brand and warrantyYears: battery only
-Offer  { id, partnerId, wave, channel: "push"|"voice", sentAt, answer: "accepted"|"declined"|"timeout"|null, answeredAt? }
+Wave   { n: 1|2|3, radiusKm, asked, startedAt, endedAt? }      // asked: how many partners were asked in this wave
+Offer  { id, partnerId, wave, channel: "push"|"voice", sentAt, answer: "accepted"|"declined"|"timeout"|"taken"|null, answeredAt? }
+Ring   { id, reasons: ["assigned"|"late"|"no_partner"|"partner_cancelled"], state: "ringing"|"answered"|"declined"|"missed"|"spoken_in_call",
+         at, endedAt?, callId? }
 ```
+
+- **`partner`** is set at `assigned`. It stays set in `partner_cancelled`, so the screen can say who cancelled, and is cleared when the next dispatch starts.
+- **`promisedEtaAt`** is the arrival time given at assignment. It never changes. `etaMin` and `etaAt` change as the partner moves.
+- **Flag reasons:** `safety`, `handover`, `no_partner`, `partner_cancelled`, `late`, `payment_failed`, `cancelled_after_assign`, `out_of_area`. Later: `otp_locked`.
+- **`cancel.reason`:** `changed_mind`, `no_partner`, `late`, `partner_cancelled`, `other`.
 
 Each service offers 1 to 3 options, read out on the call (§3):
 - **Wash:** 3 options, the packages priced for the car's segment.
 - **Breakdown:** 1 option, the job. Towing adds the distance cost. `bd-check` has the visit fee only. `payNowPaise` is the visit fee.
 - **Battery:** 3 options, one per brand (budget, standard and premium), for the car's battery spec, minus the old-battery credit. Title: `"Exide 35Ah, 3-year warranty"`, with `brand` and `warrantyYears` set.
+
+**Out of area:** `quote` refuses with `not_allowed {reason: "out_of_area"}` when the location is more than 25 km from the centre of Bengaluru (12.9716, 77.5946). The job is flagged `out_of_area`.
 
 ## 3. What the voice agent collects
 
@@ -172,29 +229,105 @@ The options appear on the customer's screen as cards when voice isn't working. A
 
 When the cards appear, the assistant says *"I've put the options on your screen. Tap one, or just tell me."* It **keeps listening**. A tap (`choose` with `via: "screen"`) and a spoken pick both work, and the first one wins. `heardTries` counts the spoken picks that weren't understood. The cards stay on screen until an option is chosen.
 
+### After booking: updates, status and cancel by voice
+
+**The end of the booking call.** When the job is `paid`, the agent says *"Booked. I'm finding your mechanic now."* and stays on the line for up to 20 seconds.
+- If the job is `assigned` in that time, the agent gives the name and the minutes, then ends politely: *"Ravi is on the way, about 12 minutes from you. You'll see it on your screen too."*
+- If not: *"It's taking a little longer than usual. I'll call you as soon as someone's on the way, and you can watch it on your screen."* Then it ends the call.
+
+**A status call.** The customer taps Call CarFix after paying. The agent opens with the job's news in one sentence (the "Voice" column in §9), then asks *"How can I help?"* It handles:
+- "Where's my mechanic?" / "How long?": the minutes and the clock time from `partner.etaMin` and `etaAt`
+- cancel (below)
+- "When do I get my money back?": the refund status from `payment.status`
+- "Call the mechanic": not possible in this prototype. *"I can't connect you to Ravi directly yet. Shall I connect you to someone from our team?"*
+- anything else it can't handle, after two tries: it offers a person (`handover`)
+
+**Cancel by voice.** The agent always confirms first, with the amount: *"Cancel the wash and refund ₹499?"* Then:
+
+| The job is | The agent |
+|---|---|
+| `draft`, `quoted` | cancels. *"Done, I've cancelled it. Nothing was charged."* |
+| `paid`, `dispatching`, `no_partner` | cancels; the refund follows. *"Done. ₹499 is on its way back to you."* |
+| `assigned`, `en_route`, `partner_cancelled` | says the partner is already on the way, then asks again. On yes it cancels with a full refund (prototype), and the job is flagged `cancelled_after_assign` |
+| `arrived`, `started` | doesn't cancel. *"Ravi is already with you, so let me connect you to someone from our team."* Then `handover` |
+| `completed` | doesn't cancel. For a problem with the work, `handover` |
+| `cancelled`, `refunded` | says it's already cancelled and gives the refund status |
+
+**No one free** (a ring with the reason `no_partner`): *"I'm sorry, no mechanic near you is free right now. I can keep trying, or cancel and refund your ₹4,400. What would you like?"*
+- "Keep trying": `keepTrying` runs the waves again, then *"I'll call you as soon as someone's free."* After two tries it no longer offers this; it offers the refund or a person.
+- "Refund": cancel, as above.
+
+### When something goes wrong
+
+These are the fallbacks the agent must handle. W3 tests each one.
+
+| Situation | What the agent does |
+|---|---|
+| Two picks not understood, silence twice, weak connection | puts the options on the screen and keeps listening (above) |
+| Silence at any other point | asks once more in simpler words; after a second silence, *"I'm still here. Take your time."*; after a third, it ends politely and the screen keeps the job where it was |
+| Speech-to-text fails | the session already falls back to the browser's speech recognition; while picking, the options also go on screen (`weak_connection`) |
+| Claude is slow or down | rules and fixed phrases only. It never waits silently: past the time limit it asks a yes/no question or puts the options on screen |
+| The call drops while booking | the job stays as it was. The screen shows where they were (the options or Pay) and a Call CarFix button |
+| The customer hangs up after paying | nothing is lost. Updates come by ring and on screen |
+| Payment fails | *"The payment didn't go through. Nothing was taken. Want to try again?"* After two failures: flag `payment_failed` and offer a person |
+| Not safe or urgent | flag `safety`, `handover`, never book |
+| Another service (AC, repairs, insurance) | *"Right now I can book a wash, breakdown help or a battery."* It offers a person (`handover` with the reason `out_of_scope`) |
+| Outside Bengaluru (`quote` says `out_of_area`) | *"We're only in Bengaluru for now. I'm sorry I can't help with this one."* It ends politely |
+| "That's not my car" (QR car is wrong) | asks for the car and updates the job before quoting |
+| The location is wrong | before paying: *"Tap Share location again on your screen."* After paying: `handover` |
+| "Too expensive" / asks for a discount | no discounts. It offers the cheaper option if there is one |
+| A price the data doesn't have (fuel for `bd-fuel`, the repair for `bd-check`) | says what's known: fuel at the pump price, paid to the mechanic; the repair price is agreed on the spot before work starts |
+| Asks for a person | `handover` at once |
+| No one on the desk to take a handover | the existing voice queue keeps a callback; the agent says when someone will call |
+| Changes language mid-call | the existing session handles it; brand and package names stay as they are |
+
 ## 4. Dispatch
 
-- **Wave 1:** the best 3 partners within 3 km, by push notification. Wait 45 s.
-- **Wave 2:** the next 5 within 6 km, by push plus a simulated voice offer. Wait 60 s.
-- **Wave 3:** widen to 10 km and alert the desk. Wait 90 s.
-- After the 3 waves, the job becomes `no_partner` and goes on the desk's list. A refund is offered after 10 minutes.
-- Only partners with the right skill and online count. For battery, they must also have the spec in stock.
-- **Picking one:** wait 20 s after the first acceptance (cut the wait short if every offer is answered). Then pick the best score:
-  `score = 0.5 × etaScore + 0.25 × rating/5 + 0.25 × finishRate`, where `etaScore = 1 − min(etaMin, 40)/40`.
-- **ETA:** straight-line km × 1.4 road factor ÷ 20 km/h, rounded up to minutes.
-- The partners who lose get `offer.taken` right away.
-- **Demo speed:** the setting `odDemoSpeed` (default 1; the demo uses 6) divides every wait.
+**Who counts:** online, the right skill, the battery spec in stock (battery only), not on another open job, and not in `excludedPartnerIds`.
+
+**The waves are distance rings, run in order:**
+
+| Wave | Within | Asks up to |
+|---|---|---|
+| 1 | 3 km | the 3 nearest |
+| 2 | 6 km | the 5 nearest |
+| 3 | 10 km | the 10 nearest |
+
+- In the first wave with anyone in it, offers go to everyone in that wave. **The nearest one says yes after 6 s.** The job is `assigned` to them, and the other offers become `taken`. There's no scoring and no declining in this prototype.
+- A wave with nobody in it ends after 9 s, and the next wave starts.
+- If nobody is found after wave 3, the job becomes `no_partner` and is flagged `no_partner`. CarFix rings the customer (§9).
+- `dispatch.waves` records every wave, including the empty ones, so the screen can show *"No one free within 3 km. Looking within 6 km…"*.
+- **ETA:** straight-line km × 1.4 road factor ÷ 20 km/h, rounded up to minutes. `etaAt` = now + `etaMin`. `promisedEtaAt` is set once, at assignment.
+- **Late:** when `etaAt` is 10 or more minutes past `promisedEtaAt`, the job is flagged `late` (once). CarFix rings the customer.
+- **Simulated partners** (every partner, for now). After `assigned`:
+  - `en_route` after 5 s
+  - they move toward the job every 2 s, updating `km`, `etaMin` and `etaAt`
+  - `arrived` when they reach it
+  - `started` 10 s later
+  - `completed` after the package minutes (wash) or 20 minutes (breakdown and battery); at most 2 minutes when `odDemoSpeed` is above 1, so a demo finishes
+- **A partner cancels** (only through the dev trigger below): `partner_cancelled` with a flag. Then at once `dispatching` again, with `round` + 1 and that partner in `excludedPartnerIds`.
+- **Keep trying** (from `no_partner`, by voice): the waves run again, with `round` + 1. At most twice.
+- **Demo speed:** the setting `odDemoSpeed` (default 1; the demo uses 6) divides every wait. A wave is never shorter than 3 s, so the screen can show it.
+- **Dev triggers**, only when `CARFIX_OD_DEV_TOOLS` is on:
+  - `POST /api/od/dev/jobs/:id/late {minutes?: 15}` holds the partner back, so the job runs late
+  - `POST /api/od/dev/jobs/:id/partner-cancel` makes the assigned partner cancel
+
+**Later:** offers that people answer, partners declining by `acceptRate`, and the best score instead of the nearest: `score = 0.5 × etaScore + 0.25 × rating/5 + 0.25 × finishRate`, where `etaScore = 1 − min(etaMin, 40)/40`, with a 20 s pick window after the first yes.
 
 ## 5. Events (server-sent events)
 
 One event type list for every screen:
 
-`job.updated` (the full job, after any change), `dispatch.wave`, `dispatch.offer`, `dispatch.answer`, `job.assigned`, `partner.moved`, `job.flagged`, `job.resolved`, `offer.new` and `offer.taken` (partner stream only).
+`job.updated` (the full job, after any change, rings included), `dispatch.wave`, `dispatch.offer`, `dispatch.answer`, `job.assigned`, `partner.moved`, `job.flagged`, `job.resolved`, `offer.new` and `offer.taken` (partner stream only), `call.summary` and `call.lesson` (desk stream only, §10).
+
+A ring has no event of its own. It arrives in `job.updated` as a new entry in `job.rings` with `state: "ringing"`.
 
 Streams:
 - `GET /api/od/jobs/:id/stream` (customer)
-- `GET /api/od/partner/:partnerId/stream`
+- `GET /api/od/partner/:partnerId/stream` (later, for the partner app)
 - `GET /api/od/desk/stream`
+
+Every event except `partner.moved` is saved in `od_events`. That's where the call archive lives (§10).
 
 ## 6. HTTP routes (`/api/od/*`, mounted from `server/ondemand/routes.js`)
 
@@ -207,14 +340,24 @@ Streams:
 | customer/agent | `POST /api/od/jobs/:id/choose` `{opId, optionId, via:"voice"\|"screen"}` | pick an option; sets `pick.via` |
 | customer/agent | `POST /api/od/jobs/:id/show-options` `{opId, reason}` | the screen backup: sets `pick.onScreen`, `reason` and `shownAt` (see §3) |
 | customer | `POST /api/od/jobs/:id/pay` `{opId, result:"success"\|"fail"}` | demo UPI → `paid` → starts dispatch. The sheet shows the chosen option's title and `payNowPaise` |
-| customer | `POST /api/od/jobs/:id/extras/:extraId` `{opId, approve}` | approve or decline extra work |
-| customer | `POST /api/od/jobs/:id/cancel` / `rate` | — |
-| partner | `POST /api/od/offers/:offerId/answer` `{opId, accept, reason?}` | accept or decline |
-| partner | `POST /api/od/jobs/:id/{enroute,arrive,complete}` | move the job along |
-| partner | `POST /api/od/jobs/:id/start` `{opId, otp}` | wrong OTP → `invalid {fields:["otp"]}`, at most 5 tries |
-| partner | `POST /api/od/jobs/:id/extras` `{opId, lines}` | ask for extra work |
-| desk | `GET  /api/od/desk/jobs?state=` · `POST /api/od/desk/jobs/:id/{assign,redispatch,refund,resolve}` | — |
-| desk | `GET  /api/od/desk/metrics?range=today\|week` | see `docs/ondemand/PLAN.md` W6 |
+| customer | `POST /api/od/jobs/:id/rings/:ringId/answer` `{opId}` | the ring becomes `answered`; the screen then opens the call (§9) |
+| customer | `POST /api/od/jobs/:id/rings/:ringId/decline` `{opId}` | the ring becomes `declined` |
+| desk | `GET  /api/od/desk/jobs?state=` | every on-demand job, newest first |
+| desk | `GET  /api/od/desk/voice?range=today\|week` | the voice numbers (§10) |
+| desk | `GET  /api/od/desk/calls?sort=worst\|newest&range=&lang=&outcome=` | call summaries, each with its points and reasons (§10) |
+| desk | `GET  /api/od/desk/calls/:callId` | one call: summary, transcript, lessons |
+| desk | `POST /api/od/desk/calls/:callId/lessons` `{opId, text, tag}` | write a lesson |
+| desk | `POST /api/od/desk/lessons/:lessonId/fixed` `{opId}` | mark a lesson fixed |
+| desk | `GET  /api/od/desk/learning/missed?range=` | the words the agent missed, grouped (§10) |
+| desk | `GET  /api/od/desk/learning/export?format=json\|md` | the archive as one file (§10) |
+| dev | `POST /api/od/dev/jobs/:id/late` · `POST /api/od/dev/jobs/:id/partner-cancel` | demo triggers (§4) |
+
+There is no customer cancel route in this prototype. The agent cancels in-process (§7).
+
+**Later**, with the partner app and the desk actions:
+- customer: `POST /api/od/jobs/:id/cancel` (a screen button), `/rate`, `/extras/:extraId` `{opId, approve}`
+- partner: `POST /api/od/offers/:offerId/answer` `{opId, accept, reason?}`, `POST /api/od/jobs/:id/{enroute,arrive,complete}`, `POST /api/od/jobs/:id/start` `{opId, otp}`, `POST /api/od/jobs/:id/extras` `{opId, lines}`, `POST /api/od/partner/:partnerId/{online,location}`
+- desk: `POST /api/od/desk/jobs/:id/{assign,redispatch,refund,resolve}`, `GET /api/od/desk/metrics?range=` (the business numbers)
 
 Also available today, built in W0:
 - `GET /api/od/services` returns `services.json`.
@@ -238,31 +381,182 @@ Any route that isn't built yet answers `501 {ok:false, error:"not_built", workst
 
 | Module | Owner | Routes |
 |---|---|---|
-| `jobs.routes.js` | W1 | `/api/od/services`, `/q`, `/fixtures`, `/jobs/*` (customer and partner job steps), `/desk/jobs/:id/refund\|resolve` |
-| `dispatch.routes.js` | W2 | `/api/od/partners`, `/partner/*`, `/offers/*`, `/desk/jobs/:id/assign\|redispatch` |
-| `metrics.routes.js` | W6 | `/api/od/desk/jobs`, `/desk/stream`, `/desk/metrics` |
+| `jobs.routes.js` | W1 | `/api/od/services`, `/q`, `/fixtures`, `/jobs/*` (including the ring answer and decline) |
+| `dispatch.routes.js` | W2 | `/api/od/partners`, `/dev/jobs/:id/late\|partner-cancel`; later `/partner/*`, `/offers/*` |
+| `metrics.routes.js` | W6 | `/api/od/desk/*`: jobs, stream, voice, calls, lessons, learning |
 
 ## 7. The voice agent's commands into the app
 
 The agent calls these in-process through `server/ondemand/agent-client.js`. They are the same functions as the routes above, with no HTTP in between:
 
-`getServices()` · `getJob(id)` · `updateJob({opId, jobId, expectedVersion, ...facts})` · `quote({opId, jobId, expectedVersion})` · `choose({opId, jobId, optionId, via: "voice"})` · `showOptions({opId, jobId, reason})` · `flag({opId, jobId, reason})` · `handover({opId, jobId, reason})`
+- `getServices()` · `getJob(id)`
+- `updateJob({opId, jobId, expectedVersion, ...facts})`
+- `quote({opId, jobId, expectedVersion})`
+- `choose({opId, jobId, optionId, via: "voice"})` · `showOptions({opId, jobId, reason})`
+- `flag({opId, jobId, reason})` · `handover({opId, jobId, reason})`
+- `cancel({opId, jobId, reason})`: follows the table in §3. It refunds when something was paid, flags `cancelled_after_assign` when a partner was assigned, and refuses from `arrived` on with `not_allowed`
+- `keepTrying({opId, jobId})`: `no_partner` → `dispatching` (W2 runs the waves). `not_allowed` after two tries
+- `ring({opId, jobId, reason})`: starts a ring, or adds the reason to the one already ringing (§9)
+- `endRing({opId, jobId, ringId, state, callId?})`: `missed` or `spoken_in_call`
+
+W1 owns `cancel`, `ring` and `endRing`. W2 owns `keepTrying`. Until they merge, `agent-client.js` uses stand-ins that follow this contract.
 
 The agent never calls `pay`. The customer pays on the screen, and the agent says "Tap Pay on your screen" and waits for `job.updated` with `payment.status = paid`. If the customer taps a card first, the agent sees `chosenOptionId` change in `job.updated` and moves on to payment.
 
+At the end of every on-demand call, the agent publishes one `call.summary` (§10).
+
 ## 8. Fixtures
 
-`contracts/fixtures/ondemand/` holds one job in each state, plus four extras:
-- `battery-quoted` (3 options, one per brand)
-- `breakdown-quoted` (1 option)
-- `flagged` (a breakdown where the caller is not safe)
-- `quoted-onscreen` (the wash quote sent to the screen after two picks that weren't understood)
+`contracts/fixtures/ondemand/` holds one job in each state, plus these extras:
+- `quoted-onscreen`: the wash quote sent to the screen after two picks that weren't understood
+- `cancelled`: a wash cancelled by voice before paying (nothing charged)
+- `assigned-ringing`: mechanic found after the caller hung up, so CarFix is ringing (`assigned` is the same moment said on the booking call)
+- `late`: on the way, 18 minutes past the promised time, ringing
+- `partner_cancelled`: the partner cancelled on the way, ringing
+- `breakdown-quoted`: 1 option
+- `flagged`: a breakdown where the caller is not safe
+- `battery-quoted`: 3 options, one per brand
+- `no_partner`: a 65Ah battery in Electronic City, where nobody within 10 km has one, ringing
+- `refunded`: the same job after the caller chose a refund on the ring
+- later, for the partner app: `extra_pending` and `rated`
 
-`index.json` lists them. Rebuild them with `node scripts/build-od-fixtures.js` after changing `services.json`, `partners.json` or a field in section 2.
+`call-summaries.json` holds sample call summaries and lessons for the voice learning page (§10). They cover:
+- a clean English booking
+- a Hindi pick nobody understood, sent to the screen
+- a Tamil caller who isn't safe
+- a Kannada call dropped on a weak connection
+- a slow Telugu status call
+- a no-partner ring that ended in a refund
+- an out-of-scope request handed to a person
+- a partner-cancelled ring
+
+`index.json` lists the jobs. Rebuild everything with `node scripts/build-od-fixtures.js` after changing `services.json`, `partners.json` or a field in sections 2 or 10.
 
 Services and partners aren't fixtures. The UI reads them from `GET /api/od/services` and `GET /api/od/partners`.
 
 Fixture job ids are `fx-<name>`. The UI workstreams build against them before the backend is merged:
 - `?fixture=<name>` on a page
 - `GET /api/od/jobs/fx-<name>`
-- `POST /api/od/dev/replay` for a live sequence
+- `POST /api/od/dev/replay` for a live sequence (default: the main path, with the ring at `assigned`)
+
+## 9. Keeping the customer updated: the screen and a call from CarFix
+
+People worry most after paying. So every update shows on screen, and the bad ones also come as a call from CarFix. Every screen after paying has a **Call CarFix** button and the line *"Need to change or cancel? Call CarFix."*
+
+| Moment | Screen (English) | Voice (in the caller's language, same meaning) | Rings? |
+|---|---|---|---|
+| `paid` / `dispatching` | "Booked. Finding your mechanic." Waves: "Asking 2 mechanics within 3 km…" | said at the end of the booking call | no |
+| `assigned` | "Ravi is coming. About 12 min, by 4:35 pm." ★ 4.7 | "Good news: Ravi is on the way, about 12 minutes from you." | yes, unless the booking call is still open |
+| `en_route` | the same, with the minutes counting down | — | no |
+| late (flag) | "Ravi is running late. New time: about 27 min, by 4:50 pm. Sorry about this." | "I'm sorry, Ravi is running late, about 27 minutes now. If you'd rather not wait, I can cancel and refund you." | yes |
+| `no_partner` | "No mechanic is free near you right now. We're still on it." | "I'm sorry, no mechanic near you is free right now. I can keep trying, or cancel and refund your ₹4,400. What would you like?" | yes |
+| `partner_cancelled`, then `dispatching` | "Ravi had to cancel. We're finding someone else for you now." | "I'm sorry, Ravi had to cancel. I'm already finding someone else and I'll call you as soon as someone's on the way." | yes |
+| `arrived` | "Ravi has arrived." | — | no |
+| `started` | "Ravi is working on your car." | — | no |
+| `completed` | "Done. You paid ₹499." Breakdown: "Pay Ravi the rest on the spot: ₹200." | — | no |
+| `cancelled` / `refunded` | "Cancelled. ₹4,400 is on its way back to you." / "Cancelled. Nothing was charged." | said in the call that cancelled it | no |
+
+**How the agent talks at these moments:**
+- Say sorry first when the news is bad, then the fact (a name, a time), then a choice, then what happens next and when.
+- Never blame the partner. No exclamation marks for bad news.
+- The screen and the voice say the same thing.
+
+**How a ring works:**
+- W3's `ring.js` watches `job.updated`. When one of the four reasons happens:
+  - if a call about this job is open, the agent says it in that call, at the next pause (`spoken_in_call`)
+  - if not, it calls `ring` and the job gets a ring with `state: "ringing"`
+- **One ring at a time.** News that comes while a ring is ringing is added to its `reasons`. The agent's first words cover every reason not yet heard, from the job as it is now. For example: *"I'm sorry, Ravi had to cancel. The good news: Murali is already on the way, about 4 minutes from you."*
+- The screen shows a full-screen "CarFix is calling" with Answer and Decline. It plays a ringtone and vibrates where the browser allows; the visual ring always shows.
+- **Answer:** the screen calls `POST .../rings/:ringId/answer`, then starts the call with `POST /api/voice/sessions {lang, mode: "ondemand", jobId}`. It must not send `ringId` there: that field is for the repair flow's reminder rings and would be refused. The agent finds the answered ring on the job and opens with its news.
+- **Decline**, or no answer after 30 s (`missed`): the news stays on screen as a card with Call CarFix. There's no second ring for the same news.
+- **Prototype limit:** a ring only reaches a customer whose `/go` page is open, because there's no real phone number yet. The screen remembers the job (see W4 in the plan), so opening `/go/<code>` again shows the latest news.
+
+## 10. Voice learning: call summaries and the archive
+
+Every on-demand call (booking, status or ring) ends with one `call.summary` event, published by the agent (W3). The desk (W6) ranks the calls, keeps lessons, and shows what to improve.
+
+```
+CallSummary {
+  callId, jobId, service: "wash"|"breakdown"|"battery"|null, lang: "en"|"hi"|"kn"|"ta"|"te",
+  kind: "booking"|"status"|"ring", ringReasons: [reason]|null,
+  startedAt, endedAt, seconds,
+  outcome: "paid"|"picked_not_paid"|"quoted_not_picked"|"cancelled"|"handover"|"status_given"|"keep_trying"|"dropped"|"hung_up",
+  turns: { caller, rules, claude, unclear },     // how each caller turn was understood; rules + claude + unclear = caller
+  fallbackReplies,                               // agent replies that used fixed text because Claude was slow or failed
+  sayAgain, silences,
+  screenBackup: null|<a pick.reason>,
+  claudeTimeouts, sttFailures, browserSpeech: bool, reconnects,
+  firstWordMs: { median, p95 },                  // from the caller stopping to the agent's first sound
+  handover: null|{ reason },                     // safety, asked, out_of_scope, payment_failed, not_understood, cancel_after_arrival, other
+  missed: [{ text, lang, stage, at }],           // caller words neither the rules nor Claude understood
+  transcript: [{ who: "caller"|"agent"|"screen", text, en?, lane?, at? }]   // en: English under every non-English line; lane: rules|claude|null
+}
+```
+
+`stage` is one of `service`, `safety`, `details`, `pick`, `yes_no`, `status`, `cancel`, `other`.
+
+**Points: which calls went worst.** W6 adds points per call. The reasons are the labels of every row that scored:
+
+| What happened | Points |
+|---|---|
+| A booking call dropped or hung up before paying | 3 |
+| Handed to a person, except for safety | 2 |
+| Options sent to the screen | 2 |
+| Each unclear turn | 1 |
+| Each Claude timeout | 1 |
+| Speech-to-text failed, or the browser's speech recognition was used | 1 |
+| First-word delay p95 over 2.5 s | 1 |
+| A booking call over 4 minutes | 1 |
+| Each "say that again" or silence | 0.5 |
+
+**Worst calls:** the top 10 by points in the range, newest first when tied.
+
+**Lessons:** someone on the desk reads a worst call and writes what to change:
+```
+Lesson { id, callId, text, tag: "rules_words"|"prompt"|"speech_to_text"|"speed"|"flow"|"other", by, at, fixed: bool }
+```
+Lessons are saved as `call.lesson` events: one when written, one when marked fixed.
+
+**Missed words:** every `missed` entry is grouped by stage and language, with a count and up to three examples. This is the list to add to the rules. For example, Hindi "बीच वाली" ("the middle one") at the `pick` stage.
+
+**Voice numbers** (`GET /api/od/desk/voice`), today or this week, overall and per language:
+- calls by kind; the share of paid jobs booked with no person involved
+- picks by voice vs on screen; screen backups by reason
+- unclear turns, "say that again" and silences per call
+- caller turns understood by rules, by Claude, or not at all
+- Claude timeouts, fallback replies, speech-to-text failures, the share of calls on browser speech recognition
+- first-word delay: median and p95
+- handovers by reason; dropped calls
+- rings: answered, declined, missed, spoken in a call
+
+**Keeping the archive:** summaries and lessons live in `od_events`. Without Supabase that's the SQLite file, so they last. On the live link (Supabase on) they last only until the server restarts. So after each test day, save `GET /api/od/desk/learning/export?format=md` to `docs/ondemand/learning/<date>.md` and commit it. Syncing to Supabase is later.
+
+## 11. Module interfaces (in-process)
+
+So the five branches fit together on the first merge. Every function returns `{ok: true, job}` or `{ok: false, error, ...}` (§6, "Results"), unless it says otherwise. Every command takes an `opId`, and a repeated `opId` returns the first result.
+
+**`server/ondemand/jobs.js` (W1)**
+- `create({opId, service?, car?, location?, qr?, customer?})`, `get(id)` → job or null, `list({state?})` → jobs, newest first
+- `update({opId, jobId, expectedVersion?, location?, car?, safety?, details?, pick?, partner?, dispatch?})`: facts only, never the state. W2 sets `partner` and `dispatch` through it.
+- `quote`, `choose`, `showOptions`: as in §6 and §7
+- `move({opId, jobId, to, by, patch?})`: one state change from the table in §2, with `patch` merged in the same version. Any other move: `not_allowed`. W2 uses it for `dispatching`, `assigned`, `en_route`, `arrived`, `started`, `completed`, `no_partner`, `partner_cancelled`.
+- `flag({opId, jobId, reason})`, `cancel({opId, jobId, reason, by?, via?})`, `addCall({jobId, callId})`
+- `ring({opId, jobId, reason})`, `endRing({opId, jobId, ringId, state, callId?})`, `answerRing({opId, jobId, ringId})`, `declineRing({opId, jobId, ringId})`
+- `reset()` for tests: empties `od_jobs`
+- `server/ondemand/payment.js`: `pay({opId, jobId, result})`, `refund({opId, jobId})`
+
+**`server/ondemand/dispatch.js` (W2)**
+- It starts dispatch by itself: `attach()` listens (`events.on`) for `job.updated` with `state: "paid"` and calls `start(jobId)` once per round. W1 doesn't call it.
+- `start(jobId)`, `keepTrying({opId, jobId})`, `partnerCancel(jobId)`, `delay(jobId, minutes)`, `detach()` and `stopAll()` for tests
+- `server/ondemand/fleet-sim.js`: `startSim()` / `stopSim()`; `geo.js`: `km(a, b)`, `etaMin(km)`, `stepToward(from, to, km)`
+
+**`server/ondemand/agent-client.js` (W3)**
+- The §7 commands. Each loads `./jobs` or `./dispatch` with `require` inside the function, so the branch works before W1 and W2 are merged.
+- `useBackend(fake)` swaps in a stand-in for tests.
+- `server/ondemand/ring.js`: `attach()` / `detach()`, watching `job.updated` (§9)
+
+**`server/ondemand/learning.js` (W6)**
+- `summaries({range?})`, `points(summary)` → `{points, reasons}`, `worst({range?, limit?})`, `missed({range?})`, `numbers({range?})`, `exportArchive({format})`
+- It reads `call.summary` and `call.lesson` from `events.history`. With dev tools on and no real summaries yet, it adds the samples from `call-summaries.json`.
+
+**Started with the server (W7):** `dispatch.attach()`, `fleet-sim.startSim()`, `ring.attach()`, so they run automatically.

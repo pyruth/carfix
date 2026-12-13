@@ -88,13 +88,19 @@
     "ref": null
   },
   "dispatch": {
+    "rule": "nearest",
+    "round": 0,
     "wave": 0,
     "startedAt": null,
+    "waves": [],
     "offers": [],
     "assignedPartnerId": null,
+    "excludedPartnerIds": [],
     "scoreBreakdown": null
   },
   "partner": null,
+  "rings": [],
+  "cancel": null,
   "otp": {
     "start": null
   },
@@ -113,6 +119,9 @@
     }
   ],
   "callId": "call-fx-draft",
+  "callIds": [
+    "call-fx-draft"
+  ],
   "createdAt": "2026-12-13T05:00:00.000Z",
   "updatedAt": "2026-12-13T05:01:28.000Z"
 }

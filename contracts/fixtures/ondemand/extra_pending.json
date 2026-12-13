@@ -1,6 +1,6 @@
 {
   "id": "fx-extra_pending",
-  "ref": "CF-1407",
+  "ref": "CF-1629",
   "version": 9,
   "service": "breakdown",
   "state": "extra_pending",
@@ -62,32 +62,58 @@
     "ref": "DEMO-UPI-7790"
   },
   "dispatch": {
+    "rule": "nearest",
+    "round": 1,
     "wave": 1,
     "startedAt": "2026-12-13T05:01:30.000Z",
+    "waves": [
+      {
+        "n": 1,
+        "radiusKm": 3,
+        "asked": 2,
+        "startedAt": "2026-12-13T05:01:30.000Z",
+        "endedAt": "2026-12-13T05:01:36.000Z"
+      }
+    ],
     "offers": [
       {
-        "id": "of-9",
+        "id": "of-1-1-ravi",
         "partnerId": "p-ravi",
         "wave": 1,
         "channel": "push",
         "sentAt": "2026-12-13T05:01:30.000Z",
         "answer": "accepted",
-        "answeredAt": "2026-12-13T05:01:37.000Z"
+        "answeredAt": "2026-12-13T05:01:36.000Z"
+      },
+      {
+        "id": "of-1-1-suresh",
+        "partnerId": "p-suresh",
+        "wave": 1,
+        "channel": "push",
+        "sentAt": "2026-12-13T05:01:30.000Z",
+        "answer": "taken",
+        "answeredAt": "2026-12-13T05:01:36.000Z"
       }
     ],
     "assignedPartnerId": "p-ravi",
+    "excludedPartnerIds": [],
     "scoreBreakdown": null
   },
   "partner": {
     "id": "p-ravi",
     "firstName": "Ravi",
     "rating": 4.7,
+    "km": 0.3,
     "etaMin": 0,
+    "etaAt": "2026-12-13T05:15:00.000Z",
+    "promisedEtaAt": "2026-12-13T05:03:36.000Z",
     "lat": 12.9345,
     "lng": 77.6268
   },
+  "rings": [],
+  "cancel": null,
   "otp": {
-    "start": "1937"
+    "start": null
   },
   "extras": [
     {
@@ -129,7 +155,7 @@
     },
     {
       "state": "assigned",
-      "at": "2026-12-13T05:02:00.000Z",
+      "at": "2026-12-13T05:01:36.000Z",
       "by": "system"
     },
     {
@@ -154,6 +180,9 @@
     }
   ],
   "callId": "call-fx-extra_pending",
+  "callIds": [
+    "call-fx-extra_pending"
+  ],
   "createdAt": "2026-12-13T05:00:00.000Z",
   "updatedAt": "2026-12-13T05:20:00.000Z"
 }

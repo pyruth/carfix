@@ -3,8 +3,11 @@
   W6 owns this file (docs/ondemand/PLAN.md). Today: a stub that lists the
   jobs GET /api/od/desk/jobs returns (the fixtures until W1 is merged).
 
-  To build: the live board, the problem list and the numbers
-  (GET /api/od/desk/stream, GET /api/od/desk/metrics).
+  To build (PLAN.md W6, contract section 10): two tabs. Jobs, a live
+  read-only list (GET /api/od/desk/jobs, /api/od/desk/stream). Voice
+  learning: the voice numbers, the worst calls with lessons, the missed
+  words and the export (GET /api/od/desk/voice, /calls, /learning/*).
+  The business numbers (/api/od/desk/metrics) and desk actions are later.
 */
 
 import { h, api, page, pageHead, card, empty } from './core.js';

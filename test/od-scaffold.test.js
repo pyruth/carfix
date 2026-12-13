@@ -97,6 +97,63 @@ test('fixtures: one per state, valid options, states from the contract', () => {
   assert.equal(fixtures.get('breakdown-quoted').options[0].payNowPaise, services.visitFeePaise);
 });
 
+// Straight-line km (contract section 4).
+function km(a, b) {
+  const r = (d) => (d * Math.PI) / 180;
+  const s = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(s));
+}
+
+test('fixtures follow the voice-first rules: nearest partner, waves as rings, no OTP, rings for updates', () => {
+  const RADIUS = { 1: 3, 2: 6, 3: 10 };
+  for (const j of fixtures.all()) {
+    assert.equal(j.otp.start, null, `${j.id}: no OTP in this prototype`);
+    assert.ok(Array.isArray(j.rings) && Array.isArray(j.callIds) && Array.isArray(j.dispatch.waves), `${j.id} has rings, callIds, waves`);
+    for (const o of j.dispatch.offers) {
+      const p = partners.find((x) => x.id === o.partnerId);
+      assert.ok(p.online && p.skills.includes(j.service), `${j.id}: ${p.id} can do ${j.service}`);
+      assert.ok(km(j.location, p.home) <= RADIUS[o.wave], `${j.id}: ${p.id} is inside wave ${o.wave}`);
+    }
+    if (j.dispatch.assignedPartnerId) {
+      const asked = j.dispatch.offers.map((o) => ({ id: o.partnerId, km: km(j.location, partners.find((x) => x.id === o.partnerId).home) }));
+      const nearest = asked.sort((a, b) => a.km - b.km)[0];
+      assert.equal(j.dispatch.assignedPartnerId, nearest.id, `${j.id}: the nearest partner gets it`);
+      assert.ok(j.dispatch.offers.every((o) => (o.partnerId === nearest.id ? o.answer === 'accepted' : o.answer === 'taken')), `${j.id}: the others are taken`);
+    }
+    if (j.partner) assert.ok(j.partner.etaAt && j.partner.promisedEtaAt && typeof j.partner.km === 'number', `${j.id}: partner card has km and times`);
+  }
+  assert.deepEqual(fixtures.get('assigned-ringing').rings.map((r) => [r.reasons, r.state]), [[['assigned'], 'ringing']]);
+  assert.equal(fixtures.get('assigned').rings[0].state, 'spoken_in_call');
+  const late = fixtures.get('late');
+  assert.ok(Date.parse(late.partner.etaAt) - Date.parse(late.partner.promisedEtaAt) >= 10 * 60_000, 'late means 10+ minutes past the promise');
+  assert.ok(late.flags.some((f) => f.reason === 'late') && late.rings.at(-1).state === 'ringing');
+  const none = fixtures.get('no_partner');
+  assert.deepEqual(none.dispatch.waves.map((w) => w.asked), [0, 0, 0]);
+  assert.equal(none.rings[0].reasons[0], 'no_partner');
+  assert.equal(fixtures.get('refunded').cancel.via, 'voice');
+  assert.equal(fixtures.get('cancelled').payment.status, 'none', 'cancelled before paying: nothing charged');
+  assert.deepEqual(fixtures.get('partner_cancelled').dispatch.excludedPartnerIds, ['p-ravi']);
+});
+
+test('call summaries: sample calls for the voice learning archive match the contract', () => {
+  const { summaries, lessons } = require('../contracts/fixtures/ondemand/call-summaries.json');
+  const LANGS = ['en', 'hi', 'kn', 'ta', 'te'];
+  const OUTCOMES = ['paid', 'picked_not_paid', 'quoted_not_picked', 'cancelled', 'handover', 'status_given', 'keep_trying', 'dropped', 'hung_up'];
+  assert.ok(summaries.length >= 6);
+  assert.equal(new Set(summaries.map((s) => s.callId)).size, summaries.length);
+  for (const s of summaries) {
+    assert.ok(LANGS.includes(s.lang), s.callId);
+    assert.ok(OUTCOMES.includes(s.outcome), `${s.callId} outcome ${s.outcome}`);
+    assert.ok(['booking', 'status', 'ring'].includes(s.kind), s.callId);
+    const caller = s.transcript.filter((l) => l.who === 'caller');
+    assert.equal(s.turns.caller, caller.length, `${s.callId} counts caller turns`);
+    assert.equal(s.turns.rules + s.turns.claude + s.turns.unclear, s.turns.caller, `${s.callId} every turn is rules, Claude or unclear`);
+    assert.equal(s.missed.length, s.turns.unclear, `${s.callId} keeps the words it missed`);
+    if (s.lang !== 'en') for (const l of s.transcript.filter((x) => x.who !== 'screen')) assert.ok(l.en, `${s.callId}: English under every line`);
+  }
+  for (const l of lessons) assert.ok(summaries.some((s) => s.callId === l.callId), `lesson ${l.id} points at a call`);
+});
+
 test('the route matcher reads :params and refuses other shapes', () => {
   const m = matcher('/api/od/jobs/abc%20d/pay');
   assert.deepEqual(m('/api/od/jobs/:id/pay'), { id: 'abc d' });
@@ -113,9 +170,10 @@ test('stub routes: services, QR, fixtures, partners; commands answer 501 not_bui
   assert.equal((await get('/api/od/jobs/fx-assigned')).body.job.state, 'assigned');
   assert.equal((await get('/api/od/fixtures/nope')).status, 404);
   assert.equal((await get('/api/od/partners')).body.partners.length, 25);
+  // A job that doesn't exist: 501 before W1 is merged, a typed failure after.
   const pay = await fetch(`${base}/api/od/jobs/x/pay`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
-  assert.equal(pay.status, 501);
-  assert.equal((await pay.json()).workstream, 'W1');
+  assert.ok([400, 404, 409, 501].includes(pay.status), `pay on a missing job: ${pay.status}`);
+  assert.equal((await pay.json()).ok, false);
   const answer = await fetch(`${base}/api/od/offers/o1/answer`, { method: 'POST', body: '{}' });
   assert.equal((await answer.json()).workstream, 'W2');
   assert.equal((await get('/api/od/nothing')).status, 404);
@@ -125,7 +183,7 @@ test('desk routes need staff', async () => {
   assert.equal((await get('/api/od/desk/jobs')).status, 401);
   const r = await get('/api/od/desk/jobs?state=no_partner', STAFF);
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.jobs.map((j) => j.id), ['fx-no_partner']);
+  assert.ok(r.body.jobs.every((j) => j.state === 'no_partner'));
   assert.equal((await get('/api/od/desk/metrics', STAFF)).body.workstream, 'W6');
 });
 
@@ -148,6 +206,7 @@ test('live events: a customer gets their job only; a partner gets their offers; 
   const partReq = listen.last;
   await Promise.all([custReq.ready, partReq.ready]);
   events.publish({ type: 'offer.new', jobId: 'job-a', partnerIds: ['p-ravi'], data: { offerId: 'o1' } }); // not for the customer
+  events.publish({ type: 'call.summary', jobId: 'job-a', partnerIds: ['p-ravi'], data: { callId: 'c1' } }); // desk only
   events.publish({ type: 'job.updated', jobId: 'job-b', data: {} }); // another job
   events.publish({ type: 'job.updated', jobId: 'job-a', data: { job: { id: 'job-a' } } });
   const [c] = await customer;
@@ -155,7 +214,8 @@ test('live events: a customer gets their job only; a partner gets their offers; 
   assert.equal(c.type, 'job.updated');
   assert.equal(c.jobId, 'job-a');
   assert.equal(p.type, 'offer.new');
-  assert.ok(events.history({ jobId: 'job-a' }).length >= 2);
+  assert.ok(events.history({ jobId: 'job-a' }).length >= 3);
+  assert.equal(events.history({ jobId: 'job-a', types: ['call.summary'] }).length, 1, 'call summaries are saved for the archive');
   assert.throws(() => events.publish({ type: 'job.exploded' }), /Unknown/);
 });
 
