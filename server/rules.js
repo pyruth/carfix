@@ -938,6 +938,29 @@ const DAY_LISTS = [
   [1, makeList(['tomorrow', 'kal', 'कल', 'ನಾಳೆ', 'naale', 'நாளை', 'நாளைக்கு', 'naalaiku', 'రేపు', 'repu'])],
   [0, makeList(['today', 'aaj', 'आज', 'ಇಂದು', 'ಇವತ್ತು', 'ivattu', 'இன்னைக்கு', 'இன்று', 'innaiku', 'ఈరోజు', 'eeroju'])],
 ];
+// A day of the week ("Friday", "வெள்ளிக்கிழமை"): 0 Sunday to 6 Saturday. The call turns it into days from today.
+const WEEKDAY_LISTS = [
+  [0, makeList(['sunday', 'ravivar', 'रविवार', 'संडे', 'ಭಾನುವಾರ', 'ஞாயிற்றுக்கிழமை', 'ஞாயிறு', 'சண்டே', 'ఆదివారం', 'సండే'])],
+  [1, makeList(['monday', 'somvar', 'सोमवार', 'मंडे', 'ಸೋಮವಾರ', 'திங்கட்கிழமை', 'திங்கள்', 'மண்டே', 'సోమవారం', 'మండే'])],
+  [2, makeList(['tuesday', 'mangalvar', 'मंगलवार', 'ಮಂಗಳವಾರ', 'செவ்வாய்க்கிழமை', 'செவ்வாய்', 'டியூஸ்டே', 'మంగళవారం'])],
+  [3, makeList(['wednesday', 'budhvar', 'बुधवार', 'ಬುಧವಾರ', 'புதன்கிழமை', 'புதன்', 'வெட்னஸ்டே', 'బుధవారం'])],
+  [4, makeList(['thursday', 'guruvar', 'गुरुवार', 'ಗುರುವಾರ', 'வியாழக்கிழமை', 'வியாழன்', 'தர்ஸ்டே', 'గురువారం'])],
+  [5, makeList(['friday', 'shukravar', 'शुक्रवार', 'फ्राइडे', 'ಶುಕ್ರವಾರ', 'ಫ್ರೈಡೇ', 'வெள்ளிக்கிழமை', 'வெள்ளி', 'ஃப்ரைடே', 'ப்ரைடே', 'శుక్రవారం', 'ఫ్రైడే'])],
+  [6, makeList(['saturday', 'shanivar', 'शनिवार', 'ಶನಿವಾರ', 'சனிக்கிழமை', 'சனி', 'சாட்டர்டே', 'శనివారం'])],
+];
+// A clock time ("5 o'clock", "5 baje", "5 மணி", "5 pm"): which part of the day it falls in.
+const HOUR_RE = /(?:^|\D)(\d{1,2})(?:\s\d{2})?\s*(o\s?clock|oclock|baje|pm|am|बजे|ಗಂಟೆ|ಗಂಟೆಗೆ|மணி|மணிக்கு|ஓ கிளாக்|గంటలకు|గంటకు)/;
+function hourPart(norm) {
+  const m = HOUR_RE.exec(norm);
+  if (!m) return null;
+  let h = Number(m[1]);
+  if (h < 1 || h > 23) return null;
+  if (m[2] === 'pm' && h < 12) h += 12;
+  else if (m[2] !== 'am' && h <= 7) h += 12; // "5 o'clock" for a car visit means 5 in the evening
+  if (h < 12) return 'morning';
+  if (h < 16) return 'afternoon';
+  return 'evening';
+}
 const PART_LISTS = [
   ['morning', makeList(['morning', 'subah', 'सुबह', 'ಬೆಳಿಗ್ಗೆ', 'ಬೆಳಗ್ಗೆ', 'காலை', 'kaalai', 'ఉదయం', 'podduna'])],
   ['afternoon', makeList(['afternoon', 'dopahar', 'दोपहर', 'ಮಧ್ಯಾಹ್ನ', 'மதியம்', 'madhiyam', 'మధ్యాహ్నం'])],
@@ -951,7 +974,8 @@ const findLater = makeList([
 function detectIntents(norm, step) {
   const change = !!findChange(withoutProblemPhrases(norm));
   const timeDay = (DAY_LISTS.find(([, find]) => find(norm)) || [null])[0];
-  const timePart = (PART_LISTS.find(([, find]) => find(norm)) || [null])[0];
+  const timePart = (PART_LISTS.find(([, find]) => find(norm)) || [null])[0] || hourPart(norm);
+  const timeWeekday = (WEEKDAY_LISTS.find(([, find]) => find(norm)) || [null])[0];
   return {
     change,
     changeWhat: !change ? null : findProblemWord(norm) ? 'problem' : findAreaWord(norm) ? 'area' : findCarWord(norm) ? 'car' : null,
@@ -964,6 +988,7 @@ function detectIntents(norm, step) {
     // Times only matter once a garage has been offered.
     timeDay: step === 'choose' ? timeDay : null,
     timePart: step === 'choose' ? timePart : null,
+    timeWeekday: step === 'choose' && timeDay === null ? timeWeekday : null,
     otherTime: step === 'choose' && !!findLater(norm),
   };
 }

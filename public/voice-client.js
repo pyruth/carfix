@@ -42,7 +42,8 @@
     // detection so the leftover echo of the agent does not count) for `duckMs` lowers the
     // agent's voice to duckGain; for `stopMs` it stops it and tells the server (barge_in).
     // Dips shorter than `gapMs` do not reset the count; longer ones restore the volume.
-    barge: { threshold: 0.04, duckMs: 100, stopMs: 200, gapMs: 60 },
+    // Raised after live tests: a person talking nearby, or a short "hmm", stopped the agent.
+    barge: { threshold: 0.06, duckMs: 150, stopMs: 700, gapMs: 120 },
     duckGain: 0.25,
     jitterMs: 100, // the live line to a person: how far ahead to play
     jitterMaxMs: 250, // further ahead than this, frames are dropped
@@ -1560,6 +1561,7 @@
       mute(on) {
         c.muted = on === undefined ? !c.muted : Boolean(on);
         if (c.track) c.track.enabled = !c.muted; // a muted track sends silence, so the line stays up
+        if (role === 'customer' && c.ready) send({ type: 'mute', on: c.muted }); // no "are you there?" while muted
         return c.muted;
       },
       hangUp,

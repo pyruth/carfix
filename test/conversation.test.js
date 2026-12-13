@@ -156,3 +156,23 @@ test('Asking for a different visit time', async () => {
   assert.notEqual(moved.agent.offer.slot, before);
   assert.match(moved.say, /Shall I book it\?$/);
 });
+
+test('Live test fixes: weekday and clock time, the car asked once, Tamil in English letters stays Tamil', async () => {
+  // "Friday 5 o'clock" after the offer: a Friday evening window, not the same time again.
+  const quoted = await play('en', ['My AC is not cooling', 'Swift', 'Koramangala']);
+  assert.equal(quoted.agent.step, 'choose');
+  const fri = await call.handleTurn(quoted.callId, "No, I want Friday 5 o'clock");
+  const slot = call.getCall(quoted.callId).offer.slot;
+  assert.equal(new Date(`${slot.date}T00:00:00Z`).getUTCDay(), 5, `a Friday: ${fri.say}`);
+  assert.equal(slot.startHour, 17);
+
+  // The car not understood: the job is not read out again, only the car question.
+  const first = await play('en', ['My AC is not cooling']);
+  assert.match(first.say, /^Okay, AC service\. Which car is it\?$/);
+  const again = await call.handleTurn(first.callId, 'what did you ask?');
+  assert.doesNotMatch(again.say, /Okay, AC service/);
+
+  // Tamil in English letters: the call stays in Tamil.
+  const ta = await play('ta', ['So naanga Bengaluru-la irukkom ippo', 'Side mirror udainju pochu enna panrathu']);
+  assert.equal(call.getCall(ta.callId).lang, 'ta');
+});

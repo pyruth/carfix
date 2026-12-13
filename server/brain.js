@@ -51,7 +51,7 @@ const SCHEMA = {
     handoff_note: nullable(text),
     intent: { type: 'string', enum: INTENTS },
     faq: nullable({ type: 'string', enum: FAQS }),
-    time_day: nullable({ type: 'string', enum: ['today', 'tomorrow', 'day_after'] }),
+    time_day: nullable({ type: 'string', enum: ['today', 'tomorrow', 'day_after', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] }),
     time_part: nullable({ type: 'string', enum: ['morning', 'afternoon', 'evening'] }),
     problems: { type: 'array', items: { type: 'string', enum: JOB_CODES } },
   },
@@ -92,7 +92,7 @@ How to fill each field:
 - car, area and job_codes come from what the caller said in this turn. Do not copy them from "Already known"; if this turn does not mention them, use null and an empty list.
 - problems: when the caller describes two or more separate problems in this turn (for example "the AC is not cooling and the brakes squeak"), one code for each problem, at most three. Different symptoms of one fault are one problem. Otherwise an empty list.
 - faq: when intent is question, the closest of: fee (why the visit fee), visit (what happens at the visit), final (will the final price differ), why (why the price is this much, how it was worked out, a breakdown), time (how long the job takes), pickup (will they take the car), pay (when and how to pay), garages (which garages, can we trust them), about (who or what they are talking to: are you a robot, an AI, a person, who is this). Null if none fits; never answer the question yourself.
-- time_day and time_part: the day (today, tomorrow, day_after) and part of day (morning, afternoon, evening) the caller wants for the visit, if they said one. Otherwise null.
+- time_day and time_part: the day (today, tomorrow, day_after, or a weekday such as friday) and part of day (morning, afternoon, evening) the caller wants for the visit, if they said one. Otherwise null.
 - handoff_note: when emergency, complaint or wants_human is true, two short English sentences for the person taking over: what happened, the car and place if known, and what the caller wants. Otherwise null.
 
 Anything the caller will hear is read aloud by a voice engine, so write it in the language's own script: Devanagari for Hindi, Kannada script, Tamil script, Telugu script. Do this even if the caller's words reached you in English letters.
@@ -188,6 +188,7 @@ function sanitize(raw) {
     faq: FAQS.includes(raw.faq) ? raw.faq : null,
     problems: Array.isArray(raw.problems) ? [...new Set(raw.problems.filter((c) => JOB_CODES.includes(c)))].slice(0, 3) : [],
     timeDay: { today: 0, tomorrow: 1, day_after: 2 }[raw.time_day] ?? null,
+    timeWeekday: ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].indexOf(raw.time_day) >= 0 ? ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].indexOf(raw.time_day) : null,
     timePart: ['morning', 'afternoon', 'evening'].includes(raw.time_part) ? raw.time_part : null,
     source: 'claude',
   };

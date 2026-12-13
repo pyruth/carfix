@@ -122,7 +122,7 @@ const DEFAULTS = {
   ttsTimeoutMs: 10_000,
   ttsFailuresBeforeSwitch: 2,
   conductorTimeoutMs: 20_000,
-  silenceMs: [5000, 12000, 25000],
+  silenceMs: [9000, 20000, 35000], // a caller looking up their car's name needs more than 5 s
   mediaGapMs: 3000, // no microphone frames for this long: the line is down, not quiet
   endDrainMs: 8000, // after the conductor ends the call, time allowed to finish sending its last words
   connectLineMs: 4000, // after a desk accepts, time allowed for "You're connected" before the line opens
@@ -152,7 +152,7 @@ const STATES = new Set(['listening', 'processing', 'speaking', 'holding', 'with_
 const SESSION_STATES = new Set(['holding', 'with_person', 'ended']);
 const LANES = new Set(['cascade', 'native-audio', 'browser-voice', 'typing']);
 const SAY_LANES = new Set(['template', 'model', 'native-audio']);
-const CUSTOMER_ONLY = new Set(['text', 'played', 'barge_in', 'dtmf', 'hangup']);
+const CUSTOMER_ONLY = new Set(['text', 'played', 'barge_in', 'dtmf', 'hangup', 'mute']);
 const DESK_ONLY = new Set(['accept', 'end']);
 
 const realClock = { now: () => Date.now(), setTimeout, clearTimeout };
@@ -429,6 +429,7 @@ function startCaller(g, conn, claims, visitor = 'unknown') {
     unplayed: new Set(), // clauses of the newest genId not yet played to the end
     ttsFailures: 0,
     userSpeaking: false,
+    muted: false,
     lastVoiceAt: null,
     lastAudioAt: 0,
     lastSeq: -1,
@@ -471,6 +472,7 @@ function onCallerMessage(g, s, msg) {
   if (msg.type === 'text') return onText(g, s, msg);
   if (msg.type === 'barge_in') return onBargeIn(g, s, msg);
   if (msg.type === 'dtmf') return onDtmf(g, s, msg);
+  if (msg.type === 'mute') return onMute(g, s, msg);
   return protocolError(g, s.conn, DESK_ONLY.has(msg.type) ? 'wrong_role' : 'unknown_type');
 }
 
@@ -965,7 +967,7 @@ function stopSpeech(s, genId) {
 // only the caller does.
 
 const silenceOpen = (s) =>
-  s.phase === 'agent' && s.started && !s.closing && !s.userSpeaking && s.processing === 0 && s.unplayed.size === 0;
+  s.phase === 'agent' && s.started && !s.closing && !s.muted && !s.userSpeaking && s.processing === 0 && s.unplayed.size === 0;
 
 function updateSilence(g, s) {
   if (!silenceOpen(s)) return stopSilence(g, s);
@@ -978,6 +980,14 @@ function updateSilence(g, s) {
     onSilence(g, s, next + 1);
   }, wait);
   return null;
+}
+
+/** The caller muted (to talk to someone in the room) or unmuted: no "are you there?" while muted. */
+function onMute(g, s, msg) {
+  s.muted = msg.on === true;
+  callEvent(g, s, 'call.mute', { on: s.muted });
+  if (s.muted) return stopSilence(g, s);
+  return callerActive(g, s);
 }
 
 function stopSilence(g, s) {

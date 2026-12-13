@@ -370,7 +370,8 @@ test('Silence is call.js\'s own empty turn: it asks again twice, then the call e
     const again1 = await c.json('say', (m) => m.promptId === 'v1.problem');
     played(c, again1);
     const again2 = await c.json('say', (m) => m.promptId === 'v1.problem' && m.genId > again1.genId);
-    assert.equal(textOf(again2), textOf(again1));
+    assert.notEqual(textOf(again2), textOf(again1), 'the second time, the question again, not the same words');
+    assert.match(textOf(again2), /problem/i);
     played(c, again2);
     // Today the third silence hands over ('unsure'); soon it ends the call as 'abandoned' with a goodbye.
     const outcome = await c.match((m) => (m.type === 'state' && m.value === 'holding') || m.type === 'ended', 3000);

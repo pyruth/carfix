@@ -168,6 +168,7 @@ UP (caller → server):
 | `barge_in` | `genId, clauseId, playedMs` | 3.5 |
 | `text` | `text` | 3.6 |
 | `dtmf` | `digit` (`0`-`9`, `*`, `#`) | 3.6 |
+| `mute` | `on` (true or false) | 3.6 |
 | `hangup` | - | 3.11 |
 | `ping` | - | 2 |
 
@@ -301,6 +302,8 @@ The server trims it, cuts it to 500 characters, and echoes it so the client lear
 A turn the server was still holding is handed on first, so typed text never jumps ahead of speech. An empty `text` gets `error bad_text`.
 
 `{"type":"dtmf","digit":"1"}` is a key press (`0`-`9`, `*`, `#`). In v1 it reaches the agent as a typed turn whose text is the digit (no echo `final`). Anything else gets `error bad_dtmf`.
+
+`{"type":"mute","on":true}` says the caller muted their microphone (to talk to someone in the room). While muted, the server never says "are you there?" and never ends the call for silence; `on:false` restarts the silence count from zero.
 
 While a person is on the call (`with_person`), the transcript and typed text go to the desk, not to the agent.
 

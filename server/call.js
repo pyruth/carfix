@@ -354,8 +354,11 @@ function continueAfterProblem(call) {
   const job = jobsName(call);
   if (!call.car) {
     if (call.carChoices) return askWhichCar(call);
+    // The job was already said once: ask only for the car, with examples, not the whole line again.
+    const again = call.step === 'car' && call.carAskedFor === job;
+    call.carAskedFor = job;
     call.step = 'car';
-    return ask(call, say(lang, 'askCar', { job }));
+    return ask(call, again ? say(lang, 'askCarAgain') : say(lang, 'askCar', { job }));
   }
   if (!call.area) return askWhere(call, areaQuestion(call, 'both'));
   return giveQuote(call);
@@ -701,10 +704,17 @@ function merge(r, ai, step, text) {
     // Claude can tell "you are useless" from "the AC is useless"; the word list is the backup.
     frustrated: ai ? ai.frustrated === true : r.frustrated,
     attack: r.attack,
-    timeDay: decides ? ai?.timeDay ?? r.timeDay : null,
+    timeDay: decides ? ai?.timeDay ?? r.timeDay ?? weekdayOffset(ai?.timeWeekday ?? r.timeWeekday) : null,
     timePart: decides ? ai?.timePart || r.timePart : null,
     otherTime: decides && (r.otherTime || ai?.intent === 'other_time'),
   };
+}
+
+/** "Friday": days from today (IST), within the days we book ahead; null otherwise. */
+function weekdayOffset(wd) {
+  if (!Number.isInteger(wd) || wd < 0 || wd > 6) return null;
+  const today = new Date(`${bookings.istDate()}T00:00:00Z`).getUTCDay();
+  return (wd - today + 7) % 7;
 }
 
 /** Follow the caller's language, but not on one-word English answers like "Swift". */
@@ -720,7 +730,17 @@ const SWITCH_MIN_WORDS = 4;
  * must say a real sentence in the new language, written in its own script
  * (or English letters for English and Hinglish).
  */
+// Tamil, Kannada, Telugu or Hindi written in English letters ("Side mirror udainju pochu"):
+// speech to text often writes these, and they are not the caller switching to English.
+const ROMANIZED_INDIC = /\b(naan|naanga|enna|ennoda|en|unga|illa|illai|irukku|irukkom|iruku|pochu|aachu|aagala|aagalla|aagalilla|vandi|venum|vendam|sollunga|romba|konjam|inniki|innaiku|naalaiku|nanna|nimma|beku|beda|ide|aagtilla|madi|haudu|ledu|undi|kaadu|naa|meeru|cheppandi|mera|meri|hai|nahi|nahin|kya|gaadi|chal|raha|rahi|chahiye|karo|kijiye|accha|haan)\b/i;
+const romanizedIndic = (text) => {
+  const hits = String(text || '').match(new RegExp(ROMANIZED_INDIC.source, 'gi'));
+  return Boolean(hits && hits.length >= 1);
+};
+
 function followLanguage(call, detected, text, mix = null) {
+  // An Indian language written in English letters keeps the call in its language.
+  if (call.lang !== 'en' && (mix === 'en' || (!mix && detected === 'en')) && !scriptOf(text) && romanizedIndic(text)) return;
   // Rows 5 and 6: Hindi with English is Hindi, Tamil with Telugu is Tamil, plain English is English.
   if (mix && LANGUAGE_IDS.includes(mix)) {
     if (mix !== call.lang) {
@@ -778,7 +798,7 @@ function needsClaude(step, r, text = '') {
   if (step === 'lastArea') return !(r.yesNo || r.area);
   if (step === 'city') return false; // the city list answers this
   // At the price: "why so much?" and "remove the brakes" are answered from the rules alone.
-  if (step === 'choose') return !(r.yesNo || r.timeDay !== null || r.timePart || r.otherTime || r.faq === 'why' || r.removal);
+  if (step === 'choose') return !(r.yesNo || r.timeDay !== null || r.timeWeekday != null || r.timePart || r.otherTime || r.faq === 'why' || r.removal);
   if (step === 'anythingElse') return !(r.yesNo || r.done || r.faq);
   if (step === 'secondCar') return !(r.yesNo || r.done);
   if (step.startsWith('remind')) return false; // a reminder is keep, change or cancel: fixed words only
@@ -1222,6 +1242,8 @@ async function understandTurn(call, rawText, heardLang) {
       end(call, 'abandoned');
       return payload(call, say(call.lang, 'noInputBye'));
     }
+    // The second time, ask the question again in other words than "I could not hear you".
+    if (call.silences === 2 && call.lastQuestion) return payload(call, call.lastQuestion);
     return payload(call, say(call.lang, 'noInput'));
   }
   call.silences = 0;

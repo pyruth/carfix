@@ -163,7 +163,12 @@ test('The client script loads as a plain browser script and exposes one global',
 /* ---------- interruption and the jitter buffer ---------- */
 
 test('Interruption: a cough ducks then restores; sustained speech ducks then stops; nothing when not armed', () => {
-  const d = CV.createBargeDetector(); // threshold 0.04, duck 100 ms, stop 200 ms, gap 60 ms
+  // The defaults: a 400 ms burst (a person nearby, a "hmm") ducks the agent but never stops it.
+  const def = CV.createBargeDetector();
+  def.arm();
+  assert.deepEqual(Array(20).fill(0.2).map((l) => def.update(l, 20)).filter(Boolean), ['duck']);
+  assert.deepEqual(Array(20).fill(0.2).map((l) => def.update(l, 20)).filter(Boolean), ['stop'], 'stops past 700 ms');
+  const d = CV.createBargeDetector({ threshold: 0.04, duckMs: 100, stopMs: 200, gapMs: 60 });
   const feed = (levels) => levels.map((l) => d.update(l, 20)).filter(Boolean);
 
   assert.deepEqual(feed(Array(20).fill(0.5)), [], 'not armed: the agent is silent');
@@ -520,15 +525,15 @@ test('A spoken call: hello, the greeting played with played reports, microphone 
   assert.equal((await r.wait('partial')).text, 'my brakes');
   assert.equal((await r.wait('final')).text, 'my brakes squeak');
 
-  // The reply starts; the caller talks over it: duck at 100 ms, stop at 200 ms, barge_in.
+  // The reply starts; the caller talks over it: duck at 150 ms, stop at 700 ms, barge_in.
   await r.wait('say', (x) => x.promptId === 'echo');
   await waitFor(() => playingNow(ctx).length === 1, 3000, 'the reply playing');
   const speech = ctx.sources.at(-1);
   const agentVoice = ctx.gains[1]; // master, then the agent's voice
-  m.level(0.3, 5);
-  assert.equal(agentVoice.gain.value, 0.25, 'ducked at 100 ms');
+  m.level(0.3, 8);
+  assert.equal(agentVoice.gain.value, 0.25, 'ducked at 160 ms');
   assert.ok(!speech.stopped && r.of('interrupted').length === 0, 'not stopped yet');
-  m.level(0.3, 5);
+  m.level(0.3, 28);
   const stop = await r.wait('interrupted');
   assert.deepEqual([stop.by, stop.genId, stop.clauseId], ['voice', 2, 0]);
   assert.equal(speech.stopped, true);
