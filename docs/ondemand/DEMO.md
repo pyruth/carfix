@@ -66,6 +66,8 @@ curl -X POST localhost:3000/api/od/dev/jobs/<jobId>/partner-cancel -H 'content-t
 - Use a new `opId` each time. The same one counts as a repeat and does nothing.
 
 **6. Ask by voice.** During any call:
+- Before paying, "is someone free now?" The agent checks who's free near you
+  and says how many minutes away. Try it at Electronic City for "everyone is busy".
 - "Where's my mechanic?" The agent answers with the ETA.
 - "Cancel it." The agent confirms the amount first. Before a mechanic is
   assigned it cancels and refunds. Once he's on the way it checks again. Once

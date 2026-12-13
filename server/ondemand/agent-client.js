@@ -19,6 +19,8 @@
  *   ring({opId, jobId, reason, state?, callId?})
  *   endRing({opId, jobId, ringId, state, callId?})
  *   addCall({jobId, callId})
+ *   availability({jobId})   who could take the job right now, by dispatch's own rules (a preview:
+ *                           nobody is asked or held) -> { ok, pin, free, km, etaMin }
  *
  * Every command resolves { ok: true, job } or { ok: false, error, ... } and never
  * throws: a missing module or a thrown error becomes { ok: false, error: 'unavailable' }.
@@ -108,6 +110,37 @@ async function addCall(a) {
   return r;
 }
 
+/**
+ * Is anyone free for this job right now? The free partners dispatch would ask
+ * (dispatch.candidates), within the last wave's radius. { ok: true, pin: false }
+ * when there is no pin yet; free: 0 when no one is free; else the nearest one's
+ * km and minutes, worked out as dispatch does (geo.etaMin).
+ */
+async function availability({ jobId }) {
+  let d = null;
+  try {
+    d = load('dispatch');
+  } catch {
+    d = null;
+  }
+  if (!d || typeof d.candidates !== 'function') return { ok: false, error: 'unavailable' };
+  try {
+    const job = await getJob(jobId);
+    if (!job) return { ok: false, error: 'not_found' };
+    const loc = job.location;
+    if (!loc || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return { ok: true, pin: false };
+    const waves = Array.isArray(d.WAVES) && d.WAVES.length ? d.WAVES : [{ radiusKm: 10 }];
+    const maxKm = waves[waves.length - 1].radiusKm;
+    const near = ((await d.candidates(job)) || []).filter((c) => c.km <= maxKm);
+    if (!near.length) return { ok: true, pin: true, free: 0 };
+    const km = near[0].km;
+    return { ok: true, pin: true, free: near.length, km: Math.round(km * 10) / 10, etaMin: Math.max(1, require('./geo').etaMin(km)) };
+  } catch (err) {
+    console.warn(`[ondemand-agent] availability failed: ${err.message}`);
+    return { ok: false, error: 'unavailable' };
+  }
+}
+
 module.exports = {
   useBackend,
   getServices,
@@ -123,4 +156,5 @@ module.exports = {
   ring,
   endRing,
   addCall,
+  availability,
 };

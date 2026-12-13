@@ -24,7 +24,7 @@ const DEFAULT_MODEL = 'claude-haiku-5-5';
 const DEFAULT_TIMEOUT_MS = 2500;
 
 const INTENTS = [
-  'pick', 'yes', 'no', 'repeat', 'show_screen',
+  'pick', 'yes', 'no', 'repeat', 'show_screen', 'availability',
   'how_long', 'cancel', 'refund', 'person', 'call_mechanic', 'keep_trying', 'wait', 'bye',
   'service_wash', 'service_breakdown', 'service_battery', 'other_service',
   'breakdown_kind', 'unsafe', 'too_expensive', 'unclear',
@@ -51,7 +51,8 @@ Return JSON with:
   yes / no: an answer to a yes-or-no question.
   repeat: they want the options or the question said again.
   show_screen: they want the options on their phone screen.
-  how_long: where the mechanic is or how long it will take.
+  availability: before anything is booked or paid, they ask whether someone is free or available now, or how soon someone can come. Choose this even when the question comes with other words ("will you clean it, but is someone free now?").
+  how_long: after booking, where the mechanic is or how long until they arrive.
   cancel, refund (when will I get my money back), person (a human), call_mechanic (talk to the mechanic directly), keep_trying (keep looking for a mechanic), wait (they will wait for the late mechanic), bye (nothing more).
   service_wash / service_breakdown / service_battery: the service they need. other_service: a service CarFix does not offer here (AC, repairs, insurance, servicing).
   breakdown_kind: what happened to the car (put it in "kind").

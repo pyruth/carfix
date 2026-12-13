@@ -386,6 +386,81 @@ test('wash books in English: the options with prices, "the second one", Tap Pay,
   assert.equal(s.service, 'wash');
 });
 
+/** Dispatch's free-partner list for availability() (agent-client): `free` partners, the nearest `km` away. */
+function freePartners(free, km = 0.3) {
+  fake.WAVES = [{ radiusKm: 3 }, { radiusKm: 6 }, { radiusKm: 10 }];
+  fake.candidates = async () => partners.slice(0, free).map((p, i) => ({ p, km: km + i }));
+}
+const ta = (key, params) => P.line('ta', key, params).text;
+
+test('"is someone free now?" is answered, never skipped: the 13 Dec Tamil call, replayed', async () => {
+  freePartners(2, 0.3);
+  const id = fake.seed('draft');
+  const call = textCall(id, { lang: 'ta' });
+  await call.start();
+  // Asked as the answer to "now or later?": it is now, and who's free comes before the options.
+  await call.say('இப்பவே இருக்கா அவைலபிள்?');
+  assert.equal(fake.job(id).details.when, 'now');
+  const options = call.last();
+  assert.ok(options.startsWith(ta('availYes', { min: 2 })), options);
+  has(options, 'Deep clean');
+  // Asked again while picking: answered again, then "which one?".
+  await call.say('கிளீன் பண்ணுவான், பட் அவைலபிள் இருக்கா இப்போ?');
+  assert.equal(call.last(), `${ta('availYes', { min: 2 })} ${ta('whichOne')}`);
+  await call.say('டீப் கிளீன், டீப் கிளீன்.');
+  assert.equal(fake.job(id).chosenOptionId, 'wash-deep');
+  // At the Pay step: the answer, then "Tap Pay", not the pick line again.
+  await call.say('நான் வந்து அவைலபிலிட்டி இருக்குமான்னு கேட்டேன், ஆனா நீ அதுக்குன்னு சொல்லவே இல்லை.');
+  assert.equal(call.last(), `${ta('availYes', { min: 2 })} ${ta('payWhenReady')}`);
+  // Not understood at the Pay step: sorry and what you can say, then a person on offer. Never the same line twice.
+  await call.say('கிரிக்கெட் மேட்ச் பார்த்தீங்களா');
+  assert.equal(call.last(), ta('payUnclear'));
+  await call.say('கிரிக்கெட் மேட்ச் பார்த்தீங்களா');
+  assert.equal(call.last(), ta('payUnclearAgain'));
+  const said = call.says();
+  for (let i = 1; i < said.length; i += 1) assert.notEqual(said[i], said[i - 1], 'the agent never says the same thing twice in a row');
+  fake.pay(id);
+  await settle();
+  assert.equal(call.last(), ta('booked'));
+  await settle(120);
+  const s = await call.agent.finished;
+  assert.equal(s.outcome, 'paid');
+  assert.ok(s.transcript.some((t) => t.who === 'caller' && /is someone free/.test(t.gloss || t.en || '')) || s.turns.rules >= 3);
+});
+
+test('"anyone free?" in English: asked before the service, no one free, no pin yet', async () => {
+  // Asked at the first question: CarFix says it will check, asks what's needed, and answers with the options.
+  freePartners(1, 4.2);
+  let id = fake.seed('draft', { service: null });
+  let call = textCall(id);
+  await call.start();
+  await call.say('Is anyone free right now?');
+  assert.equal(call.last(), `${en('availCheckFirst')} ${en('askService', { car: 'Swift' })}`);
+  await call.say('A car wash');
+  assert.equal(call.last(), en('askWhen'));
+  await call.say('now');
+  assert.ok(call.last().startsWith(en('availYes', { min: 18 })), call.last());
+
+  // No one free within the last wave: sorry, and what happens if they book anyway.
+  freePartners(0);
+  id = fake.seed('draft');
+  call = textCall(id);
+  await call.start();
+  await call.say('now');
+  await call.say('How soon can someone come?');
+  assert.equal(call.last(), `${en('availNo')} ${en('whichOne')}`);
+
+  // A typed address with no pin: no guess.
+  freePartners(3);
+  id = fake.seed('draft', { location: { address: '4th Cross, Koramangala', via: 'web' } });
+  fake.jobs.get(id).location = { address: '4th Cross, Koramangala', via: 'web', lat: 12.9345 };
+  call = textCall(id);
+  await call.start();
+  await call.say('now');
+  await call.say('is someone available?');
+  assert.equal(call.last(), `${en('availNoPin')} ${en('whichOne')}`);
+});
+
 test('wash books in Hindi, and with no mechanic in time the call ends with "taking a little longer"', async () => {
   const id = fake.seed('draft');
   const call = textCall(id, { lang: 'hi', assignWaitMs: 40 });

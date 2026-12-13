@@ -214,6 +214,15 @@ Each service offers 1 to 3 options, read out on the call (§3):
 - Once the pick is understood, the assistant calls `choose` with `via: "voice"`, then says it back: *"Exide, ₹4,400. Tap Pay on your screen when you're ready."* The caller can still change their mind before paying, and that is a new `choose`.
 - Brand and package names stay as they are in every language. The phrases around them are in the caller's language (`agent-phrases.js`).
 
+**"Is someone free now?" (added 13 Dec, after a test call where it went unanswered three times).** Before paying, the caller can ask whether someone is free, or how soon someone can come, at any step. The agent never skips it:
+- It answers from dispatch's own rules (`agent-client.availability` uses `dispatch.candidates` within the last wave). Nobody is asked or held. *"Yes, a mechanic is free near you right now, about 4 minutes away."* The minutes use the same formula as dispatch (`geo.etaMin`).
+- No one free within 10 km: sorry, they can still book, CarFix keeps looking and calls, and if no one is free they can cancel for a full refund.
+- No pin (a typed address): it asks them to share the location on screen rather than guess.
+- Asked while CarFix still needs a fact (the service, the kind of breakdown, ...): *"Sure, I'll check who's free near you."*, then the question again. The answer comes just before the options.
+- Asked as the answer to "now or later?": it counts as now.
+- After the answer: *"Which one?"* while picking, *"Tap Pay on your screen when you're ready."* at the Pay step.
+- After paying, the same question is "where's my mechanic?".
+
 ### The screen as a backup
 
 The options appear on the customer's screen as cards when voice isn't working. Any of these sets `pick.onScreen = true` with its `reason`:
@@ -278,6 +287,7 @@ These are the fallbacks the agent must handle. W3 tests each one.
 | "Too expensive" / asks for a discount | no discounts. It offers the cheaper option if there is one |
 | A price the data doesn't have (fuel for `bd-fuel`, the repair for `bd-check`) | says what's known: fuel at the pump price, paid to the mechanic; the repair price is agreed on the spot before work starts |
 | Asks for a person | `handover` at once |
+| Not understood at the Pay step | never the Pay line again word for word: *"Sorry, I didn't catch that. When you're ready, tap Pay on your screen. You can also ask me who's free, or change the option."* The second time, it offers a person |
 | No one on the desk to take a handover | the existing voice queue keeps a callback; the agent says when someone will call |
 | Changes language mid-call | the existing session handles it; brand and package names stay as they are |
 

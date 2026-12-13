@@ -97,7 +97,16 @@ const L = {
   ]),
   wrongLocation: makeList(['wrong location', 'wrong address', 'location is wrong', 'address is wrong', 'not my location', 'galat location', 'galat address', 'गलत लोकेशन', 'गलत पता', 'ತಪ್ಪು ಲೊಕೇಶನ್', 'தவறான லொகேஷன்', 'తప్పు లొకేషన్']),
   notMyCar: makeList(['not my car', 'wrong car', 'different car', 'another car', 'meri gaadi nahi', 'meri car nahi', 'मेरी गाड़ी नहीं', 'दूसरी गाड़ी', 'ನನ್ನ ಕಾರು ಅಲ್ಲ', 'என் கார் இல்ல', 'నా కారు కాదు']),
-  now: makeList(['now', 'right now', 'immediately', 'asap', 'abhi', 'turant', 'अभी', 'तुरंत', 'ಈಗ', 'ಈಗಲೇ', 'இப்போ', 'இப்போவே', 'ఇప్పుడు', 'ఇప్పుడే']),
+  now: makeList(['now', 'right now', 'immediately', 'asap', 'abhi', 'turant', 'अभी', 'तुरंत', 'ಈಗ', 'ಈಗಲೇ', 'இப்போ', 'இப்போவே', 'இப்பவே', 'இப்போது', 'ఇప్పుడు', 'ఇప్పుడే']),
+  // "Is someone free?" before paying (answered from dispatch's own rules, agent-client availability).
+  available: makeList([
+    'available', 'availability', 'anyone free', 'someone free', 'anybody free', 'how soon', 'how quickly', 'how fast can',
+    'when can someone', 'when can you come', 'can someone come', 'can you come now', 'free now', 'free right now',
+    'available hai', 'koi free', 'koi khali', 'kitni jaldi', 'abhi aa sakte', 'उपलब्ध', 'अवेलेबल', 'अवेलबल', 'कोई फ्री', 'कोई खाली', 'कितनी जल्दी', 'आ सकते',
+    'ಲಭ್ಯ', 'ಅವೈಲಬಲ್', 'ಅವೇಲೆಬಲ್', 'ಯಾರಾದ್ರೂ ಇದ್ದಾರಾ', 'ಯಾರಾದರೂ ಇದ್ದಾರಾ', 'ಎಷ್ಟು ಬೇಗ', 'ಫ್ರೀ ಇದ್ದಾರಾ',
+    'அவைலபிள்', 'அவைலபிலிட்டி', 'அவெய்லபிள்', 'அவைலபிளா', 'யாராவது இருக்காங்களா', 'ஆள் இருக்காங்களா', 'ஆள் இருக்கா', 'எவ்வளவு சீக்கிரம்', 'ஃப்ரீயா இருக்காங்களா',
+    'అందుబాటు', 'అవైలబుల్', 'అవేలబుల్', 'ఎవరైనా ఉన్నారా', 'ఎంత త్వరగా', 'ఫ్రీగా ఉన్నారా',
+  ]),
   wash: makeList(['wash', 'washing', 'clean', 'cleaning', 'dhulai', 'safai', 'वॉश', 'वाश', 'धुलाई', 'सफाई', 'ವಾಶ್', 'ತೊಳೆ', 'வாஷ்', 'கழுவ', 'వాష్', 'కడగ']),
   battery: makeList(['battery', 'batery', 'बैटरी', 'ಬ್ಯಾಟರಿ', 'பேட்டரி', 'బ్యాటరీ']),
   otherService: makeList([
@@ -235,6 +244,7 @@ function readRules(text, { stage = 'other', options = [] } = {}) {
     wrongLocation: Boolean(L.wrongLocation(norm)),
     notMyCar: Boolean(L.notMyCar(norm)),
     now: Boolean(L.now(norm)),
+    available: Boolean(L.available(norm)),
     service,
     otherService: !service && Boolean(L.otherService(norm)),
     bdKind: firstOf(BD_KINDS, norm),
@@ -251,6 +261,7 @@ function intentFor(u, stage, { options = [], jobState = null } = {}) {
     case 'service':
       if (u.service) return { intent: `service_${u.service}` };
       if (u.otherService) return { intent: 'other_service' };
+      if (u.available) return { intent: 'availability' };
       if (u.repeat) return { intent: 'repeat' };
       if (u.bye || u.yesNo === 'no') return { intent: 'bye' };
       return null;
@@ -258,25 +269,30 @@ function intentFor(u, stage, { options = [], jobState = null } = {}) {
       if (u.repeat) return { intent: 'repeat' };
       if (u.yesNo === 'yes') return { intent: 'yes' };
       if (u.yesNo === 'no') return { intent: 'unsafe' };
+      if (u.available) return { intent: 'availability' };
       return null;
     case 'bd_kind':
       if (u.bdKind) return { intent: 'breakdown_kind', kind: u.bdKind };
       if (u.repeat) return { intent: 'repeat' };
+      if (u.available) return { intent: 'availability' };
       return null;
     case 'fuel':
       if (u.fuel) return { intent: 'fuel' };
       if (u.repeat) return { intent: 'repeat' };
+      if (u.available) return { intent: 'availability' };
       return null;
     case 'car':
     case 'tow_to':
     case 'when':
     case 'symptoms':
       if (u.repeat) return { intent: 'repeat' };
+      if (u.available) return { intent: 'availability' }; // a question, not the answer
       return { intent: 'free' }; // any answer will do
     case 'pick':
     case 'pay':
       if (u.repeat) return { intent: 'repeat' };
       if (u.pickIndex != null) return { intent: 'pick', optionIndex: u.pickIndex };
+      if (u.available) return { intent: 'availability' };
       if (u.show) return { intent: 'show_screen' };
       if (options.length === 1 && u.yesNo && !u.cancel) return { intent: u.yesNo };
       if (u.cancel) return { intent: 'cancel' };
@@ -295,7 +311,7 @@ function intentFor(u, stage, { options = [], jobState = null } = {}) {
       return null;
     case 'paid_wait':
       if (u.cancel) return { intent: 'cancel' };
-      if (u.howLong) return { intent: 'how_long' };
+      if (u.howLong || u.available) return { intent: 'how_long' };
       return { intent: 'ack' };
     case 'no_partner_choice':
       if (u.keepTrying || u.wait) return { intent: 'keep_trying' };
@@ -308,7 +324,7 @@ function intentFor(u, stage, { options = [], jobState = null } = {}) {
       if (u.howLong) return { intent: 'how_long' };
       return null;
     default: // status, anything_else
-      if (u.howLong) return { intent: 'how_long' };
+      if (u.howLong || u.available) return { intent: 'how_long' };
       if (u.cancel) return { intent: 'cancel' };
       if (u.refund) return { intent: 'refund' };
       if (u.callMechanic) return { intent: 'call_mechanic' };
@@ -324,8 +340,11 @@ const GLOSS = {
   pick: (o) => `(picked ${o ? P.optionName(o) : 'an option'})`,
   yes: '(yes)', no: '(no)', repeat: '(say that again)', show_screen: '(show it on my screen)', unsafe: '(not safe)', person: '(a person, please)',
   how_long: '(how long?)', cancel: '(cancel)', refund: '(about the refund)', call_mechanic: '(call the mechanic)', keep_trying: '(keep trying)', wait: "(I'll wait)",
-  bye: "(that's all)", too_expensive: '(too expensive)', ack: '(okay)', free: '(answered)',
+  bye: "(that's all)", too_expensive: '(too expensive)', ack: '(okay)', free: '(answered)', availability: '(is someone free?)',
 };
+
+/** Steps before paying, where "is someone free?" is answered (or remembered for the options turn). */
+const BEFORE_PAY = new Set(['service', 'safety', 'bd_kind', 'fuel', 'car', 'tow_to', 'when', 'symptoms', 'pick', 'pay']);
 
 /* ---------- the agent ---------- */
 
@@ -395,6 +414,9 @@ function createAgent({
     keepTries: 0,
     lastCaller: '',
     offerReason: null,
+    availAsked: false, // "is someone free?" heard before paying
+    availSaid: false, // and answered
+    payUnclear: 0, // turns at the Pay step that nobody understood
   };
 
   const op = () => `${callId}-${++opN}`;
@@ -547,6 +569,16 @@ function createAgent({
     return doQuote(prefix);
   }
 
+  /** "Is someone free?" answered from dispatch's own rules: the nearest free one's minutes, or the truth. */
+  async function availabilityLine() {
+    st.availSaid = true;
+    const r = client.availability ? await client.availability({ jobId }) : { ok: false };
+    if (!r || !r.ok) return ln('availUnknown');
+    if (!r.pin) return ln('availNoPin');
+    if (!r.free) return ln('availNo');
+    return ln('availYes', { min: r.etaMin });
+  }
+
   async function doQuote(prefix = []) {
     let r = await client.quote({ opId: op(), jobId, expectedVersion: job.version });
     if (!r.ok && r.error === 'stale_version') {
@@ -558,6 +590,8 @@ function createAgent({
       return handOver('other', { lineKey: 'wentWrong', prefix });
     }
     job = r.job;
+    // Asked earlier ("is someone free now?"): answered before the options.
+    if (st.availAsked && !st.availSaid) prefix = [...prefix, await availabilityLine()];
     return readOptionsTurn(prefix);
   }
 
@@ -575,7 +609,7 @@ function createAgent({
     return ln('pickedPay', { name: P.optionName(o), price: P.rupees(o.payNowPaise != null ? o.payNowPaise : o.totalPaise) });
   }
 
-  async function choose(i) {
+  async function choose(i, prefix = []) {
     const o = (job.options || [])[i];
     if (!o) return say([ln('whichOneSorry', { names: pickNames() })]);
     const r = await client.choose({ opId: op(), jobId, optionId: o.id, via: 'voice' });
@@ -586,8 +620,9 @@ function createAgent({
     }
     job = r.job;
     st.unclear = 0;
+    st.payUnclear = 0;
     stage = 'pay';
-    say([pickedPayLine(o)], { promptId: 'picked_pay' });
+    say([...prefix, pickedPayLine(o)], { promptId: 'picked_pay' });
     if (isPaid(job)) return onPaid([]);
     return null;
   }
@@ -852,6 +887,12 @@ function createAgent({
     if (t.intent === 'unsafe') return unsafeFlow(text);
     if (t.intent === 'person') return handOver('asked');
     if (t.intent === 'repeat') sum.count('sayAgain');
+    if (BEFORE_PAY.has(stage) && (t.intent === 'availability' || (t.u && t.u.available))) st.availAsked = true;
+    // Asked while CarFix still needs a fact: say it will check, ask again; the options turn answers it.
+    if (t.intent === 'availability' && ['service', 'safety', 'bd_kind', 'fuel', 'car', 'tow_to', 'symptoms'].includes(stage)) {
+      const key = { service: 'askService', safety: 'askSafety', bd_kind: 'askBreakdown', fuel: 'askFuel', car: 'askCar', tow_to: 'askTowTo', symptoms: 'askSymptoms' }[stage];
+      return ask(stage, [ln('availCheckFirst')], key, stage === 'service' ? { car: carWord(job.car) } : undefined);
+    }
 
     switch (stage) {
       case 'service': {
@@ -903,7 +944,8 @@ function createAgent({
         return nextStep();
       case 'when':
         if (t.intent === 'repeat') return ask('when', [], 'askWhen');
-        await update({ details: { ...(job.details || {}), when: t.u.now ? 'now' : text.slice(0, 60) } });
+        // "Is someone free right now?" is also an answer: now. The options turn says who's free.
+        await update({ details: { ...(job.details || {}), when: t.u.now || t.intent === 'availability' ? 'now' : text.slice(0, 60) } });
         return nextStep();
       case 'fuel':
         if (t.intent === 'fuel' || t.u.fuel) {
@@ -928,7 +970,7 @@ function createAgent({
         return say([ln('paymentFailed')]);
       case 'paid_wait':
         if (t.intent === 'cancel') return startCancel();
-        if (t.intent === 'how_long') return say([ln('statusFinding')]);
+        if (t.intent === 'how_long' || t.intent === 'availability') return say([ln('statusFinding')]);
         return listening();
       case 'confirm_cancel':
         if (t.intent === 'yes') return doCancel();
@@ -972,9 +1014,16 @@ function createAgent({
   }
 
   async function onPickTurn(t) {
+    if (t.intent !== 'unclear') st.payUnclear = 0;
     switch (t.intent) {
       case 'pick':
-        return choose(t.optionIndex);
+        // "Deep clean, is someone free now?": both answered, who's free first.
+        return choose(t.optionIndex, t.u && t.u.available ? [await availabilityLine()] : []);
+      case 'availability': {
+        const answer = await availabilityLine();
+        if (stage === 'pay' && job.chosenOptionId) return say([answer, ln('payWhenReady')]);
+        return say([answer, ln('whichOne')]);
+      }
       case 'yes':
         if ((job.options || []).length === 1) return choose(0);
         return pickUnclear();
@@ -1002,8 +1051,9 @@ function createAgent({
         return listening();
       default:
         if (stage === 'pay' && job.chosenOptionId) {
-          const o = job.options.find((x) => x.id === job.chosenOptionId);
-          return say([pickedPayLine(o)]);
+          // Not the Pay line again word for word: say so, then offer a person.
+          st.payUnclear += 1;
+          return say([ln(st.payUnclear >= 2 ? 'payUnclearAgain' : 'payUnclear')]);
         }
         return pickUnclear();
     }
@@ -1013,6 +1063,7 @@ function createAgent({
     if (t.intent !== 'unclear') st.statusUnclear = 0;
     switch (t.intent) {
       case 'how_long':
+      case 'availability': // after paying, "is someone free?" is "where's my mechanic?"
         return howLong();
       case 'cancel':
         return startCancel();
