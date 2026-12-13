@@ -28,7 +28,7 @@ const SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: [
-    'language', 'emergency', 'complaint', 'wants_human', 'frustrated', 'repeat', 'job_codes', 'confidence',
+    'language', 'emergency', 'complaint', 'complex', 'wants_human', 'frustrated', 'repeat', 'job_codes', 'confidence',
     'follow_up_question', 'likely_causes', 'problem_summary', 'car', 'area', 'choice', 'yes_no', 'handoff_note',
     'intent', 'faq', 'time_day', 'time_part', 'problems',
   ],
@@ -36,6 +36,7 @@ const SCHEMA = {
     language: { type: 'string', enum: LANGS },
     emergency: { type: 'boolean' },
     complaint: { type: 'boolean' },
+    complex: { type: 'boolean' },
     wants_human: { type: 'boolean' },
     frustrated: { type: 'boolean' },
     repeat: { type: 'boolean' },
@@ -76,6 +77,7 @@ How to fill each field:
 - emergency: true for an accident, the car broken down on a road or highway right now, brakes that are not working, fire, smoke with a burning smell, a fuel smell or leak, anyone hurt, or the caller stuck somewhere unsafe. When safety is in doubt, set it to true. A noisy brake that still works is not an emergency, and neither is an engine that stalls at signals or while idling but starts again.
 - complaint: true if the caller is unhappy about a past job, a mechanic, a bill, or asks for a refund.
 - wants_human: true if they ask to talk to a person, an agent or customer care.
+- complex: true when the work is more than a doorstep repair we can price: an insurance claim, flood or water damage inside the car, an accident repair through insurance or the police, a full engine or gearbox overhaul or rebuild, fire damage. Not for an ordinary repair, a warning light or a dent we can fix.
 - frustrated: true if they are annoyed with you or this call: insults, "you are useless", "you are not listening", "this is taking too long". Not for being upset about the car itself.
 - repeat: true if they ask you to say something again.
 - job_codes: up to three codes, most likely first. Use GEN-INSPECT for a real car problem that fits nothing else. Leave empty if they have not described a car problem yet.
@@ -170,6 +172,7 @@ function sanitize(raw) {
     language: LANGS.includes(raw.language) ? raw.language : null,
     emergency: raw.emergency === true,
     complaint: raw.complaint === true,
+    complex: raw.complex === true,
     wantsHuman: raw.wants_human === true,
     frustrated: raw.frustrated === true,
     repeat: raw.repeat === true,
@@ -199,7 +202,7 @@ function sanitize(raw) {
  * three long texts (causes, summary, desk note) written only when they are needed.
  * Fewer output tokens is the biggest part of Claude's time on a turn.
  */
-const FLAGS = ['emergency', 'complaint', 'wants_human', 'frustrated', 'repeat'];
+const FLAGS = ['emergency', 'complaint', 'complex', 'wants_human', 'frustrated', 'repeat'];
 const COMPACT_KEYS = {
   lang: 'language', jobs: 'job_codes', conf: 'confidence', ask: 'follow_up_question', causes: 'likely_causes', summary: 'problem_summary',
   car: 'car', area: 'area', pick: 'choice', yn: 'yes_no', note: 'handoff_note', intent: 'intent', faq: 'faq', day: 'time_day', part: 'time_part', more: 'problems',

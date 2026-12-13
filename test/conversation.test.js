@@ -228,3 +228,24 @@ test('"Okay" or "hello" while we wait for the problem is not an answer', async (
   const later = await play('en', ['my brakes squeak']);
   assert.equal(call.isBackchannel(later.callId, 'okay'), false, 'after the problem, "okay" can be an answer');
 });
+
+test('Complex work goes to a person; "talk to a person" in Tamil; off-topic never repeats the greeting', async () => {
+  for (const [lang, line] of [
+    ['en', 'someone hit my car, I want to claim insurance for the bumper'],
+    ['en', 'the car was in the flood and water went inside'],
+    ['hi', 'poora engine kholna padega, engine seize ho gaya'],
+    ['ta', 'வெள்ளம் வந்து கார் உள்ள தண்ணி போச்சு'],
+  ]) {
+    const r = await play(lang, [line]);
+    assert.equal(r.agent.handoffReason, 'complex', `${lang}: ${line}`);
+  }
+  const dent = await play('en', ['there is a small dent on my door']);
+  assert.notEqual(dent.agent.handoffReason, 'complex', 'an ordinary dent is quoted, not handed over');
+
+  const person = await play('ta', ['ஒரு ஆள் கிட்ட பேசணும்']);
+  assert.equal(person.agent.handoffReason, 'caller_asked');
+
+  const off = await play('en', ['what is the cricket score today']);
+  assert.match(off.say, /What's the problem with your car\?$/);
+  assert.doesNotMatch(off.say, /Hello, this is/);
+});

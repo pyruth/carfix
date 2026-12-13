@@ -615,10 +615,21 @@ const findHuman = makeList([
   'aal kitta', 'aalu kitta', 'yaaravadhu kitta', 'yaaravathu kitta', 'manushan kitta', 'person kitta', // Tamil, romanised
   'manushya jote', 'manushyara jote', 'yaaradru jote', 'yaradru jote', 'obbaru jote', 'person jote', // Kannada, romanised
   'manishi tho', 'manishitho', 'evaraina tho', 'evarainatho', 'person tho', // Telugu, romanised
-  'एजेंट', 'इंसान', 'आदमी से', 'किसी से बात', 'कस्टमर केयर',
-  'ಏಜೆಂಟ್', 'ಮನುಷ್ಯ', 'ಯಾರಾದರೂ', 'ಕಸ್ಟಮರ್ ಕೇರ್',
-  'ஏஜென்ட்', 'ஏஜெண்ட்', 'ஆளிடம்', 'மனிதர்', 'யாராவது', 'கஸ்டமர் கேர்',
-  'ఏజెంట్', 'మనిషి', 'ఎవరితోనైనా', 'కస్టమర్ కేర్',
+  'एजेंट', 'इंसान', 'आदमी से', 'किसी से बात', 'कस्टमर केयर', 'टीम से बात',
+  'ಏಜೆಂಟ್', 'ಮನುಷ್ಯ', 'ಯಾರಾದರೂ', 'ಕಸ್ಟಮರ್ ಕೇರ್', 'ಯಾರ ಜೊತೆ ಮಾತಾಡ',
+  'ஏஜென்ட்', 'ஏஜெண்ட்', 'ஆளிடம்', 'மனிதர்', 'யாராவது', 'கஸ்டமர் கேர்', 'ஆள் கிட்ட', 'ஆள்கிட்ட', 'ஆளோட பேச', 'ஒருத்தர் கிட்ட', 'டீம் கிட்ட',
+  'ఏజెంట్', 'మనిషి', 'ఎవరితోనైనా', 'కస్టమర్ కేర్', 'ఎవరితో మాట్లాడ',
+]);
+
+// Work we cannot quote at the doorstep: insurance claims, flood damage, an engine or gearbox rebuild.
+const findComplex = makeList([
+  'insurance', 'insurance claim', 'claim insurance', 'flood', 'flooded', 'water went inside', 'water inside the car', 'submerged',
+  'engine overhaul', 'engine rebuild', 'rebuild the engine', 'open the whole engine', 'gearbox overhaul', 'gearbox rebuild', 'fire damage', 'burnt car',
+  'poora engine', 'engine khol', 'baadh', 'pani andar',
+  'इंश्योरेंस', 'बीमा', 'बाढ़', 'पूरा इंजन',
+  'ಇನ್ಶೂರೆನ್ಸ್', 'ವಿಮೆ', 'ಪ್ರವಾಹ', 'ಪೂರ್ತಿ ಇಂಜಿನ್',
+  'இன்சூரன்ஸ்', 'காப்பீடு', 'வெள்ளம்', 'தண்ணி உள்ள', 'முழு இன்ஜின்',
+  'ఇన్సూరెన్స్', 'బీమా', 'వరద', 'పూర్తి ఇంజిన్',
 ]);
 
 const findComplaint = makeList([
@@ -1801,6 +1812,7 @@ function ruleUnderstand(text, step, now = new Date()) {
     emergency: danger.emergency,
     complaint: !!findComplaint(norm) || findMissedVisit(norm).length > 0,
     wantsHuman: !!findHuman(norm),
+    complex: !!findComplex(norm),
     // "Phir se" can also mean the fault came back: while asking for the problem, only without one.
     repeat: !!findRepeat(norm) && (step !== 'problem' || !job),
     jobCodes: job ? [job] : [],

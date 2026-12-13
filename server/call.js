@@ -291,6 +291,7 @@ const HANDOFF_PHRASE = {
   complaint: 'handoffComplaint',
   unsure: 'handoffUnsure',
   no_coverage: 'handoffNoCoverage',
+  complex: 'handoffComplex',
   turn_limit: 'handoffUnsure',
   off_topic: 'handoffOffTopic',
   frustrated: 'handoffFrustrated',
@@ -705,6 +706,7 @@ function merge(r, ai, step, text) {
     emergency: r.emergency || !!ai?.emergency,
     complaint: r.complaint || !!ai?.complaint,
     wantsHuman: r.wantsHuman || !!ai?.wantsHuman,
+    complex: r.complex || !!ai?.complex,
     // Claude may copy the problem from earlier into a "say that again" turn, so the rules decide if a problem was said.
     repeat: (r.repeat || !!ai?.repeat) && (step !== 'problem' || !r.jobCodes.length),
     jobCodes: ai?.jobCodes?.length ? ai.jobCodes : r.jobCodes,
@@ -900,7 +902,14 @@ function whenAnswer(call) {
 function sayThenAgain(call, text) {
   // At the quotes, a short "Shall I book X?" rather than reading every price again.
   // At the car question, the short "Which car is it?" (the job was already said once).
-  const again = call.step === 'choose' && call.offer ? offerLine(call) : call.step === 'car' && !call.car ? say(call.lang, 'askCarAgain') : call.lastQuestion;
+  const again =
+    call.step === 'choose' && call.offer
+      ? offerLine(call)
+      : call.step === 'car' && !call.car
+        ? say(call.lang, 'askCarAgain')
+        : call.step === 'problem' && !call.job
+          ? say(call.lang, 'askProblemPlain') // never the whole greeting again
+          : call.lastQuestion;
   return payload(call, [text, again].filter(Boolean).join(' '));
 }
 
@@ -1331,6 +1340,8 @@ async function understandTurn(call, rawText, heardLang) {
   if (u.emergency) return handoff(call, 'emergency', u.handoffNote);
   if (u.complaint) return handoff(call, 'complaint', u.handoffNote);
   if (u.wantsHuman) return handoff(call, 'caller_asked', u.handoffNote);
+  // Insurance, flood damage, an engine rebuild: more than we can quote on the phone (before a booking only).
+  if (u.complex && !call.bookingsMade.length && call.kind !== 'reminder') return handoff(call, 'complex', u.handoffNote);
   if (u.repeat && call.lastQuestion) return payload(call, call.lastQuestion);
   const edge = edgeTurn(call, u, r, text);
   if (edge) return edge;

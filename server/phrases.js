@@ -150,6 +150,8 @@ const PHRASES = {
     faqWhenOffer: 'The visit would be {slot}. Shall I book it?',
     faqWhenBooked: 'Your visit is booked for {slot}.',
     faqWhenNone: 'I will give you the day and time in a moment.',
+    askProblemPlain: "What's the problem with your car?",
+    handoffComplex: 'This needs our team to look at it properly. I am connecting you to them now, and they will have what you told me.',
   },
 
   hi: {
@@ -282,6 +284,8 @@ const PHRASES = {
     faqWhenOffer: 'विज़िट {slot} होगी। बुक कर दूँ?',
     faqWhenBooked: 'आपकी विज़िट बुक है: {slot}।',
     faqWhenNone: 'दिन और समय मैं थोड़ी देर में बताती हूँ।',
+    askProblemPlain: 'बताइए, आपकी गाड़ी में क्या दिक्कत है?',
+    handoffComplex: 'इसे हमारी टीम को ठीक से देखना होगा। मैं आपको अभी उनसे जोड़ रही हूँ, आपने जो बताया वह उनके पास होगा।',
   },
 
   kn: {
@@ -414,6 +418,8 @@ const PHRASES = {
     faqWhenOffer: 'ಭೇಟಿ {slot} ಇರುತ್ತದೆ. ಬುಕ್ ಮಾಡಲೇ?',
     faqWhenBooked: 'ನಿಮ್ಮ ಭೇಟಿ ಬುಕ್ ಆಗಿದೆ: {slot}.',
     faqWhenNone: 'ದಿನ ಮತ್ತು ಸಮಯ ಸ್ವಲ್ಪ ಹೊತ್ತಿನಲ್ಲಿ ಹೇಳುತ್ತೇನೆ.',
+    askProblemPlain: 'ಹೇಳಿ, ನಿಮ್ಮ ಕಾರಿನಲ್ಲಿ ಏನು ಸಮಸ್ಯೆ?',
+    handoffComplex: 'ಇದನ್ನು ನಮ್ಮ ತಂಡ ಸರಿಯಾಗಿ ನೋಡಬೇಕು. ನಿಮ್ಮನ್ನು ಈಗಲೇ ಅವರಿಗೆ ಸಂಪರ್ಕಿಸುತ್ತಿದ್ದೇನೆ, ನೀವು ಹೇಳಿದ್ದು ಅವರ ಬಳಿ ಇರುತ್ತದೆ.',
   },
 
   ta: {
@@ -546,6 +552,8 @@ const PHRASES = {
     faqWhenOffer: 'வருகை {slot} இருக்கும். புக் செய்யட்டுமா?',
     faqWhenBooked: 'உங்க வருகை புக் ஆகியிருக்கு: {slot}.',
     faqWhenNone: 'நாளும் நேரமும் கொஞ்ச நேரத்துல சொல்றேன்.',
+    askProblemPlain: 'சொல்லுங்க, உங்க காரில் என்ன பிரச்சனை?',
+    handoffComplex: 'இதை எங்க டீம் சரியா பார்க்கணும். உங்களை இப்போ அவங்களோட இணைக்கிறேன், நீங்க சொன்னது அவங்களுக்குத் தெரியும்.',
   },
 
   te: {
@@ -678,6 +686,8 @@ const PHRASES = {
     faqWhenOffer: 'విజిట్ {slot} ఉంటుంది. బుక్ చేయమంటారా?',
     faqWhenBooked: 'మీ విజిట్ బుక్ అయింది: {slot}.',
     faqWhenNone: 'రోజు, సమయం కాసేపట్లో చెబుతాను.',
+    askProblemPlain: 'చెప్పండి, మీ కారులో ఏం సమస్య?',
+    handoffComplex: 'దీన్ని మా టీమ్ సరిగ్గా చూడాలి. మిమ్మల్ని ఇప్పుడే వాళ్ళకి కలుపుతున్నాను, మీరు చెప్పింది వాళ్ళ దగ్గర ఉంటుంది.',
   },
 };
 
