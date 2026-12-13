@@ -99,6 +99,18 @@ function fakeJobs(clock) {
     return r;
   };
   const missing = { ok: false, error: 'not_found', what: 'job' };
+  // Like W1's jobs.js: objects merge one level deep, a flag is added once while open,
+  // and entering a state does what the contract says happens with it.
+  const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const merge = (job, k, v) => (job[k] = isObj(job[k]) && isObj(v) ? { ...job[k], ...copy(v) } : copy(v));
+  const addFlag = (job, reason) => {
+    if (job.flags.some((f) => f.reason === reason && !f.resolvedAt)) return false;
+    job.flags.push({ reason, at: iso() });
+    events.publish({ type: 'job.flagged', jobId: job.id, data: { reason } });
+    return true;
+  };
+  const resolve = (job, reasons) => job.flags.forEach((f) => reasons.includes(f.reason) && !f.resolvedAt && (f.resolvedAt = iso()));
+  const keepTries = (job) => job.timeline.filter((t, i) => i > 0 && t.state === 'dispatching' && job.timeline[i - 1].state === 'no_partner').length;
   return {
     put(job) {
       db.set(job.id, copy(job));
@@ -113,7 +125,7 @@ function fakeJobs(clock) {
         const job = db.get(jobId);
         if (!job) return missing;
         if (expectedVersion != null && expectedVersion !== job.version) return { ok: false, error: 'stale_version', current: copy(job) };
-        for (const k of FACTS) if (k in facts) job[k] = copy(facts[k]);
+        for (const k of FACTS) if (facts[k] !== undefined) merge(job, k, facts[k]);
         return save(job);
       }),
     move: ({ opId, jobId, to, by, patch = {} }) =>
@@ -121,19 +133,27 @@ function fakeJobs(clock) {
         const job = db.get(jobId);
         if (!job) return missing;
         const allowed = MOVES[job.state] || [];
-        if (!allowed.includes(to)) return { ok: false, error: 'not_allowed', state: job.state, allowedActions: allowed };
-        Object.assign(job, copy(patch));
+        if (!allowed.includes(to)) return { ok: false, error: 'not_allowed', reason: 'not_from_here', state: job.state, allowedActions: allowed };
+        if (job.state === 'no_partner' && to === 'dispatching' && keepTries(job) >= 2) return { ok: false, error: 'not_allowed', reason: 'keep_trying_limit', allowedActions: ['cancelled'] };
+        const from = job.state;
+        const prevPartnerId = (job.partner && job.partner.id) || job.dispatch.assignedPartnerId || null;
+        for (const [k, v] of Object.entries(patch)) if (v !== undefined) merge(job, k, v);
         job.state = to;
         job.timeline.push({ state: to, at: iso(), by });
+        if (to === 'dispatching') {
+          if (from === 'partner_cancelled' && prevPartnerId && !job.dispatch.excludedPartnerIds.includes(prevPartnerId)) job.dispatch.excludedPartnerIds.push(prevPartnerId);
+          job.partner = null;
+        }
+        if (to === 'no_partner') addFlag(job, 'no_partner');
+        if (to === 'partner_cancelled') addFlag(job, 'partner_cancelled');
+        if (to === 'assigned') resolve(job, ['no_partner', 'partner_cancelled']);
         return save(job);
       }),
     flag: ({ opId, jobId, reason }) =>
       once(opId, () => {
         const job = db.get(jobId);
         if (!job) return missing;
-        job.flags.push({ reason, at: iso() });
-        events.publish({ type: 'job.flagged', jobId, data: { reason } });
-        return save(job);
+        return addFlag(job, reason) ? save(job) : { ok: true, job: copy(job) };
       }),
   };
 }
@@ -375,7 +395,7 @@ test('keep trying runs the waves again with round + 1, at most twice, then refus
   assert.equal(busy.error, 'not_allowed', 'only from no_partner');
   await clock.advance(27_000);
   assert.equal(J.get(id).state, 'no_partner');
-  assert.equal(flagsOf(id, 'no_partner').length, 2);
+  assert.equal(flagsOf(id, 'no_partner').length, 1, 'still flagged: one open no_partner flag, not a second');
 
   const second = await dispatch.keepTrying({ opId: 'kt-2', jobId: id });
   assert.equal(second.job.dispatch.round, 3);
@@ -385,7 +405,7 @@ test('keep trying runs the waves again with round + 1, at most twice, then refus
   const third = await dispatch.keepTrying({ opId: 'kt-3', jobId: id });
   assert.equal(third.ok, false);
   assert.equal(third.error, 'not_allowed');
-  assert.equal(third.reason, 'tries_used');
+  assert.equal(third.reason, 'keep_trying_limit', 'the same reason jobs.move gives');
   assert.deepEqual(third.allowedActions, ['cancel', 'handover']);
   assert.equal(J.get(id).state, 'no_partner');
   assert.equal(states(id).filter((s) => s === 'dispatching').length, 3);

@@ -360,7 +360,7 @@ function keepTrying(arg = {}) {
     if (!job) return notFound();
     if (job.state !== 'no_partner') return { ok: false, error: 'not_allowed', reason: 'not_no_partner', state: job.state, allowedActions: [] };
     const used = triesUsed(job);
-    if (used >= MAX_KEEP_TRYING) return { ok: false, error: 'not_allowed', reason: 'tries_used', triesUsed: used, allowedActions: ['cancel', 'handover'] };
+    if (used >= MAX_KEEP_TRYING) return { ok: false, error: 'not_allowed', reason: 'keep_trying_limit', triesUsed: used, allowedActions: ['cancel', 'handover'] };
     return begin(job, { round: ((job.dispatch && job.dispatch.round) || 0) + 1, by: 'customer', extra: { keptTrying: used + 1 } });
   })();
   if (opId) {
