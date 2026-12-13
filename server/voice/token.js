@@ -10,7 +10,9 @@
  *                                 expired or bad_claims
  *
  * Claims: { sid, role: 'customer'|'desk', sub, phone?, lang,
- *           direction: 'inbound'|'outbound', visitId?, exp }
+ *           direction: 'inbound'|'outbound', visitId?, mode?, jobId?, exp }
+ *   mode 'ondemand' (with jobId): a call from the on-demand page /go
+ *   (contracts/ondemand.md); the session runs the on-demand agent.
  *   sub is the identity the app holds: the customer id, or the desk user.
  *   exp is in seconds since 1970, like a JWT.
  *
@@ -69,11 +71,16 @@ function checkClaims(c) {
   if (c.phone != null && !/^\+?[0-9]{6,15}$/.test(String(c.phone))) fail('phone must be digits, with an optional +');
   if (c.visitId != null && !isText(c.visitId, 64)) fail('visitId must be a short string');
   if (c.role === 'customer' && direction === 'outbound' && c.visitId == null) fail('an outbound call needs a visitId');
+  if (c.mode != null && c.mode !== 'ondemand') fail('mode must be ondemand when given');
+  if (c.jobId != null && (!isText(c.jobId, 64) || !/^[\w-]+$/.test(c.jobId))) fail('jobId must be a short id');
+  if (c.mode === 'ondemand' && c.jobId == null) fail('an on-demand call needs a jobId');
   if (!Number.isInteger(c.exp) || c.exp <= 0) fail('exp must be whole seconds');
 
   const clean = { sid: c.sid, role: c.role, sub: c.sub, lang: c.lang, direction, exp: c.exp };
   if (c.phone != null) clean.phone = String(c.phone);
   if (c.visitId != null) clean.visitId = c.visitId;
+  if (c.mode != null) clean.mode = c.mode;
+  if (c.jobId != null) clean.jobId = c.jobId;
   return clean;
 }
 

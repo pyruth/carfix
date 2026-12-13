@@ -1,0 +1,63 @@
+{
+  "id": "fx-draft",
+  "ref": "CF-1000",
+  "version": 1,
+  "service": "wash",
+  "state": "draft",
+  "customer": {
+    "id": "cust-demo",
+    "phone": "+91 90000 00001",
+    "name": "Demo customer"
+  },
+  "car": {
+    "carId": "maruti-swift",
+    "name": "Maruti Swift",
+    "segment": "hatchback",
+    "fuel": "petrol",
+    "year": 2019
+  },
+  "location": {
+    "lat": 12.9345,
+    "lng": 77.6268,
+    "accuracyM": 18,
+    "address": "4th Cross, 6th Block, Koramangala",
+    "landmark": "Near Sony World signal",
+    "via": "web"
+  },
+  "safety": {
+    "asked": false,
+    "safe": null
+  },
+  "details": {},
+  "options": [],
+  "chosenOptionId": null,
+  "payment": {
+    "mode": "full",
+    "amountPaise": 0,
+    "status": "none",
+    "ref": null
+  },
+  "dispatch": {
+    "wave": 0,
+    "startedAt": null,
+    "offers": [],
+    "assignedPartnerId": null,
+    "scoreBreakdown": null
+  },
+  "partner": null,
+  "otp": {
+    "start": null
+  },
+  "extras": [],
+  "flags": [],
+  "timeline": [
+    {
+      "state": "draft",
+      "at": "2026-12-13T05:00:00.000Z",
+      "by": "customer"
+    }
+  ],
+  "callId": "call-fx-draft",
+  "createdAt": "2026-12-13T05:00:00.000Z",
+  "updatedAt": "2026-12-13T05:00:00.000Z"
+}

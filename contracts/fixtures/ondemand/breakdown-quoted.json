@@ -1,0 +1,85 @@
+{
+  "id": "fx-breakdown-quoted",
+  "ref": "CF-1407",
+  "version": 2,
+  "service": "breakdown",
+  "state": "quoted",
+  "customer": {
+    "id": "cust-demo",
+    "phone": "+91 90000 00001",
+    "name": "Demo customer"
+  },
+  "car": {
+    "carId": "honda-city",
+    "name": "Honda City",
+    "segment": "sedan",
+    "fuel": "petrol",
+    "year": 2017
+  },
+  "location": {
+    "lat": 12.9345,
+    "lng": 77.6268,
+    "accuracyM": 18,
+    "address": "4th Cross, 6th Block, Koramangala",
+    "landmark": "Near Sony World signal",
+    "via": "web"
+  },
+  "safety": {
+    "asked": true,
+    "safe": true
+  },
+  "details": {
+    "jobId": "bd-flat",
+    "what": "Front left tyre is flat"
+  },
+  "options": [
+    {
+      "id": "bd-flat",
+      "title": "Flat tyre (fit the spare)",
+      "lines": [
+        {
+          "name": "Flat tyre (fit the spare)",
+          "pricePaise": 39900
+        }
+      ],
+      "totalPaise": 39900,
+      "payNowPaise": 19900,
+      "note": "Pay the visit fee now and the rest when the job is done."
+    }
+  ],
+  "chosenOptionId": null,
+  "payment": {
+    "mode": "visit_fee",
+    "amountPaise": 0,
+    "status": "none",
+    "ref": null
+  },
+  "dispatch": {
+    "wave": 0,
+    "startedAt": null,
+    "offers": [],
+    "assignedPartnerId": null,
+    "scoreBreakdown": null
+  },
+  "partner": null,
+  "otp": {
+    "start": null
+  },
+  "extras": [],
+  "flags": [],
+  "timeline": [
+    {
+      "state": "draft",
+      "at": "2026-12-13T05:00:00.000Z",
+      "by": "customer"
+    },
+    {
+      "state": "quoted",
+      "at": "2026-12-13T05:01:15.000Z",
+      "by": "agent"
+    }
+  ],
+  "callId": "call-fx-breakdown-quoted",
+  "createdAt": "2026-12-13T05:00:00.000Z",
+  "updatedAt": "2026-12-13T05:01:15.000Z"
+}

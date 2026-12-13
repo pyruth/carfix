@@ -90,8 +90,14 @@
  *                                    needs a reason: else 400 {code: 'reason_needed', limit}
  *   POST /api/mechanic/:id/jobs/:bookingId/not-here     {note?}  customer not there: the booking becomes "missed"
  *
+ * On demand (server/ondemand/, contract in contracts/ondemand.md): car wash, breakdown help and
+ * battery replacement, booked from a QR code in the car. Every /api/od/* route is in
+ * server/ondemand/routes.js and the route modules it loads. Pages: /go/<code> (the customer)
+ * and /partner (the mechanic's on-demand screen).
+ *
  * Voice socket (server/voice/, protocol in contracts/voice-socket.md)
- *   POST /api/voice/sessions         {role, lang, ringId?, deskUser?} -> {sessionId, wsUrl, token, expiresAt}
+ *   POST /api/voice/sessions         {role, lang, ringId?, deskUser?, mode?, jobId?} -> {sessionId, wsUrl, token, expiresAt}
+ *                                    mode 'ondemand' + jobId: a call from /go (the on-demand agent)
  *                                    customer: x-customer-token or anonymous; desk: signed-in desk staff
  *   WS   /v1/session?token=          the voice socket, for a caller or a desk page.
  *                                    CARFIX_VOICE_ENGINE: call (call.js, default) | conductor | stub
@@ -125,6 +131,7 @@ const { LANGUAGES } = require('./phrases');
 const pricing = require('./pricing');
 const voice = require('./voice/session');
 const team = require('./team');
+const ondemand = require('./ondemand/routes');
 const sync = require('./sync');
 const { createClient } = require('./supabase');
 
@@ -367,6 +374,8 @@ async function voiceClaims(req, url, body) {
     lang,
     direction: dev && body.direction === 'outbound' ? 'outbound' : 'inbound',
     visitId: dev && body.visitId != null ? String(body.visitId) : null,
+    // The on-demand page (/go): the session runs the on-demand agent for this job.
+    ...(body.mode === 'ondemand' ? { mode: 'ondemand', jobId: String(body.jobId || '').slice(0, 64) || null } : {}),
   };
 }
 
@@ -385,12 +394,14 @@ function voiceEngine(name = String(process.env.CARFIX_VOICE_ENGINE || 'call').tr
   return require('./voice/call-conductor').createCallConductorFactory();
 }
 
-const PAGES = { '/desk': 'desk.html', '/mechanic': 'mechanic.html' };
+const PAGES = { '/desk': 'desk.html', '/mechanic': 'mechanic.html', '/partner': 'partner.html', '/go': 'go.html' };
+// /go/<code>: the page a QR sticker opens (the code is read by the page).
+const pageFor = (pathname) => PAGES[pathname] || (/^\/go\/[A-Za-z0-9-]{1,32}$/.test(pathname) ? 'go.html' : null);
 
 function serveStatic(req, res, pathname) {
   let relative;
   try {
-    relative = pathname === '/' ? 'index.html' : PAGES[pathname] || decodeURIComponent(pathname).replace(/^\/+/, '');
+    relative = pathname === '/' ? 'index.html' : pageFor(pathname) || decodeURIComponent(pathname).replace(/^\/+/, '');
   } catch {
     return sendJson(res, 400, { error: 'Bad path' });
   }
@@ -1156,6 +1167,10 @@ async function route(req, res) {
       throw err;
     }
     return sendJson(res, 200, { sessionId: session.sessionId, wsUrl: voice.wsUrlFor(req, session.wsPath), token: session.token, expiresAt: session.expiresAt });
+  }
+
+  if (pathname.startsWith('/api/od/')) {
+    return ondemand.handle(req, res, { url, pathname, readJson, sendJson, limit: (group) => limit(req, group), needStaff: (need) => needStaff(req, url, need), headers: SECURITY_HEADERS });
   }
 
   if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });

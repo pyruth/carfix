@@ -1,0 +1,67 @@
+{
+  "_note": "SAMPLE DATA ONLY. Prices are illustrative for the prototype, not real quotes. Money is integer paise. Read by server/ondemand (contracts/ondemand.md section 1).",
+  "version": 1,
+  "visitFeePaise": 19900,
+  "nightExtraPaise": 20000,
+  "nightHours": [22, 6],
+  "services": {
+    "wash": {
+      "name": "Car wash",
+      "pay": "full",
+      "packages": [
+        { "id": "wash-foam", "name": "Outside foam wash", "minutes": 30, "price": { "hatchback": 29900, "sedan": 34900, "suv": 39900 } },
+        { "id": "wash-full", "name": "Inside + outside", "minutes": 60, "price": { "hatchback": 49900, "sedan": 59900, "suv": 69900 } },
+        { "id": "wash-deep", "name": "Deep clean", "minutes": 150, "price": { "hatchback": 129900, "sedan": 149900, "suv": 179900 } }
+      ]
+    },
+    "breakdown": {
+      "name": "Breakdown help",
+      "pay": "visit_fee",
+      "jobs": [
+        { "id": "bd-jump", "name": "Jump start", "minutes": 20, "price": 49900 },
+        { "id": "bd-flat", "name": "Flat tyre (fit the spare)", "minutes": 30, "price": 39900 },
+        { "id": "bd-lock", "name": "Locked out", "minutes": 30, "price": 69900 },
+        { "id": "bd-fuel", "name": "Fuel delivery", "minutes": 15, "price": 29900, "plusFuel": true },
+        { "id": "bd-tow", "name": "Towing", "minutes": 60, "price": 149900, "includedKm": 10, "perKmPaise": 5000 },
+        { "id": "bd-check", "name": "Not sure: mechanic checks on the spot", "minutes": 30, "price": null }
+      ]
+    },
+    "battery": {
+      "name": "Battery replacement",
+      "pay": "full",
+      "minutes": 30,
+      "oldBatteryCreditPaise": 100000,
+      "tiers": ["budget", "standard", "premium"],
+      "tierNames": { "budget": "Budget (2-year warranty)", "standard": "Standard (3-year warranty)", "premium": "Premium (4-year warranty)" },
+      "specs": {
+        "35Ah": { "budget": 480000, "standard": 540000, "premium": 640000 },
+        "45Ah": { "budget": 560000, "standard": 630000, "premium": 750000 },
+        "65Ah": { "budget": 780000, "standard": 880000, "premium": 1020000 }
+      },
+      "segmentSpec": { "hatchback": "35Ah", "sedan": "45Ah", "suv": "65Ah" },
+      "fitment": {
+        "maruti-swift|petrol": "35Ah",
+        "maruti-swift|cng": "35Ah",
+        "maruti-wagonr|petrol": "35Ah",
+        "maruti-baleno|petrol": "35Ah",
+        "maruti-dzire|petrol": "35Ah",
+        "maruti-dzire|diesel": "45Ah",
+        "hyundai-i20|petrol": "35Ah",
+        "hyundai-i20|diesel": "45Ah",
+        "honda-city|petrol": "35Ah",
+        "hyundai-creta|petrol": "45Ah",
+        "hyundai-creta|diesel": "65Ah",
+        "kia-seltos|diesel": "65Ah",
+        "tata-nexon|petrol": "45Ah",
+        "tata-nexon|diesel": "45Ah",
+        "mahindra-xuv700|diesel": "65Ah",
+        "toyota-innova|diesel": "65Ah"
+      }
+    }
+  },
+  "qr": {
+    "CF-DEMO1": { "carId": "maruti-swift", "fuel": "petrol", "year": 2019, "customer": { "name": "Demo customer", "phone": "+91 90000 00001" } },
+    "CF-DEMO2": { "carId": "hyundai-creta", "fuel": "diesel", "year": 2022, "customer": null },
+    "CF-DEMO3": { "carId": "honda-city", "fuel": "petrol", "year": 2017, "customer": { "name": "Second demo", "phone": "+91 90000 00003" } }
+  }
+}

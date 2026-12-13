@@ -1,0 +1,179 @@
+{
+  "id": "fx-refunded",
+  "ref": "CF-1481",
+  "version": 6,
+  "service": "battery",
+  "state": "refunded",
+  "customer": {
+    "id": "cust-demo",
+    "phone": "+91 90000 00001",
+    "name": "Demo customer"
+  },
+  "car": {
+    "carId": "hyundai-creta",
+    "name": "Hyundai Creta",
+    "segment": "suv",
+    "fuel": "diesel",
+    "year": 2022
+  },
+  "location": {
+    "lat": 12.9345,
+    "lng": 77.6268,
+    "accuracyM": 18,
+    "address": "4th Cross, 6th Block, Koramangala",
+    "landmark": "Near Sony World signal",
+    "via": "web"
+  },
+  "safety": {
+    "asked": false,
+    "safe": null
+  },
+  "details": {
+    "spec": "65Ah",
+    "tier": "standard",
+    "symptoms": "Slow to start in the morning"
+  },
+  "options": [
+    {
+      "id": "bat-65Ah-budget",
+      "title": "Budget (2-year warranty)",
+      "lines": [
+        {
+          "name": "65Ah battery, budget",
+          "pricePaise": 780000
+        },
+        {
+          "name": "Old battery credit",
+          "pricePaise": -100000
+        }
+      ],
+      "totalPaise": 680000,
+      "payNowPaise": 680000,
+      "note": "Fitting included"
+    },
+    {
+      "id": "bat-65Ah-standard",
+      "title": "Standard (3-year warranty)",
+      "lines": [
+        {
+          "name": "65Ah battery, standard",
+          "pricePaise": 880000
+        },
+        {
+          "name": "Old battery credit",
+          "pricePaise": -100000
+        }
+      ],
+      "totalPaise": 780000,
+      "payNowPaise": 780000,
+      "note": "Fitting included"
+    },
+    {
+      "id": "bat-65Ah-premium",
+      "title": "Premium (4-year warranty)",
+      "lines": [
+        {
+          "name": "65Ah battery, premium",
+          "pricePaise": 1020000
+        },
+        {
+          "name": "Old battery credit",
+          "pricePaise": -100000
+        }
+      ],
+      "totalPaise": 920000,
+      "payNowPaise": 920000,
+      "note": "Fitting included"
+    }
+  ],
+  "chosenOptionId": "bat-65Ah-standard",
+  "payment": {
+    "mode": "full",
+    "amountPaise": 780000,
+    "status": "refunded",
+    "ref": "DEMO-UPI-7802"
+  },
+  "dispatch": {
+    "wave": 3,
+    "startedAt": "2026-12-13T05:01:41.000Z",
+    "offers": [
+      {
+        "id": "of-20",
+        "partnerId": "p-manjunath",
+        "wave": 1,
+        "channel": "push",
+        "sentAt": "2026-12-13T05:01:41.000Z",
+        "answer": "timeout",
+        "answeredAt": "2026-12-13T05:02:26.000Z"
+      },
+      {
+        "id": "of-21",
+        "partnerId": "p-imran",
+        "wave": 2,
+        "channel": "voice",
+        "sentAt": "2026-12-13T05:02:26.000Z",
+        "answer": "declined",
+        "answeredAt": "2026-12-13T05:02:50.000Z",
+        "transcript": "Out of 65Ah stock today."
+      },
+      {
+        "id": "of-22",
+        "partnerId": "p-arjun",
+        "wave": 3,
+        "channel": "voice",
+        "sentAt": "2026-12-13T05:03:26.000Z",
+        "answer": "timeout",
+        "answeredAt": "2026-12-13T05:04:56.000Z"
+      }
+    ],
+    "assignedPartnerId": null,
+    "scoreBreakdown": null
+  },
+  "partner": null,
+  "otp": {
+    "start": "6650"
+  },
+  "extras": [],
+  "flags": [
+    {
+      "reason": "no_partner",
+      "at": "2026-12-13T05:04:56.000Z",
+      "resolvedAt": "2026-12-13T05:15:00.000Z"
+    }
+  ],
+  "timeline": [
+    {
+      "state": "draft",
+      "at": "2026-12-13T05:00:00.000Z",
+      "by": "customer"
+    },
+    {
+      "state": "quoted",
+      "at": "2026-12-13T05:01:20.000Z",
+      "by": "agent"
+    },
+    {
+      "state": "paid",
+      "at": "2026-12-13T05:01:40.000Z",
+      "by": "customer"
+    },
+    {
+      "state": "dispatching",
+      "at": "2026-12-13T05:01:41.000Z",
+      "by": "system"
+    },
+    {
+      "state": "no_partner",
+      "at": "2026-12-13T05:04:56.000Z",
+      "by": "system"
+    },
+    {
+      "state": "refunded",
+      "at": "2026-12-13T05:15:00.000Z",
+      "by": "desk"
+    }
+  ],
+  "callId": "call-fx-battery-quoted",
+  "createdAt": "2026-12-13T05:00:00.000Z",
+  "updatedAt": "2026-12-13T05:15:00.000Z"
+}

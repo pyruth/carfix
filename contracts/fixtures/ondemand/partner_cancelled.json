@@ -1,0 +1,186 @@
+{
+  "id": "fx-partner_cancelled",
+  "ref": "CF-1000",
+  "version": 6,
+  "service": "wash",
+  "state": "partner_cancelled",
+  "customer": {
+    "id": "cust-demo",
+    "phone": "+91 90000 00001",
+    "name": "Demo customer"
+  },
+  "car": {
+    "carId": "maruti-swift",
+    "name": "Maruti Swift",
+    "segment": "hatchback",
+    "fuel": "petrol",
+    "year": 2019
+  },
+  "location": {
+    "lat": 12.9345,
+    "lng": 77.6268,
+    "accuracyM": 18,
+    "address": "4th Cross, 6th Block, Koramangala",
+    "landmark": "Near Sony World signal",
+    "via": "web"
+  },
+  "safety": {
+    "asked": false,
+    "safe": null
+  },
+  "details": {
+    "packageId": "wash-full",
+    "when": "now"
+  },
+  "options": [
+    {
+      "id": "wash-foam",
+      "title": "Outside foam wash",
+      "lines": [
+        {
+          "name": "Outside foam wash",
+          "pricePaise": 29900
+        }
+      ],
+      "totalPaise": 29900,
+      "payNowPaise": 29900,
+      "note": "About 30 minutes"
+    },
+    {
+      "id": "wash-full",
+      "title": "Inside + outside",
+      "lines": [
+        {
+          "name": "Inside + outside",
+          "pricePaise": 49900
+        }
+      ],
+      "totalPaise": 49900,
+      "payNowPaise": 49900,
+      "note": "About 60 minutes"
+    },
+    {
+      "id": "wash-deep",
+      "title": "Deep clean",
+      "lines": [
+        {
+          "name": "Deep clean",
+          "pricePaise": 129900
+        }
+      ],
+      "totalPaise": 129900,
+      "payNowPaise": 129900,
+      "note": "About 150 minutes"
+    }
+  ],
+  "chosenOptionId": "wash-full",
+  "payment": {
+    "mode": "full",
+    "amountPaise": 49900,
+    "status": "paid",
+    "ref": "DEMO-UPI-7741"
+  },
+  "dispatch": {
+    "wave": 1,
+    "startedAt": "2026-12-13T05:01:36.000Z",
+    "offers": [
+      {
+        "id": "of-1",
+        "partnerId": "p-ravi",
+        "wave": 1,
+        "channel": "push",
+        "sentAt": "2026-12-13T05:01:36.000Z",
+        "answer": "accepted",
+        "answeredAt": "2026-12-13T05:01:49.000Z"
+      },
+      {
+        "id": "of-2",
+        "partnerId": "p-kavya",
+        "wave": 1,
+        "channel": "push",
+        "sentAt": "2026-12-13T05:01:36.000Z",
+        "answer": "declined",
+        "answeredAt": "2026-12-13T05:01:44.000Z"
+      },
+      {
+        "id": "of-3",
+        "partnerId": "p-suresh",
+        "wave": 1,
+        "channel": "push",
+        "sentAt": "2026-12-13T05:01:36.000Z",
+        "answer": "accepted",
+        "answeredAt": "2026-12-13T05:01:58.000Z"
+      }
+    ],
+    "assignedPartnerId": "p-ravi",
+    "scoreBreakdown": {
+      "p-ravi": {
+        "etaMin": 4,
+        "etaScore": 0.9,
+        "rating": 4.7,
+        "finishRate": 0.9,
+        "score": 0.9
+      },
+      "p-suresh": {
+        "etaMin": 12,
+        "etaScore": 0.7,
+        "rating": 4.65,
+        "finishRate": 0.97,
+        "score": 0.81
+      }
+    }
+  },
+  "partner": {
+    "id": "p-ravi",
+    "firstName": "Ravi",
+    "rating": 4.7,
+    "etaMin": 4,
+    "lat": 12.9322,
+    "lng": 77.62702
+  },
+  "otp": {
+    "start": "4821"
+  },
+  "extras": [],
+  "flags": [
+    {
+      "reason": "partner_cancelled",
+      "at": "2026-12-13T05:03:20.000Z"
+    }
+  ],
+  "timeline": [
+    {
+      "state": "draft",
+      "at": "2026-12-13T05:00:00.000Z",
+      "by": "customer"
+    },
+    {
+      "state": "quoted",
+      "at": "2026-12-13T05:01:10.000Z",
+      "by": "agent"
+    },
+    {
+      "state": "paid",
+      "at": "2026-12-13T05:01:35.000Z",
+      "by": "customer"
+    },
+    {
+      "state": "dispatching",
+      "at": "2026-12-13T05:01:36.000Z",
+      "by": "system"
+    },
+    {
+      "state": "assigned",
+      "at": "2026-12-13T05:02:09.000Z",
+      "by": "system"
+    },
+    {
+      "state": "partner_cancelled",
+      "at": "2026-12-13T05:03:20.000Z",
+      "by": "partner"
+    }
+  ],
+  "callId": "call-fx-draft",
+  "createdAt": "2026-12-13T05:00:00.000Z",
+  "updatedAt": "2026-12-13T05:03:20.000Z"
+}

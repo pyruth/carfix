@@ -1,0 +1,124 @@
+{
+  "id": "fx-battery-quoted",
+  "ref": "CF-1481",
+  "version": 2,
+  "service": "battery",
+  "state": "quoted",
+  "customer": {
+    "id": "cust-demo",
+    "phone": "+91 90000 00001",
+    "name": "Demo customer"
+  },
+  "car": {
+    "carId": "hyundai-creta",
+    "name": "Hyundai Creta",
+    "segment": "suv",
+    "fuel": "diesel",
+    "year": 2022
+  },
+  "location": {
+    "lat": 12.9345,
+    "lng": 77.6268,
+    "accuracyM": 18,
+    "address": "4th Cross, 6th Block, Koramangala",
+    "landmark": "Near Sony World signal",
+    "via": "web"
+  },
+  "safety": {
+    "asked": false,
+    "safe": null
+  },
+  "details": {
+    "spec": "65Ah",
+    "tier": null,
+    "symptoms": "Slow to start in the morning"
+  },
+  "options": [
+    {
+      "id": "bat-65Ah-budget",
+      "title": "Budget (2-year warranty)",
+      "lines": [
+        {
+          "name": "65Ah battery, budget",
+          "pricePaise": 780000
+        },
+        {
+          "name": "Old battery credit",
+          "pricePaise": -100000
+        }
+      ],
+      "totalPaise": 680000,
+      "payNowPaise": 680000,
+      "note": "Fitting included"
+    },
+    {
+      "id": "bat-65Ah-standard",
+      "title": "Standard (3-year warranty)",
+      "lines": [
+        {
+          "name": "65Ah battery, standard",
+          "pricePaise": 880000
+        },
+        {
+          "name": "Old battery credit",
+          "pricePaise": -100000
+        }
+      ],
+      "totalPaise": 780000,
+      "payNowPaise": 780000,
+      "note": "Fitting included"
+    },
+    {
+      "id": "bat-65Ah-premium",
+      "title": "Premium (4-year warranty)",
+      "lines": [
+        {
+          "name": "65Ah battery, premium",
+          "pricePaise": 1020000
+        },
+        {
+          "name": "Old battery credit",
+          "pricePaise": -100000
+        }
+      ],
+      "totalPaise": 920000,
+      "payNowPaise": 920000,
+      "note": "Fitting included"
+    }
+  ],
+  "chosenOptionId": null,
+  "payment": {
+    "mode": "full",
+    "amountPaise": 0,
+    "status": "none",
+    "ref": null
+  },
+  "dispatch": {
+    "wave": 0,
+    "startedAt": null,
+    "offers": [],
+    "assignedPartnerId": null,
+    "scoreBreakdown": null
+  },
+  "partner": null,
+  "otp": {
+    "start": null
+  },
+  "extras": [],
+  "flags": [],
+  "timeline": [
+    {
+      "state": "draft",
+      "at": "2026-12-13T05:00:00.000Z",
+      "by": "customer"
+    },
+    {
+      "state": "quoted",
+      "at": "2026-12-13T05:01:20.000Z",
+      "by": "agent"
+    }
+  ],
+  "callId": "call-fx-battery-quoted",
+  "createdAt": "2026-12-13T05:00:00.000Z",
+  "updatedAt": "2026-12-13T05:01:20.000Z"
+}

@@ -1,0 +1,111 @@
+{
+  "id": "fx-quoted",
+  "ref": "CF-1000",
+  "version": 2,
+  "service": "wash",
+  "state": "quoted",
+  "customer": {
+    "id": "cust-demo",
+    "phone": "+91 90000 00001",
+    "name": "Demo customer"
+  },
+  "car": {
+    "carId": "maruti-swift",
+    "name": "Maruti Swift",
+    "segment": "hatchback",
+    "fuel": "petrol",
+    "year": 2019
+  },
+  "location": {
+    "lat": 12.9345,
+    "lng": 77.6268,
+    "accuracyM": 18,
+    "address": "4th Cross, 6th Block, Koramangala",
+    "landmark": "Near Sony World signal",
+    "via": "web"
+  },
+  "safety": {
+    "asked": false,
+    "safe": null
+  },
+  "details": {
+    "packageId": null,
+    "when": "now"
+  },
+  "options": [
+    {
+      "id": "wash-foam",
+      "title": "Outside foam wash",
+      "lines": [
+        {
+          "name": "Outside foam wash",
+          "pricePaise": 29900
+        }
+      ],
+      "totalPaise": 29900,
+      "payNowPaise": 29900,
+      "note": "About 30 minutes"
+    },
+    {
+      "id": "wash-full",
+      "title": "Inside + outside",
+      "lines": [
+        {
+          "name": "Inside + outside",
+          "pricePaise": 49900
+        }
+      ],
+      "totalPaise": 49900,
+      "payNowPaise": 49900,
+      "note": "About 60 minutes"
+    },
+    {
+      "id": "wash-deep",
+      "title": "Deep clean",
+      "lines": [
+        {
+          "name": "Deep clean",
+          "pricePaise": 129900
+        }
+      ],
+      "totalPaise": 129900,
+      "payNowPaise": 129900,
+      "note": "About 150 minutes"
+    }
+  ],
+  "chosenOptionId": null,
+  "payment": {
+    "mode": "full",
+    "amountPaise": 0,
+    "status": "none",
+    "ref": null
+  },
+  "dispatch": {
+    "wave": 0,
+    "startedAt": null,
+    "offers": [],
+    "assignedPartnerId": null,
+    "scoreBreakdown": null
+  },
+  "partner": null,
+  "otp": {
+    "start": null
+  },
+  "extras": [],
+  "flags": [],
+  "timeline": [
+    {
+      "state": "draft",
+      "at": "2026-12-13T05:00:00.000Z",
+      "by": "customer"
+    },
+    {
+      "state": "quoted",
+      "at": "2026-12-13T05:01:10.000Z",
+      "by": "agent"
+    }
+  ],
+  "callId": "call-fx-draft",
+  "createdAt": "2026-12-13T05:00:00.000Z",
+  "updatedAt": "2026-12-13T05:01:10.000Z"
+}

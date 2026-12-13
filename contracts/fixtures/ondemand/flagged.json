@@ -1,0 +1,69 @@
+{
+  "id": "fx-flagged",
+  "ref": "CF-1444",
+  "version": 1,
+  "service": "breakdown",
+  "state": "draft",
+  "customer": {
+    "id": "cust-demo",
+    "phone": "+91 90000 00001",
+    "name": "Demo customer"
+  },
+  "car": {
+    "carId": "honda-city",
+    "name": "Honda City",
+    "segment": "sedan",
+    "fuel": "petrol",
+    "year": 2017
+  },
+  "location": {
+    "lat": 12.9345,
+    "lng": 77.6268,
+    "accuracyM": 35,
+    "address": "Outer Ring Road flyover, near Silk Board",
+    "landmark": "On the flyover",
+    "via": "web"
+  },
+  "safety": {
+    "asked": true,
+    "safe": false,
+    "notes": "Caller says the car stopped on the flyover, traffic all around."
+  },
+  "details": {},
+  "options": [],
+  "chosenOptionId": null,
+  "payment": {
+    "mode": "visit_fee",
+    "amountPaise": 0,
+    "status": "none",
+    "ref": null
+  },
+  "dispatch": {
+    "wave": 0,
+    "startedAt": null,
+    "offers": [],
+    "assignedPartnerId": null,
+    "scoreBreakdown": null
+  },
+  "partner": null,
+  "otp": {
+    "start": null
+  },
+  "extras": [],
+  "flags": [
+    {
+      "reason": "safety",
+      "at": "2026-12-13T05:00:40.000Z"
+    }
+  ],
+  "timeline": [
+    {
+      "state": "draft",
+      "at": "2026-12-13T05:00:00.000Z",
+      "by": "customer"
+    }
+  ],
+  "callId": "call-fx-flagged",
+  "createdAt": "2026-12-13T05:00:00.000Z",
+  "updatedAt": "2026-12-13T05:00:00.000Z"
+}

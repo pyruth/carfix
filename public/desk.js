@@ -4,7 +4,7 @@
   Sign in as yourself (your own CarFix email and password) -> the rail on the
   left (pages, counts, the assistant today, your status) -> the page from the
   address (#needs, #call/<id>, #live, #bookings, #notserv, #calls,
-  #analytics, #ai, #team).
+  #analytics, #ai, #team, #ondemand).
 
   The server only says "something changed" (server-sent events); the desk
   then fetches /api/desk again. It also refreshes every 10 seconds in case
@@ -21,12 +21,14 @@ import { staffSignIn, staffSignOut, staffResume, staffHeaders, staffQuery, forge
 import './desk/needs.js';
 import './desk/ops.js';
 import './desk/insights.js';
+import './desk/ondemand.js';
 
 const POLL_MS = 10_000;
 const NAV = [
   [
     { id: 'needs', text: 'Needs you', icon: 'headset' },
     { id: 'live', text: 'Live calls', icon: 'phone' },
+    { id: 'ondemand', text: 'On demand', icon: 'wrench' },
     { id: 'bookings', text: 'Bookings', icon: 'cal' },
     { id: 'notserv', text: 'Not serviceable', icon: 'pinOff' },
     { id: 'calls', text: 'All calls', icon: 'history' },
