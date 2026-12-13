@@ -122,7 +122,7 @@ test('Questions get a fixed answer, then the call carries on', async () => {
 
 test('Off-topic talk is redirected once, then handed to support', async () => {
   const r = await play('en', ['My AC is not cooling', 'who won the cricket match yesterday']);
-  assert.match(r.say, /^Sorry, I can only help with car repairs and bookings\..*Which car is it\?$/);
+  assert.match(r.say, /^Sorry, I can only help with car repairs and bookings\..*Which car is it\? Please say the company and the model\.$/);
   assert.equal(r.agent.step, 'car');
   const twice = await call.handleTurn(r.callId, 'tell me a joke');
   assert.equal(twice.agent.status, 'handoff');

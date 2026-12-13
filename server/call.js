@@ -899,7 +899,8 @@ function whenAnswer(call) {
 
 function sayThenAgain(call, text) {
   // At the quotes, a short "Shall I book X?" rather than reading every price again.
-  const again = call.step === 'choose' && call.offer ? offerLine(call) : call.lastQuestion;
+  // At the car question, the short "Which car is it?" (the job was already said once).
+  const again = call.step === 'choose' && call.offer ? offerLine(call) : call.step === 'car' && !call.car ? say(call.lang, 'askCarAgain') : call.lastQuestion;
   return payload(call, [text, again].filter(Boolean).join(' '));
 }
 

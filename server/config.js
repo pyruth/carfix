@@ -38,6 +38,7 @@ const config = {
   // (Prefixed names, so they never clash with variables other tools set.)
   anthropicKey: str('ANTHROPIC_API_KEY'),
   claudeModel: str('CARFIX_CLAUDE_MODEL', 'claude-opus-5-5'),
+  claudeCompact: /^(1|true|yes|on)$/i.test(str('CARFIX_CLAUDE_COMPACT')), // short field names, long texts only when needed
   claudeEffort: EFFORTS.includes(str('CARFIX_CLAUDE_EFFORT')) ? str('CARFIX_CLAUDE_EFFORT') : 'low',
   claudeTimeoutMs: num('CARFIX_CLAUDE_TIMEOUT_MS', 12000),
   // Off by default. On: a turn the rules understand fully and surely (one clear

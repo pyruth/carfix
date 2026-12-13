@@ -194,6 +194,41 @@ function sanitize(raw) {
   };
 }
 
+/* ---------- compact output (CARFIX_CLAUDE_COMPACT) ----------
+ * The same answer with short field names, the five yes/no flags in one list, and the
+ * three long texts (causes, summary, desk note) written only when they are needed.
+ * Fewer output tokens is the biggest part of Claude's time on a turn.
+ */
+const FLAGS = ['emergency', 'complaint', 'wants_human', 'frustrated', 'repeat'];
+const COMPACT_KEYS = {
+  lang: 'language', jobs: 'job_codes', conf: 'confidence', ask: 'follow_up_question', causes: 'likely_causes', summary: 'problem_summary',
+  car: 'car', area: 'area', pick: 'choice', yn: 'yes_no', note: 'handoff_note', intent: 'intent', faq: 'faq', day: 'time_day', part: 'time_part', more: 'problems',
+};
+const COMPACT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['lang', 'flags', ...Object.keys(COMPACT_KEYS).filter((k) => k !== 'lang')],
+  properties: {
+    flags: { type: 'array', items: { type: 'string', enum: FLAGS } },
+    ...Object.fromEntries(Object.entries(COMPACT_KEYS).map(([short, long]) => [short, SCHEMA.properties[long]])),
+  },
+};
+const COMPACT_NOTE = `
+
+COMPACT OUTPUT. Use these short field names: ${Object.entries(COMPACT_KEYS)
+  .map(([s, l]) => `${s} = ${l}`)
+  .join(', ')}. Instead of the five booleans, "flags" lists only those that are true (${FLAGS.join(', ')}); an empty list means all false.
+Keep it short: "causes" and "summary" only on the turn the problem is first described or changes, otherwise null. "note" only when flags has emergency, complaint or wants_human, otherwise null. Every other text field: the fewest words that carry the meaning.`;
+
+/** A compact answer back into the full field names sanitize() reads. */
+function expandCompact(c) {
+  const raw = {};
+  for (const [short, long] of Object.entries(COMPACT_KEYS)) raw[long] = c[short] ?? null;
+  const flags = Array.isArray(c.flags) ? c.flags : [];
+  for (const f of FLAGS) raw[f] = flags.includes(f);
+  return raw;
+}
+
 // Models that accept the server-side refusal fallback ('default' routing).
 // Claude Haiku 5.5 has none, and rejects the beta.
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2']);
@@ -206,15 +241,19 @@ const isHaiku = (model) => /^claude-haiku-/.test(model);
  *   server-side fallback, so a safety decline is retried on another model.
  *   Any other model: the configured effort only.
  */
-function buildRequest(turn, model = config.claudeModel) {
+const isSonnet55 = (model) => model === 'claude-sonnet-5-5';
+
+function buildRequest(turn, model = config.claudeModel, compact = config.claudeCompact) {
   const haiku = isHaiku(model);
+  // Sonnet 5.5 rejects thinking 'disabled'; 'between_tools' (effort high or lower) is its thinking-off.
+  const thinking = haiku ? { type: 'disabled' } : isSonnet55(model) && config.claudeEffort !== 'xhigh' && config.claudeEffort !== 'max' ? { type: 'between_tools' } : null;
   return {
     model,
     max_tokens: 4000,
-    ...(haiku ? { thinking: { type: 'disabled' } } : {}),
+    ...(thinking ? { thinking } : {}),
     ...(FALLBACK_MODELS.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
-    output_config: { effort: haiku ? 'low' : config.claudeEffort, format: { type: 'json_schema', schema: SCHEMA } },
-    system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+    output_config: { effort: haiku ? 'low' : config.claudeEffort, format: { type: 'json_schema', schema: compact ? COMPACT_SCHEMA : SCHEMA } },
+    system: [{ type: 'text', text: compact ? SYSTEM_PROMPT + COMPACT_NOTE : SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: buildTurnMessage(turn) }],
   };
 }
@@ -235,7 +274,8 @@ async function understand(turn) {
     }
     const block = response.content.find((b) => b.type === 'text');
     if (!block) return null;
-    const result = sanitize(JSON.parse(block.text));
+    const parsed = JSON.parse(block.text);
+    const result = sanitize(config.claudeCompact ? expandCompact(parsed) : parsed);
     result.ms = Date.now() - started;
     const u = response.usage || {};
     result.usage = {
@@ -281,4 +321,4 @@ async function checkKey() {
   }
 }
 
-module.exports = { understand, checkKey, setClient, sanitize, buildTurnMessage, buildRequest, SCHEMA, SYSTEM_PROMPT };
+module.exports = { understand, checkKey, setClient, sanitize, expandCompact, buildTurnMessage, buildRequest, SCHEMA, COMPACT_SCHEMA, SYSTEM_PROMPT };
