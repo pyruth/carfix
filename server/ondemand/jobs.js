@@ -303,6 +303,13 @@ function cleanCar(c, fields) {
 }
 
 function cleanLocation(l, fields) {
+  // A typed address with no pin (location blocked on the phone): the call and the
+  // quote work; dispatch needs a pin, so it finds nobody until one is shared.
+  if (isObj(l) && l.lat === undefined && l.lng === undefined && str(l.address)) {
+    const typed = { address: str(l.address), via: ['web', 'voice', 'desk'].includes(l.via) ? l.via : 'web' };
+    if (str(l.landmark)) typed.landmark = str(l.landmark);
+    return typed;
+  }
   if (!isObj(l) || !Number.isFinite(l.lat) || !Number.isFinite(l.lng) || Math.abs(l.lat) > 90 || Math.abs(l.lng) > 180) return fields.push('location'), null;
   const loc = { lat: l.lat, lng: l.lng, via: ['web', 'voice', 'desk'].includes(l.via) ? l.via : 'web' };
   if (Number.isFinite(l.accuracyM) && l.accuracyM >= 0) loc.accuracyM = Math.round(l.accuracyM);

@@ -139,8 +139,10 @@ function batteryOptions(job) {
 
 function options(job, { now = new Date() } = {}) {
   if (!services.services[job.service]) return { ok: false, error: 'invalid', fields: ['service'] };
-  if (!hasPoint(job.location)) return { ok: false, error: 'invalid', fields: ['location'] };
-  if (outOfArea(job.location)) return { ok: false, error: 'not_allowed', reason: 'out_of_area', km: Math.round(km(CENTRE, job.location) * 10) / 10, allowedActions: [] };
+  // A typed address with no pin can be quoted; the area check needs a pin.
+  const typedOnly = !hasPoint(job.location) && Boolean(job.location && job.location.address);
+  if (!hasPoint(job.location) && !typedOnly) return { ok: false, error: 'invalid', fields: ['location'] };
+  if (!typedOnly && outOfArea(job.location)) return { ok: false, error: 'not_allowed', reason: 'out_of_area', km: Math.round(km(CENTRE, job.location) * 10) / 10, allowedActions: [] };
   if (job.service === 'wash') return washOptions(job);
   if (job.service === 'breakdown') return breakdownOptions(job, now);
   return batteryOptions(job);
