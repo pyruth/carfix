@@ -102,3 +102,13 @@ test('A language we don\'t serve: told twice, then a person who speaks it; asked
     config.languages = saved;
   }
 });
+
+test('A question at the car step is answered, not counted as a car miss (rules only, no Claude)', async () => {
+  for (const said of ['what time do you open?', 'how long will it take?']) {
+    const r = await play('en', ['my AC is not cooling']);
+    assert.equal(r.agent.step, 'car');
+    const x = await call.handleTurn(r.callId, said);
+    assert.doesNotMatch(x.say, /didn't get the car name/, `${said}: ${x.say}`);
+    assert.match(x.say, /Which car is it/, `${said}: ${x.say}`);
+  }
+});

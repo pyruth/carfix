@@ -1040,10 +1040,10 @@ function areaNotGiven(call) {
 
 const FAQ_PHRASE = {
   fee: 'faqFee', visit: 'faqVisit', final: 'faqFinal', time: 'faqTime', pickup: 'faqPickup', pay: 'faqPay', garages: 'faqGarages', about: 'faqAbout',
-  discount: 'faqDiscount', warranty: 'faqWarranty', details: 'faqDetails',
+  discount: 'faqDiscount', warranty: 'faqWarranty', details: 'faqDetails', hours: 'faqHours',
 };
 // Questions the rules hear that are never a request for another visit time.
-const NOT_TIME_FAQ = new Set(['final', 'discount', 'warranty', 'mechanicPhone', 'details', 'callback', 'later', 'pay', 'fee', 'why']);
+const NOT_TIME_FAQ = new Set(['hours', 'final', 'discount', 'warranty', 'mechanicPhone', 'details', 'callback', 'later', 'pay', 'fee', 'why']);
 const MAX_OFF_TOPIC = 2;
 const MAX_FRUSTRATED = 2;
 const MAX_JOBS = 3;
@@ -1602,7 +1602,9 @@ async function understandTurn(call, rawText, heardLang) {
   call.turnAsked = rules.asksSomething(text);
   // A question at any step ("do you also repair bikes?" at the car question) is answered before
   // the step's own "didn't get that" path, which would count it as a miss (13 Dec).
-  const aside = call.kind === 'reminder' ? null : answerAside(call, u);
+  // A question with a fixed answer (u.faq, from the rules or Claude) too: before the step's miss path.
+  const plain = !(u.jobCodes.length || u.car || u.area || u.yesNo || u.choice || u.timeDay != null || u.timePart);
+  const aside = call.kind === 'reminder' ? null : answerAside(call, u) || (u.faq && plain ? commonSide(call, u) : null);
   if (aside) return aside;
   const edge = edgeTurn(call, u, r, text);
   if (edge) return edge;
