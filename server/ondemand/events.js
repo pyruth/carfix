@@ -83,11 +83,20 @@ function subscribe(req, res, { role, id = null, headers = {} }) {
 
 /** Saved events, oldest first: { jobId?, since? (ms), types?, limit? }. */
 function history({ jobId = null, since = 0, types = null, limit = 5000 } = {}) {
-  const rows = jobId
-    ? store.db().prepare('SELECT data FROM od_events WHERE job_id = ? AND at >= ? ORDER BY id LIMIT ?').all(jobId, since, limit)
-    : store.db().prepare('SELECT data FROM od_events WHERE at >= ? ORDER BY id LIMIT ?').all(since, limit);
-  const list = rows.map((r) => JSON.parse(r.data));
-  return types ? list.filter((e) => types.includes(e.type)) : list;
+  // The type filter is in the query, so busy job.updated rows can't push
+  // call summaries past the limit.
+  const where = ['at >= ?'];
+  const args = [since];
+  if (jobId) {
+    where.push('job_id = ?');
+    args.push(jobId);
+  }
+  if (types && types.length) {
+    where.push(`type IN (${types.map(() => '?').join(', ')})`);
+    args.push(...types);
+  }
+  const rows = store.db().prepare(`SELECT data FROM od_events WHERE ${where.join(' AND ')} ORDER BY id LIMIT ?`).all(...args, limit);
+  return rows.map((r) => JSON.parse(r.data));
 }
 
 const on = (fn) => bus.on('event', fn);
