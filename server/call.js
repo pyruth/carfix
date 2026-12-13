@@ -69,7 +69,7 @@ function createCall({ lang, deskId, visitor, customer = null, kind = 'booking' }
   const claudeOk = budget.claudeAvailable();
   const refused = sarvamOk || claudeOk ? budget.takeCall(visitor) : 'off';
   const paid = !refused;
-  const language = LANGUAGE_IDS.includes(lang) ? lang : 'en';
+  const language = LANGUAGE_IDS.includes(lang) && config.languages.includes(lang) ? lang : config.languages.includes('en') ? 'en' : config.languages[0];
   const now = Date.now();
   const call = {
     id: crypto.randomUUID(),
@@ -121,6 +121,7 @@ function createCall({ lang, deskId, visitor, customer = null, kind = 'booking' }
     claudeMs: [],
     claudeTokens: {}, // input, cacheRead, cacheWrite, output: what this call cost in Claude
     lastQuestion: '',
+    lastQuestionLang: null, // the language lastQuestion was asked in
     carChoices: null, // two cars named and not yet which one: [{ name, segment, known }]
     secondCar: null, // the other car named, offered after the booking
     bookingsMade: [], // every booking made on this call: { id, mechanic, years, slot, car, codes }
@@ -244,8 +245,55 @@ function deskView(call) {
 
 const average = (list) => (list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : null);
 
+// "Why do you keep asking the same thing?", in our languages.
+const REPEAT_COMPLAINT = /same (thing|question)|again and again|keep asking|already told|told you|baar baar|phir se wahi|बार बार|वही सवाल|திரும்ப திரும்ப|அதையே|மறுபடியும் மறுபடியும்|ಮತ್ತೆ ಮತ್ತೆ|మళ్ళీ మళ్ళీ/i;
+
+/** Something in the caller's words we could use: then a re-ask is not a "sorry, I didn't understand". */
+function hasSignal(u, r, ai) {
+  return Boolean(
+    (u.jobCodes && u.jobCodes.length) || u.car || u.area || u.yesNo || u.choice || u.timeDay !== null || u.timePart || u.otherTime ||
+      u.timePast || u.faq || u.dontKnow || u.carSize || u.done || u.wantsHuman || u.complaint || u.emergency || u.complex || u.removal ||
+      u.change || u.changeWhat || u.goBack || u.repeat || u.offTopic || u.frustrated || (u.problems && u.problems.length) ||
+      (ai && ai.followUp) || r.carYear || r.yearAsked || r.contact || r.pincode || r.languageAsked || r.yesNo || rules.brandOnly(r.norm || '') ||
+      (r.norm && rules.detectPick(r.norm) !== null && rules.detectPick(r.norm) !== undefined),
+  );
+}
+
+/** What a turn can change. Equal before and after: nothing the caller said was used. */
+function callSnapshot(call) {
+  return JSON.stringify([
+    call.step, call.status, call.lang, call.job, (call.jobs || []).join(','), call.car && call.car.name, call.area && call.area.name,
+    call.offer && call.offer.slot && `${call.offer.slot.date} ${call.offer.slot.startHour}`, (call.offered || []).length,
+    (call.bookingsMade || []).length, call.manageIntent || null, call.carYear && call.carYear.year,
+    JSON.stringify(call.contact || null), call.brandMake || null, call.carTeamOffered || false,
+  ]);
+}
+
+// A reply that already says sorry needs no second one.
+const SAYS_SORRY = /^(sorry|माफ़|माफ|ಕ್ಷಮಿಸಿ|மன்னிக்கவும்|క్షమించండి)/i;
+
+/**
+ * The general rule (Ruthran, 13 Dec): when the caller said something and nothing changed,
+ * and it was not a question we answered, a repeat they asked for, a hello or a goodbye, the
+ * reply starts with "Sorry, I didn't understand that." before the question, at every step.
+ */
+function notUnderstood(call, text) {
+  const before = call.turnBefore;
+  call.turnBefore = null;
+  if (!before || !text || call.status !== 'in_progress') return false;
+  if (call.turnKind === 'side' || call.turnRepeat || call.turnHello || call.turnSignal) return false;
+  if (SAYS_SORRY.test(text.trim())) return false;
+  return callSnapshot(call) === before;
+}
+
 function payload(call, text, extra = {}) {
+  if (notUnderstood(call, text)) text = `${say(call.lang, 'didNotUnderstand')} ${text}`;
   text = edgePayload(call, text);
+  // The same words as last time would ignore what the caller just said: answer it first (live test, 13 Dec).
+  const recent = (call.replies || []).slice(-3).map((r) => r.text);
+  const repeats = Boolean(text) && recent.some((b) => b === text || b.endsWith(text));
+  if (repeats && call.pendingReply && call.status === 'in_progress') text = `${call.pendingReply} ${text}`;
+  call.pendingReply = null;
   call.updatedAt = Date.now();
   let replyN = null;
   if (text) {
@@ -272,9 +320,25 @@ function payload(call, text, extra = {}) {
 /** Ask a question and remember it, so "say that again" can replay it. */
 function ask(call, text, extra) {
   call.lastQuestion = text;
+  call.lastQuestionLang = call.lang;
   const said = call.prefix ? `${call.prefix} ${text}` : text;
   call.prefix = '';
   return payload(call, said, extra);
+}
+
+/**
+ * The last question, in the language the call is in now. The question is kept as text, so
+ * after the caller switched language it is asked afresh for the step we are on, or a Tamil
+ * caller would hear it again in Hindi (live test, 13 Dec 2026). Steps without a fresh form
+ * keep the old text.
+ */
+function lastQuestionNow(call) {
+  if (!call.lastQuestion || !call.lastQuestionLang || call.lastQuestionLang === call.lang) return call.lastQuestion;
+  const { lang } = call;
+  if (call.step === 'problem') return say(lang, 'askProblemPlain');
+  if (call.step === 'car') return say(lang, 'askCarAgain');
+  if (call.step === 'area') return areaQuestion(call, 'again');
+  return call.lastQuestion;
 }
 
 /** All the problems in this visit, in the caller's language: "AC service and brake service". */
@@ -291,6 +355,8 @@ const HANDOFF_PHRASE = {
   complaint: 'handoffComplaint',
   unsure: 'handoffUnsure',
   no_coverage: 'handoffNoCoverage',
+  complex: 'handoffComplex',
+  manage_other: 'handoffManage',
   turn_limit: 'handoffUnsure',
   off_topic: 'handoffOffTopic',
   frustrated: 'handoffFrustrated',
@@ -408,6 +474,25 @@ const SIZE_KEY = { hatchback: 'sizeHatchback', sedan: 'sizeSedan', suv: 'sizeSuv
 const sizeName = (lang, segment) => say(lang, SIZE_KEY[segment] || 'sizeHatchback').replace(/^./, (c) => c.toLowerCase());
 
 /** No model named: "Not given" on the desk and the booking; the size, if they knew it, sets the price. */
+/** Asked three times and still not understood (the caller did not want the team): marked unclear. */
+const carUnclear = () => ({ name: 'Unclear', segment: pricing.catalogue.defaultSegment, known: false, missing: true, unclear: true });
+const MAX_CAR_TRIES = 3;
+
+/** The car name was not understood: offer the team or another try; after three, mark it unclear and go on. */
+function carMissed(call) {
+  call.carAsks += 1;
+  call.misses = 0;
+  call.step = 'car';
+  if (call.carAsks >= MAX_CAR_TRIES) {
+    call.car = carUnclear();
+    call.carTeamOffered = false;
+    call.prefix = say(call.lang, 'carUnclearQuote');
+    return null;
+  }
+  call.carTeamOffered = true;
+  return ask(call, say(call.lang, call.carAsks >= 2 ? 'carUnclearTeam2' : 'carUnclearTeam'));
+}
+
 const carNotGiven = (size = null) => ({
   name: 'Not given',
   segment: size || pricing.catalogue.defaultSegment,
@@ -487,6 +572,8 @@ function askWhere(call, question) {
 }
 
 const label = (call, slot) => bookings.slotLabel(call.lang, slot, clock());
+/** With the weekday and date always: "today, Saturday 13 December, 11 am to 1 pm". */
+const fullLabel = (call, slot) => bookings.slotLabelFull(call.lang, slot, clock());
 
 /** "A mechanic can come today, 3 to 5 pm. Shall I book it?" */
 function offerLine(call) {
@@ -543,7 +630,12 @@ function giveQuote(call) {
     return ask(call, say(lang, 'askCity'));
   }
   const codes = call.jobs.length ? call.jobs : [call.job];
-  const est = bookings.estimate({ codes, segment: call.car.segment, city: call.area.city });
+  let est = bookings.estimate({ codes, segment: call.car.segment, city: call.area.city });
+  if (est && call.car.unclear) {
+    // The car name never came through: the range from the smallest car to the biggest.
+    const all = Object.keys(pricing.catalogue.segments).map((segment) => bookings.estimate({ codes, segment, city: call.area.city }));
+    est = { ...est, low: Math.min(...all.map((e) => e.low)), high: Math.max(...all.map((e) => e.high)) };
+  }
   const area = call.area.missing ? null : call.area;
   // A new search, unless the caller already asked for a time: keep that wish.
   releaseHolds(call);
@@ -551,6 +643,12 @@ function giveQuote(call) {
   if (est && !slot) return noTimes(call);
   if (!est || !slot) return handoff(call, 'no_coverage');
   call.offer = { ...est, codes, slot };
+  // The same car already has a visit coming (booked on another call): say so before the offer.
+  const dup = !call.dupWarned && sameCarVisit(call);
+  if (dup) {
+    call.dupWarned = true;
+    call.prefix = [call.prefix, say(lang, 'alreadyBooked', { car: pricing.spokenCar(dup.car, lang), slot: fullLabel(call, dup.slot) })].filter(Boolean).join(' ');
+  }
   call.priceInterrupted = false;
   call.step = 'choose';
   call.misses = 0;
@@ -566,8 +664,24 @@ function giveQuote(call) {
   return ask(call, `${cost} ${offerLine(call)}`);
 }
 
+/** An upcoming visit of this caller for the same car (named cars only), or null. */
+function sameCarVisit(call) {
+  if (!call.customer || !call.car || call.car.missing) return null;
+  try {
+    return upcomingVisits(call).find((b) => b.car && b.car.name === call.car.name && !call.bookingsMade.some((m) => m.id === b.id)) || null;
+  } catch {
+    return null;
+  }
+}
+
 function book(call) {
   const o = call.offer;
+  // Never the same car twice at the same time (a second call, or a repeated yes).
+  const same = sameCarVisit(call);
+  if (same && same.slot.date === o.slot.date && same.slot.startHour === o.slot.startHour) {
+    releaseHolds(call);
+    return askAnythingElse(call, say(call.lang, 'sameSlotBooked', { car: pricing.spokenCar(same.car, call.lang) }));
+  }
   const result = bookings.createBooking({
     source: 'call',
     callId: call.id,
@@ -577,7 +691,7 @@ function book(call) {
     summary: call.problemSummary,
     transcript: call.transcript,
     codes: o.codes,
-    car: { name: call.car.missing ? 'Not given' : call.car.name, segment: call.car.segment },
+    car: { name: call.car.unclear ? 'Unclear' : call.car.missing ? 'Not given' : call.car.name, segment: call.car.segment },
     city: call.area.city,
     area: { name: call.area.missing ? null : call.area.name, zone: call.area.zone || null },
     slot: o.slot,
@@ -595,10 +709,11 @@ function book(call) {
   const mechanic = bookings.getMechanic(b.mechanicId);
   // `booking` is the latest one (what the caller just heard); `bookingsMade` has them all.
   call.booking = { id: b.id, mechanic: mechanic.firstName, years: mechanic.years, slot: slotEn(b.slot) };
-  call.bookingsMade.push({ ...call.booking, car: call.car.missing ? 'Not given' : call.car.name, codes: [...o.codes] });
+  call.bookingsMade.push({ ...call.booking, car: call.car.unclear ? 'Unclear' : call.car.missing ? 'Not given' : call.car.name, codes: [...o.codes] });
   if (call.customer) call.customer.lastArea = call.area.missing ? call.customer.lastArea : { name: call.area.name, zone: call.area.zone, city: call.area.city };
   const key = o.where === 'workshop' ? 'bookedPickup' : 'booked';
-  const done = say(call.lang, key, { id: b.id, mechanic: mechanic.firstName, slot: label(call, b.slot), brand: config.brand });
+  call.lastSlot = b.slot;
+  const done = say(call.lang, key, { id: b.id, mechanic: mechanic.firstName, slot: fullLabel(call, b.slot), brand: config.brand });
   // The other car they named: offer it now, on the same call.
   if (call.secondCar && call.bookingsMade.length < MAX_BOOKINGS) {
     call.step = 'secondCar';
@@ -678,6 +793,7 @@ function merge(r, ai, step, text) {
     emergency: r.emergency || !!ai?.emergency,
     complaint: r.complaint || !!ai?.complaint,
     wantsHuman: r.wantsHuman || !!ai?.wantsHuman,
+    complex: r.complex || !!ai?.complex,
     // Claude may copy the problem from earlier into a "say that again" turn, so the rules decide if a problem was said.
     repeat: (r.repeat || !!ai?.repeat) && (step !== 'problem' || !r.jobCodes.length),
     jobCodes: ai?.jobCodes?.length ? ai.jobCodes : r.jobCodes,
@@ -706,7 +822,13 @@ function merge(r, ai, step, text) {
     attack: r.attack,
     timeDay: decides ? ai?.timeDay ?? r.timeDay ?? weekdayOffset(ai?.timeWeekday ?? r.timeWeekday) : null,
     timePart: decides ? ai?.timePart || r.timePart : null,
-    otherTime: decides && (r.otherTime || ai?.intent === 'other_time'),
+    // At the list of times, Claude's "another time" counts only with time words the rules heard:
+    // "Ranchha Ranchha Ranch" was taken as a time request (live, 13 Dec).
+    otherTime: decides && (r.otherTime || (ai?.intent === 'other_time' && (step !== 'pickTime' || r.timeDay !== null || Boolean(r.timePart) || r.timeWeekday != null))),
+    // "Yesterday", when it is the last day named (rules.namesPastLast).
+    timePast: decides && Boolean(r.timePast),
+    // "Not today", "இன்னைக்கு வேணாம்", "aaj nahi": the time named is turned down, not asked for.
+    timeDeclined: decides && (r.yesNo === 'no' || DECLINED_TIME.test(String(text || '').toLowerCase())),
   };
 }
 
@@ -738,7 +860,46 @@ const romanizedIndic = (text) => {
   return Boolean(hits && hits.length >= 1);
 };
 
+// Words that show which language a line in English letters is in (speech to text often writes
+// Tamil or Hindi this way). Two of them are needed before the call changes language: "Alone phone
+// nahi" (one Hindi-looking word) switched a Tamil call to Hindi, and its voice with it (13 Dec).
+const ROMAN_WORDS = {
+  ta: /\b(naan|naanga|enna|ennoda|unga|ungaluku|unakku|enakku|illa|illai|irukku|irukkom|iruku|irukken|pochu|aachu|aagala|aagalla|aagalilla|vandi|venum|vendam|vendaam|sollunga|solren|romba|konjam|inniki|innaiku|naalaiku|ethukku|edhukku|yen|pesura|pesuringa|pesurennu|pesunga|theriyudha|theriyala|purila|puriyala|paaru|vaanga|kekkudhu|kekka)\b/gi,
+  hi: /\b(mera|meri|mere|hai|hain|nahi|nahin|kya|gaadi|gadi|chal|raha|rahi|rahe|chahiye|karo|kijiye|accha|achha|haan|kaise|kab|kitna|kitne|aap|aapko|mujhe|bolo|boliye|batao)\b/gi,
+  kn: /\b(nanna|nimma|beku|beda|ide|illa|aagtilla|madi|haudu|enu|yaake)\b/gi,
+  te: /\b(naa|meeru|ledu|undi|kaadu|cheppandi|enti|endhuku)\b/gi,
+};
+const romanCount = (text, id) => (ROMAN_WORDS[id] ? (String(text || '').match(ROMAN_WORDS[id]) || []).length : 0);
+
 function followLanguage(call, detected, text, mix = null) {
+  // The caller asked for this language ("Tamil la pesu"): only another request, or a real sentence
+  // in another script, changes it ("Friday next week Friday correct" switched a Tamil call to English).
+  if (call.langPinned && !scriptOf(text)) return;
+  if (!scriptOf(text)) {
+    // In English letters: Tamil or Hindi words decide, not the detector's guess.
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+    const best = ['ta', 'hi', 'kn', 'te'].map((id) => [id, romanCount(text, id)]).sort((x, y) => y[1] - x[1])[0];
+    if (best[1] >= 2 && best[0] !== call.lang && config.languages.includes(best[0])) {
+      if (!call.languagesHeard.includes(best[0])) call.languagesHeard.push(best[0]);
+      call.lang = best[0];
+      return;
+    }
+    const want = mix || detected;
+    if (want && want !== 'en' && want !== call.lang && ROMAN_WORDS[want]) {
+      const n = romanCount(text, want);
+      if (n < 2 && !(n >= 1 && words >= SWITCH_MIN_WORDS)) return; // too little to change the call's language
+    }
+  }
+  // A language we don't serve (CARFIX_LANGUAGES): say once which ones we speak; the call keeps its language.
+  const want = mix || detected;
+  if (want && want !== call.lang && LANGUAGE_IDS.includes(want) && !config.languages.includes(want)) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+    if (!call.unservedSaid && (scriptOf(text) === want || words >= SWITCH_MIN_WORDS)) {
+      call.unservedSaid = true;
+      call.prefix = [call.prefix, say(call.lang, 'langNotServed')].filter(Boolean).join(' ');
+    }
+    return;
+  }
   // An Indian language written in English letters keeps the call in its language.
   if (call.lang !== 'en' && (mix === 'en' || (!mix && detected === 'en')) && !scriptOf(text) && romanizedIndic(text)) return;
   // Rows 5 and 6: Hindi with English is Hindi, Tamil with Telugu is Tamil, plain English is English.
@@ -762,6 +923,7 @@ function followLanguage(call, detected, text, mix = null) {
 }
 
 // "Wash vendaam", "no need for AC": a turned-down job means the sentence carries more than one job.
+const DECLINED_TIME = /\b(not|nahi|nahin|illa|illai|beda|vaddu|vendaam|vendam|venaam|venda)\b|नहीं|வேணாம்|வேண்டாம்|இல்ல|ಬೇಡ|వద్దు|వొద్దు/;
 const TURNED_DOWN = /\b(vendaam|vendam|venaam|venda|beda|vaddu|chahiye|don ?t want|do not want|no need|not needed|not required)\b|नहीं चाहिए|வேண்டாம்|வேணாம்|ಬೇಡ|వద్దు/;
 const MAX_SURE_WORDS = 12; // a longer sentence may carry more than the rules saw
 
@@ -798,7 +960,7 @@ function needsClaude(step, r, text = '') {
   if (step === 'lastArea') return !(r.yesNo || r.area);
   if (step === 'city') return false; // the city list answers this
   // At the price: "why so much?" and "remove the brakes" are answered from the rules alone.
-  if (step === 'choose') return !(r.yesNo || r.timeDay !== null || r.timeWeekday != null || r.timePart || r.otherTime || r.faq === 'why' || r.removal);
+  if (step === 'choose') return !(r.yesNo || r.timePast || r.timeDay !== null || r.timeWeekday != null || r.timePart || r.otherTime || r.faq === 'why' || r.removal);
   if (step === 'anythingElse') return !(r.yesNo || r.done || r.faq);
   if (step === 'secondCar') return !(r.yesNo || r.done);
   if (step.startsWith('remind')) return false; // a reminder is keep, change or cancel: fixed words only
@@ -862,9 +1024,25 @@ const MAX_FRUSTRATED = 2;
 const MAX_JOBS = 3;
 
 /** Say something, then the question we were waiting on, without losing our place. */
+/** "Which day?": the weekday and date of the time offered, or of the visit just booked. */
+function whenAnswer(call) {
+  const { lang } = call;
+  if (call.step === 'choose' && call.offer && call.offer.slot) return payload(call, say(lang, 'faqWhenOffer', { slot: fullLabel(call, call.offer.slot) }));
+  if (call.lastSlot) return payload(call, [say(lang, 'faqWhenBooked', { slot: fullLabel(call, call.lastSlot) }), lastQuestionNow(call)].filter(Boolean).join(' '));
+  return payload(call, [say(lang, 'faqWhenNone'), lastQuestionNow(call)].filter(Boolean).join(' '));
+}
+
 function sayThenAgain(call, text) {
   // At the quotes, a short "Shall I book X?" rather than reading every price again.
-  const again = call.step === 'choose' && call.offer ? offerLine(call) : call.lastQuestion;
+  // At the car question, the short "Which car is it?" (the job was already said once).
+  const again =
+    call.step === 'choose' && call.offer
+      ? offerLine(call)
+      : call.step === 'car' && !call.car
+        ? say(call.lang, 'askCarAgain')
+        : call.step === 'problem' && !call.job
+          ? say(call.lang, 'askProblemPlain') // never the whole greeting again
+          : lastQuestionNow(call);
   return payload(call, [text, again].filter(Boolean).join(' '));
 }
 
@@ -930,6 +1108,7 @@ function commonSide(call, u) {
   if (u.faq && !u.yesNo && !u.choice && !(call.step === 'problem' && u.jobCodes.length)) {
     call.misses = 0;
     if (u.faq === 'why') return sayThenAgain(call, whyPrice(call));
+    if (u.faq === 'when') return whenAnswer(call);
     // Only jobs that need a check first carry the visit fee; a fixed repair has none.
     const key = u.faq === 'fee' && call.offer && !call.offer.visitFee ? 'faqNoFee' : FAQ_PHRASE[u.faq];
     return sayThenAgain(call, say(lang, key, { fee: pricing.catalogue.inspectionFee, brand: config.brand }));
@@ -1088,6 +1267,7 @@ function sideTurn(call, u, text) {
       return giveQuote(call);
     }
 
+    if (u.timePast) return pastDay(call);
     // Another day or time: the first window a mechanic near the car is free then.
     if (u.timeDay !== null || u.timePart || u.otherTime) return offerTimes(call, u);
   }
@@ -1172,7 +1352,7 @@ function secondCarTurn(call, u, text) {
     call.secondCar = null;
     return askAnythingElse(call);
   }
-  return ask(call, call.lastQuestion);
+  return ask(call, lastQuestionNow(call));
 }
 
 /**
@@ -1199,6 +1379,8 @@ async function handleTurn(callId, rawText, heardLang = null) {
   call.turnMs = null;
   call.turnTokens = null;
   call.turnKind = null;
+  call.turnRepeat = false;
+  call.turnHello = false;
   const result = await understandTurn(call, rawText, heardLang);
   if (call.turnBy) {
     const kind = call.turnKind || (call.kind === 'reminder' ? 'remind' : step);
@@ -1212,7 +1394,11 @@ async function understandTurn(call, rawText, heardLang) {
   if (call.status !== 'in_progress') return payload(call, '');
 
   const text = cleanText(rawText);
-  call.turns += 1;
+  // What the call knew before this turn: if nothing changes, the caller was not understood (payload).
+  call.turnBefore = text ? callSnapshot(call) : null;
+  call.turnSignal = true; // until the words are read: early answers (safety, driving) never apologise
+  // Only real words count toward the turn limit: silence or noise never sends a call to a person.
+  if (text && !rules.isNoise(text)) call.turns += 1;
   // The caller's words are kept before any limit, so the team always sees them.
   const history = [...call.transcript];
   if (text) call.transcript.push({ who: 'caller', text, at: Date.now() });
@@ -1243,10 +1429,19 @@ async function understandTurn(call, rawText, heardLang) {
       return payload(call, say(call.lang, 'noInputBye'));
     }
     // The second time, ask the question again in other words than "I could not hear you".
-    if (call.silences === 2 && call.lastQuestion) return payload(call, call.lastQuestion);
+    if (call.silences === 2 && call.lastQuestion) return payload(call, lastQuestionNow(call));
     return payload(call, say(call.lang, 'noInput'));
   }
   call.silences = 0;
+  // "Hello?" alone: greet them back (a different line each time), then the question we are
+  // on (live test, 13 Dec 2026: "hello" got silence, or "Sorry, I did not catch that").
+  if (onlyHello(text)) {
+    call.turnHello = true; // a hello back, not a "sorry"
+    const question = call.step === 'problem' && !call.job ? say(call.lang, 'askProblemPlain') : lastQuestionNow(call);
+    call.hellos = (call.hellos || 0) + 1;
+    call.prefix = say(call.lang, `helloBack${((call.hellos - 1) % 3) + 1}`);
+    return ask(call, question || say(call.lang, 'askProblemPlain'));
+  }
   const early = edgeBeforeTurn(call, text);
   if (early) return early;
 
@@ -1283,18 +1478,29 @@ async function understandTurn(call, rawText, heardLang) {
 
   followLanguage(call, ai?.language || heardLang || r.language, text, r.langMix);
   // "Can we talk in English?", "ಕನ್ನಡದಲ್ಲಿ ಮಾತಾಡಿ": the language they ask for, whatever they spoke it in.
-  if (r.languageAsked && r.languageAsked !== call.lang && LANGUAGE_IDS.includes(r.languageAsked)) {
+  // Not "Why are you speaking Hindi?" said in Tamil (13 Dec): a language named in a complaint is not asked for.
+  const why = /\b(why|ethukku|edhukku|yen|kyun|kyon|yaake|endhuku)\b|क्यों|ஏன்|எதுக்கு|ಯಾಕೆ|ఎందుకు/i.test(text);
+  if (r.languageAsked && !(why && r.languageAsked === call.lang) && r.languageAsked !== call.lang && LANGUAGE_IDS.includes(r.languageAsked) && !(why && !scriptOf(text) && romanCount(text, r.languageAsked) < 1)) {
     call.lang = r.languageAsked;
+    call.langPinned = true; // asked for: English-letter speech never switches away from it
     if (!call.languagesHeard.includes(call.lang)) call.languagesHeard.push(call.lang);
   }
   const u = merge(r, ai, call.step, text);
+  // Said before a repeated question (payload): Claude's own answer to what they said, or a short
+  // fixed line when they sound fed up. Never when they asked to hear it again.
+  call.turnRepeat = Boolean(u.repeat); // "say that again": the same question, no apology
+  call.turnSignal = hasSignal(u, r, ai);
+  const fedUp = u.frustrated || REPEAT_COMPLAINT.test(text);
+  call.pendingReply = u.repeat && !fedUp ? null : ai && ai.reply ? ai.reply : fedUp ? say(call.lang, 'askingAgain') : null;
   edgeMerge(call, u, r, ai);
 
   // Safety exits come before anything else.
   if (u.emergency) return handoff(call, 'emergency', u.handoffNote);
   if (u.complaint) return handoff(call, 'complaint', u.handoffNote);
   if (u.wantsHuman) return handoff(call, 'caller_asked', u.handoffNote);
-  if (u.repeat && call.lastQuestion) return payload(call, call.lastQuestion);
+  // Insurance, flood damage, an engine rebuild: more than we can quote on the phone (before a booking only).
+  if (u.complex && !call.bookingsMade.length && call.kind !== 'reminder') return handoff(call, 'complex', u.handoffNote);
+  if (u.repeat && call.lastQuestion) return payload(call, lastQuestionNow(call));
   const edge = edgeTurn(call, u, r, text);
   if (edge) return edge;
 
@@ -1341,6 +1547,15 @@ async function understandTurn(call, rawText, heardLang) {
     }
 
     case 'car': {
+      if (!call.car && call.carTeamOffered && !u.car && !u.carSize) {
+        // "Shall I connect you to our team, or will you say the car name again?"
+        const yn = rules.detectYesNo(rules.normalize(text));
+        if (u.wantsHuman || yn === 'yes') return handoff(call, 'unsure');
+        if (yn === 'no') {
+          call.carTeamOffered = false;
+          return ask(call, say(call.lang, 'carSayAgain'));
+        }
+      }
       if (!call.car) {
         if (u.carSize) {
           // "It's an SUV, I don't know the model": the size is enough for the price.
@@ -1355,8 +1570,10 @@ async function understandTurn(call, rawText, heardLang) {
         } else {
           const free = ai || u.dontKnow ? null : rules.freeTextAnswer(text);
           if (free) call.car = { name: free, segment: pricing.catalogue.defaultSegment, known: false };
-          else if (++call.carAsks < 2 && !u.dontKnow) return ask(call, say(call.lang, 'askCarAgain'));
-          else {
+          else if (!u.dontKnow) {
+            const missed = carMissed(call);
+            if (missed) return missed;
+          } else {
             call.car = carNotGiven();
             call.prefix = say(call.lang, 'typicalCar');
           }
@@ -1387,7 +1604,7 @@ async function understandTurn(call, rawText, heardLang) {
       const at = pickedByPosition(r);
       let pick = call.car || (at !== null ? choices[at] : null) || (u.cars.length > 1 ? choices[0] : null);
       if (!pick) {
-        if (++call.carAsks < 2) return ask(call, call.lastQuestion);
+        if (++call.carAsks < 2) return ask(call, lastQuestionNow(call));
         pick = choices[0];
         call.prefix = say(call.lang, 'carPickFirst', { car: pricing.spokenCar(pick, call.lang) });
       }
@@ -1471,6 +1688,57 @@ async function understandTurn(call, rawText, heardLang) {
     default:
       return payload(call, '');
   }
+}
+
+/* ---------- "okay", "hello" while no answer is asked for ---------- */
+
+// Words a caller says to show they are listening, not to answer: "okay", "hello", "aam", "haan".
+// "Hello?" on a phone call means: are you there? Answered, never skipped.
+const HELLO = new Set(['hello', 'hallo', 'helo', 'hi', 'hey', 'हेलो', 'हैलो', 'ಹಲೋ', 'ஹலோ', 'హలో']);
+function onlyHello(text) {
+  const words = rules.normalize(text).trim().split(' ').filter(Boolean);
+  return words.length > 0 && words.length <= 3 && words.every((w) => HELLO.has(w));
+}
+
+const BACKCHANNEL = new Set([
+  'ok', 'okay', 'okk', 'okey', 'hello', 'hallo', 'hi', 'hey', 'yes', 'yeah', 'yep', 'ya', 'yaa', 'hmm', 'hm', 'mm', 'mhm', 'um', 'uh', 'ah', 'i', 'i mean', 'so', 'right', 'sure', 'fine', 'alright', 'ok ok',
+  'haan', 'han', 'haa', 'ha', 'ji', 'haan ji', 'achha', 'accha', 'theek hai', 'thik hai', 'हाँ', 'हां', 'जी', 'हाँ जी', 'अच्छा', 'ठीक है', 'हेलो', 'हैलो',
+  'haudu', 'sari', 'hu', 'ಹೌದು', 'ಸರಿ', 'ಹಲೋ', 'ಓಕೆ',
+  'aam', 'aama', 'aamaa', 'aamam', 'seri', 'sari sari', 'ஆமா', 'ஆமாம்', 'சரி', 'ஹலோ', 'ஓகே', 'ம்', 'ம்ம்',
+  'avunu', 'sare', 'అవును', 'సరే', 'హలో', 'ఓకే', 'హా',
+]);
+
+/**
+ * True when the caller only said "okay" / "hello" / "aam" while the agent is waiting
+ * for the problem: on a phone call that is not an answer, so the agent stays quiet
+ * and keeps listening instead of asking the same question again.
+ */
+function isBackchannel(callId, text) {
+  const call = getCall(callId);
+  if (!call || call.status !== 'in_progress' || call.step !== 'problem' || call.job) return false;
+  // A yes/no follow-up question was asked: "ஆமா" or "yes" is the answer, never a backchannel.
+  if (call.followUps > 0) return false;
+  if (onlyHello(text)) return false; // "hello?" wants an answer
+  const norm = rules.normalize(text).trim();
+  if (!norm) return false;
+  if (BACKCHANNEL.has(norm)) return true;
+  const words = norm.split(' ');
+  return words.length <= 3 && words.every((w) => BACKCHANNEL.has(w));
+}
+
+/**
+ * True when a short piece is a whole answer to the question being asked: a car we know
+ * at the car question, an area we know at the area question. The voice server then hands
+ * it on after the short pause instead of the long one.
+ */
+function isCompleteAnswer(callId, text) {
+  const call = getCall(callId);
+  if (!call || call.status !== 'in_progress') return false;
+  const norm = rules.normalize(text);
+  if (!norm) return false;
+  if (['car', 'carPick'].includes(call.step)) return Boolean(rules.detectCar(norm));
+  if (['area', 'landmark', 'lastArea'].includes(call.step)) return Boolean(rules.detectArea(norm));
+  return false;
 }
 
 /* ---------- public API ---------- */
@@ -1853,14 +2121,44 @@ function offerList(call, lead = '', want = {}) {
   return ask(call, [lead, say(call.lang, 'timesOffer', { slots: joinOr(call.lang, list.map((s) => label(call, s))) })].filter(Boolean).join(' '));
 }
 
+/**
+ * "Yesterday": a day that has gone is never booked. Say so, then the same offer or list of
+ * times again, so the caller hears why and what we can do (live test, 13 Dec 2026: the
+ * agent repeated the offer and then jumped to tomorrow).
+ */
+function pastDay(call) {
+  call.misses = 0;
+  call.pastAsks = (call.pastAsks || 0) + 1;
+  // The second time: other times to choose from; the third: a person. Never the same line again.
+  if (call.pastAsks >= 3) {
+    releaseHolds(call);
+    call.step = 'offerPerson';
+    call.personAsks = 0;
+    return ask(call, [say(call.lang, 'pastDay'), say(call.lang, 'offerPerson')].join(' '));
+  }
+  if (call.pastAsks >= 2) return offerList(call, say(call.lang, 'pastDay'), {});
+  call.prefix = [call.prefix, say(call.lang, 'pastDay')].filter(Boolean).join(' ');
+  if (call.step === 'pickTime' && call.offered.length) {
+    return ask(call, say(call.lang, 'timesOffer', { slots: joinOr(call.lang, call.offered.map((s) => label(call, s))) }));
+  }
+  return ask(call, offerLine(call));
+}
+
 /** "Can it be tomorrow evening?": that time if a mechanic is free, else the next three free times. */
 function offerTimes(call, u) {
   const o = call.offer;
   const area = call.area.missing ? null : call.area;
   const later = u.otherTime && u.timeDay === null && !u.timePart;
   call.misses = 0;
+  // A day turned down ("not today", "இன்னைக்கு வேணாம்") is never offered again: the next day's times.
+  if (u.timeDeclined && u.timeDay !== null && !u.timePart && u.yesNo !== 'yes') return offerList(call, '', { day: u.timeDay + 1 });
   releaseHolds(call);
   const found = bookings.findSlot({ city: call.area.city, area, day: u.timeDay, part: u.timePart, after: later ? o.slot : null, holder: call.id });
+  // The day already offered, turned down ("not today", "இன்னைக்கு வேணாம்"): never the same
+  // line again; the next day's free times instead. "Can you come tomorrow?" for the offered
+  // tomorrow is not turned down, and a yes still books it.
+  const same = found && o.slot && found.date === o.slot.date && found.startHour === o.slot.startHour;
+  if (same && u.yesNo !== 'yes' && u.timeDeclined) return offerList(call, '', { day: bookings.dayOffset(o.slot.date) + 1 });
   const held = found ? holdFor(call, found, call.area.city, area) : null;
   if (held) {
     o.slot = held;
@@ -1894,6 +2192,7 @@ function pickedTime(call, u, r) {
 const NONE_OF_THEM = /\b(none|neither|nothing works|koi nahi|koi bhi nahi|yaavudu illa|edhuvum illa|ethuvum illa|edi vaddu|edee vaddu)\b|कोई नहीं|कोई भी नहीं|ಯಾವುದೂ|எதுவும்|ఏదీ/i;
 
 function pickTimeTurn(call, u, r, text = '') {
+  if (u.timePast) return pastDay(call); // before "no": "no, yesterday" is not "none of these"
   const at = pickedTime(call, u, r);
   if (at !== null) {
     const slot = call.offered[at];
@@ -1903,6 +2202,8 @@ function pickTimeTurn(call, u, r, text = '') {
     call.step = 'choose';
     return chooseEdge(call, { ...u, yesNo: 'yes' }) || book(call);
   }
+  // "Not today" to a list of today's times: the next day's, not a person.
+  if (u.timeDeclined && u.timeDay !== null && !u.timePart) return offerList(call, '', { day: u.timeDay + 1 });
   if (u.yesNo === 'no' || u.done || NONE_OF_THEM.test(text)) {
     // Not satisfied with the times: a person, at the end.
     releaseHolds(call);
@@ -1918,7 +2219,11 @@ function pickTimeTurn(call, u, r, text = '') {
     call.personAsks = 0;
     return ask(call, say(call.lang, 'offerPerson'));
   }
-  return ask(call, call.lastQuestion);
+  // Nothing we can use: say so first, so it is never the same words with no reason.
+  if (call.offered && call.offered.length) {
+    return ask(call, say(call.lang, 'timesOffer', { slots: joinOr(call.lang, call.offered.map((s) => label(call, s))) }));
+  }
+  return ask(call, lastQuestionNow(call));
 }
 
 /** "Would you like me to connect you to a person?" */
@@ -1928,7 +2233,7 @@ function offerPersonTurn(call, u) {
     call.offer = null;
     return askAnythingElse(call, say(call.lang, 'nothingBooked'));
   }
-  return ask(call, call.lastQuestion);
+  return ask(call, lastQuestionNow(call));
 }
 
 /* ----- the price and the yes (rows 3, 9, 11, 20) ----- */
@@ -2043,11 +2348,7 @@ function carCheck(call) {
   if (rules.detectYesNo(rules.normalize(car.name))) {
     // "Just book it" is not a car: ask once more, then a typical car.
     call.car = null;
-    call.step = 'car';
-    if (++call.carAsks < 2) return ask(call, say(call.lang, 'askCarAgain'));
-    call.car = carNotGiven();
-    call.prefix = say(call.lang, 'typicalCar');
-    return null;
+    return carMissed(call);
   }
   call.carChecked = car.name;
   const make = rules.brandOnly(car.name);
@@ -2155,10 +2456,12 @@ function yearTurn(call, u, r) {
     const first = !call.carYear;
     if (first || correcting) call.carYear = r.carYear;
     if (onlyYear) {
+      call.turnKind = 'side'; // their year, read back: an answer, not a miss
       const key = first || correcting ? 'yearUpdated' : 'yearReadBack';
       return sayThenAgain(call, say(call.lang, key, { year: call.carYear.year }));
     }
   }
+  if (r.yearAsked && call.carYear && !u.jobCodes.length && !u.yesNo) call.turnKind = 'side';
   if (r.yearAsked && call.carYear && !u.jobCodes.length && !u.yesNo) return sayThenAgain(call, say(call.lang, 'yearReadBack', { year: call.carYear.year }));
   return null;
 }
@@ -2197,6 +2500,7 @@ function edgeTurn(call, u, r, text) {
   }
   // Row 16: a signed-in caller wants to move or cancel a visit.
   const manage = manageIntent(call, r, text);
+  if (manage === 'other_phone') return handoff(call, 'manage_other', 'Wants to move or cancel a visit booked from another number.');
   if (manage) return startManage(call, manage, u, text);
   return null;
 }
@@ -2239,11 +2543,12 @@ const MOVE_WORDS = /\b(move|shift|reschedul\w*|postpone|prepone|change|cancel\w*
 
 /** 'cancel' or 'reschedule' when a signed-in caller asks to change a visit, else null. */
 function manageIntent(call, r, text) {
-  if (call.kind !== 'booking' || !call.customer || call.manage || call.bookingsMade.length) return null;
+  if (call.kind !== 'booking' || call.manage || call.bookingsMade.length) return null;
   if (!['problem', 'anythingElse'].includes(call.step)) return null;
   const intent = r.bookingIntent;
   const words = VISIT_WORDS.test(text) && MOVE_WORDS.test(text);
   if (!words && !/reschedul|postpone|रीशेड्यूल|ರೀಶೆಡ್ಯೂಲ್|ரீஷெட்யூல்|రీషెడ్యూల్/i.test(text)) return null;
+  if (!call.customer) return 'other_phone'; // not signed in: the desk finds the visit
   if (CANCEL_WORDS.test(text) && intent !== 'reschedule') return 'cancel';
   return 'reschedule';
 }
@@ -2261,6 +2566,7 @@ function upcomingVisits(call) {
 function startManage(call, intent, u, text) {
   const list = upcomingVisits(call);
   if (!list.length) {
+    call.turnKind = 'side'; // understood: they want to change a visit, and there is none
     if (call.step === 'anythingElse') return askAnythingElse(call, say(call.lang, 'manageNone').split(/(?<=[.।?])\s/)[0]);
     return ask(call, say(call.lang, 'manageNone'));
   }
@@ -2306,7 +2612,7 @@ function manageWhichTurn(call, u, r) {
   if (b) return manageVisit(call, b, { ...u, timeDay: null, timePart: null, otherTime: false }, call.manageIntent === 'cancel' ? 'cancel' : 'change');
   call.manageAsks += 1;
   if (call.manageAsks >= 2) return handoff(call, 'unsure');
-  return ask(call, call.lastQuestion);
+  return ask(call, lastQuestionNow(call));
 }
 
 /** A visit kept, moved or cancelled on an inbound call: say so, then "anything else?". */
@@ -2335,6 +2641,12 @@ module.exports = {
   MAX_LISTEN_SEC,
   getCall,
   noteInterrupted,
+  isBackchannel,
+  isCompleteAnswer,
+  lastQuestionNow: (callId) => {
+    const c = getCall(callId);
+    return c ? lastQuestionNow(c) : null;
+  },
   setClock: (fn) => {
     clock = fn;
     bookings.setClock(fn);

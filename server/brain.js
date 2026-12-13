@@ -20,7 +20,7 @@ const { catalogue, JOB_CODES } = require('./pricing');
 const LANGS = ['en', 'hi', 'kn', 'ta', 'te'];
 const CHOICES = ['cheapest', 'best_rated', 'earliest', 'suggested', 'option_1', 'option_2', 'option_3'];
 const INTENTS = ['answer', 'change_problem', 'add_problem', 'remove_problem', 'change_car', 'change_area', 'go_back', 'question', 'off_topic', 'other_time'];
-const FAQS = ['fee', 'visit', 'final', 'why', 'time', 'pickup', 'pay', 'garages', 'about'];
+const FAQS = ['fee', 'visit', 'final', 'why', 'time', 'when', 'pickup', 'pay', 'garages', 'about'];
 const nullable = (schema) => ({ anyOf: [schema, { type: 'null' }] });
 const text = { type: 'string' };
 
@@ -28,20 +28,22 @@ const SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: [
-    'language', 'emergency', 'complaint', 'wants_human', 'frustrated', 'repeat', 'job_codes', 'confidence',
-    'follow_up_question', 'likely_causes', 'problem_summary', 'car', 'area', 'choice', 'yes_no', 'handoff_note',
+    'language', 'emergency', 'complaint', 'complex', 'wants_human', 'frustrated', 'repeat', 'job_codes', 'confidence',
+    'follow_up_question', 'reply', 'likely_causes', 'problem_summary', 'car', 'area', 'choice', 'yes_no', 'handoff_note',
     'intent', 'faq', 'time_day', 'time_part', 'problems',
   ],
   properties: {
     language: { type: 'string', enum: LANGS },
     emergency: { type: 'boolean' },
     complaint: { type: 'boolean' },
+    complex: { type: 'boolean' },
     wants_human: { type: 'boolean' },
     frustrated: { type: 'boolean' },
     repeat: { type: 'boolean' },
     job_codes: { type: 'array', items: { type: 'string', enum: JOB_CODES } },
     confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
     follow_up_question: nullable(text),
+    reply: nullable(text),
     likely_causes: nullable(text),
     problem_summary: nullable(text),
     car: nullable(text),
@@ -76,11 +78,13 @@ How to fill each field:
 - emergency: true for an accident, the car broken down on a road or highway right now, brakes that are not working, fire, smoke with a burning smell, a fuel smell or leak, anyone hurt, or the caller stuck somewhere unsafe. When safety is in doubt, set it to true. A noisy brake that still works is not an emergency, and neither is an engine that stalls at signals or while idling but starts again.
 - complaint: true if the caller is unhappy about a past job, a mechanic, a bill, or asks for a refund.
 - wants_human: true if they ask to talk to a person, an agent or customer care.
+- reply: only when the caller said or asked something the call's current question doesn't cover (a question we have no fixed answer for, a comment, "what did you say?", a complaint about the assistant, a test like "tell me a joke"): ONE short sentence of at most 20 words, in the caller's language, that responds to exactly what they said, warmly and honestly ("I'm an automated assistant for CarFix.", "Sorry, I'll keep it short."). Never a price, time, booking, discount or promise, and never a question (the call asks its own question next). Otherwise null.
+- complex: true when the work is more than a doorstep repair we can price: an insurance claim, flood or water damage inside the car, an accident repair through insurance or the police, a full engine or gearbox overhaul or rebuild, fire damage. Not for an ordinary repair, a warning light or a dent we can fix.
 - frustrated: true if they are annoyed with you or this call: insults, "you are useless", "you are not listening", "this is taking too long". Not for being upset about the car itself.
 - repeat: true if they ask you to say something again.
 - job_codes: up to three codes, most likely first. Use GEN-INSPECT for a real car problem that fits nothing else. Leave empty if they have not described a car problem yet.
 - confidence: high when one job clearly fits, medium when two or three could fit, low when you are guessing.
-- follow_up_question: only when the instructions in the turn say a question is allowed and confidence is not high. Exactly one short, friendly question of at most 12 words, in the caller's language, the kind a good service advisor asks, that best tells the likely jobs apart or checks safety (for example: "Does it switch off while driving, or only when stopped?"). Ask one thing at a time. Never ask about the car model or the area; we ask those ourselves. Never mention prices, times or garages. Otherwise null.
+- follow_up_question: only when the instructions in the turn say a question is allowed and confidence is not high. Exactly one short, friendly question of at most 12 words, in the caller's language, the kind a good service advisor asks, that best tells the likely jobs apart or checks safety (for example: "Does it switch off while driving, or only when stopped?"). Ask one thing at a time. Do not list examples or options for the caller to pick from (no "like a noise, a warning light, or..."). Never ask about the car model or the area; we ask those ourselves. Never mention prices, times or garages. Otherwise null.
 - likely_causes: for a job that needs inspection, at most six words in the caller's language naming the usual causes, for example "ಬ್ಯಾಟರಿ ಅಥವಾ ಆಲ್ಟರ್ನೇಟರ್". No prices. Otherwise null.
 - problem_summary: one plain English line for the service team describing the problem in the caller's own terms, for example "Engine switches off at signals since 2 days; battery light flickers." Null if no problem described yet.
 - car: the car model in English if the caller named one, for example "Maruti Swift". If they name two or more cars and do not say which one this booking is for, give each of them joined with " and ", for example "Maruti Swift and Hyundai Creta". Otherwise null.
@@ -91,7 +95,7 @@ How to fill each field:
 - job_codes for change_problem or add_problem: only the newly described problem. For remove_problem: the problems that should stay in the visit (from "Already known"), which may be an empty list.
 - car, area and job_codes come from what the caller said in this turn. Do not copy them from "Already known"; if this turn does not mention them, use null and an empty list.
 - problems: when the caller describes two or more separate problems in this turn (for example "the AC is not cooling and the brakes squeak"), one code for each problem, at most three. Different symptoms of one fault are one problem. Otherwise an empty list.
-- faq: when intent is question, the closest of: fee (why the visit fee), visit (what happens at the visit), final (will the final price differ), why (why the price is this much, how it was worked out, a breakdown), time (how long the job takes), pickup (will they take the car), pay (when and how to pay), garages (which garages, can we trust them), about (who or what they are talking to: are you a robot, an AI, a person, who is this). Null if none fits; never answer the question yourself.
+- faq: when intent is question, the closest of: fee (why the visit fee), visit (what happens at the visit), final (will the final price differ), why (why the price is this much, how it was worked out, a breakdown), time (how long the job takes, never which day), when (which day, date or time the visit or booking is: "which day?", "when will he come?", "என்னைக்கு?"), pickup (will they take the car), pay (when and how to pay), garages (which garages, can we trust them), about (who or what they are talking to: are you a robot, an AI, a person, who is this). Null if none fits; never answer the question yourself.
 - time_day and time_part: the day (today, tomorrow, day_after, or a weekday such as friday) and part of day (morning, afternoon, evening) the caller wants for the visit, if they said one. Otherwise null.
 - handoff_note: when emergency, complaint or wants_human is true, two short English sentences for the person taking over: what happened, the car and place if known, and what the caller wants. Otherwise null.
 
@@ -166,10 +170,12 @@ function clip(value, max) {
 /** Keep only well-formed fields, so an odd reply cannot corrupt the call. */
 function sanitize(raw) {
   const question = clip(raw.follow_up_question, 220);
+  const said = clip(raw.reply, 160);
   return {
     language: LANGS.includes(raw.language) ? raw.language : null,
     emergency: raw.emergency === true,
     complaint: raw.complaint === true,
+    complex: raw.complex === true,
     wantsHuman: raw.wants_human === true,
     frustrated: raw.frustrated === true,
     repeat: raw.repeat === true,
@@ -177,6 +183,8 @@ function sanitize(raw) {
     confidence: ['high', 'medium', 'low'].includes(raw.confidence) ? raw.confidence : 'low',
     // The caller hears this one, so it must never carry a price.
     followUp: question && !MONEY.test(question) && !PROMISE.test(question) ? question : null,
+    // Said before the call's own question when the caller's words don't fit it; never money or a promise.
+    reply: said && !MONEY.test(said) && !PROMISE.test(said) && !/\?\s*$/.test(said) ? said : null,
     likelyCauses: clip(raw.likely_causes, 80),
     problemSummary: clip(raw.problem_summary, 200),
     car: clip(raw.car, 40),
@@ -194,6 +202,41 @@ function sanitize(raw) {
   };
 }
 
+/* ---------- compact output (CARFIX_CLAUDE_COMPACT) ----------
+ * The same answer with short field names, the five yes/no flags in one list, and the
+ * three long texts (causes, summary, desk note) written only when they are needed.
+ * Fewer output tokens is the biggest part of Claude's time on a turn.
+ */
+const FLAGS = ['emergency', 'complaint', 'complex', 'wants_human', 'frustrated', 'repeat'];
+const COMPACT_KEYS = {
+  lang: 'language', jobs: 'job_codes', conf: 'confidence', ask: 'follow_up_question', causes: 'likely_causes', summary: 'problem_summary',
+  reply: 'reply', car: 'car', area: 'area', pick: 'choice', yn: 'yes_no', note: 'handoff_note', intent: 'intent', faq: 'faq', day: 'time_day', part: 'time_part', more: 'problems',
+};
+const COMPACT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['lang', 'flags', ...Object.keys(COMPACT_KEYS).filter((k) => k !== 'lang')],
+  properties: {
+    flags: { type: 'array', items: { type: 'string', enum: FLAGS } },
+    ...Object.fromEntries(Object.entries(COMPACT_KEYS).map(([short, long]) => [short, SCHEMA.properties[long]])),
+  },
+};
+const COMPACT_NOTE = `
+
+COMPACT OUTPUT. Use these short field names: ${Object.entries(COMPACT_KEYS)
+  .map(([s, l]) => `${s} = ${l}`)
+  .join(', ')}. Instead of separate yes/no fields, "flags" lists only those that are true (${FLAGS.join(', ')}); an empty list means all false.
+Keep it short: "causes" and "summary" only on the turn the problem is first described or changes, otherwise null. "note" only when flags has emergency, complaint or wants_human, otherwise null. Every other text field: the fewest words that carry the meaning.`;
+
+/** A compact answer back into the full field names sanitize() reads. */
+function expandCompact(c) {
+  const raw = {};
+  for (const [short, long] of Object.entries(COMPACT_KEYS)) raw[long] = c[short] ?? null;
+  const flags = Array.isArray(c.flags) ? c.flags : [];
+  for (const f of FLAGS) raw[f] = flags.includes(f);
+  return raw;
+}
+
 // Models that accept the server-side refusal fallback ('default' routing).
 // Claude Haiku 5.5 has none, and rejects the beta.
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2']);
@@ -206,15 +249,19 @@ const isHaiku = (model) => /^claude-haiku-/.test(model);
  *   server-side fallback, so a safety decline is retried on another model.
  *   Any other model: the configured effort only.
  */
-function buildRequest(turn, model = config.claudeModel) {
+const isSonnet55 = (model) => model === 'claude-sonnet-5-5';
+
+function buildRequest(turn, model = config.claudeModel, compact = config.claudeCompact) {
   const haiku = isHaiku(model);
+  // Sonnet 5.5 rejects thinking 'disabled'; 'between_tools' (effort high or lower) is its thinking-off.
+  const thinking = haiku ? { type: 'disabled' } : isSonnet55(model) && config.claudeEffort !== 'xhigh' && config.claudeEffort !== 'max' ? { type: 'between_tools' } : null;
   return {
     model,
     max_tokens: 4000,
-    ...(haiku ? { thinking: { type: 'disabled' } } : {}),
+    ...(thinking ? { thinking } : {}),
     ...(FALLBACK_MODELS.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
-    output_config: { effort: haiku ? 'low' : config.claudeEffort, format: { type: 'json_schema', schema: SCHEMA } },
-    system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+    output_config: { effort: haiku ? 'low' : config.claudeEffort, format: { type: 'json_schema', schema: compact ? COMPACT_SCHEMA : SCHEMA } },
+    system: [{ type: 'text', text: compact ? SYSTEM_PROMPT + COMPACT_NOTE : SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: buildTurnMessage(turn) }],
   };
 }
@@ -235,7 +282,8 @@ async function understand(turn) {
     }
     const block = response.content.find((b) => b.type === 'text');
     if (!block) return null;
-    const result = sanitize(JSON.parse(block.text));
+    const parsed = JSON.parse(block.text);
+    const result = sanitize(config.claudeCompact ? expandCompact(parsed) : parsed);
     result.ms = Date.now() - started;
     const u = response.usage || {};
     result.usage = {
@@ -281,4 +329,4 @@ async function checkKey() {
   }
 }
 
-module.exports = { understand, checkKey, setClient, sanitize, buildTurnMessage, buildRequest, SCHEMA, SYSTEM_PROMPT };
+module.exports = { understand, checkKey, setClient, sanitize, expandCompact, buildTurnMessage, buildRequest, SCHEMA, COMPACT_SCHEMA, SYSTEM_PROMPT };

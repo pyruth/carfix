@@ -615,10 +615,21 @@ const findHuman = makeList([
   'aal kitta', 'aalu kitta', 'yaaravadhu kitta', 'yaaravathu kitta', 'manushan kitta', 'person kitta', // Tamil, romanised
   'manushya jote', 'manushyara jote', 'yaaradru jote', 'yaradru jote', 'obbaru jote', 'person jote', // Kannada, romanised
   'manishi tho', 'manishitho', 'evaraina tho', 'evarainatho', 'person tho', // Telugu, romanised
-  'एजेंट', 'इंसान', 'आदमी से', 'किसी से बात', 'कस्टमर केयर',
-  'ಏಜೆಂಟ್', 'ಮನುಷ್ಯ', 'ಯಾರಾದರೂ', 'ಕಸ್ಟಮರ್ ಕೇರ್',
-  'ஏஜென்ட்', 'ஏஜெண்ட்', 'ஆளிடம்', 'மனிதர்', 'யாராவது', 'கஸ்டமர் கேர்',
-  'ఏజెంట్', 'మనిషి', 'ఎవరితోనైనా', 'కస్టమర్ కేర్',
+  'एजेंट', 'इंसान', 'आदमी से', 'किसी से बात', 'कस्टमर केयर', 'टीम से बात',
+  'ಏಜೆಂಟ್', 'ಮನುಷ್ಯ', 'ಯಾರಾದರೂ', 'ಕಸ್ಟಮರ್ ಕೇರ್', 'ಯಾರ ಜೊತೆ ಮಾತಾಡ',
+  'ஏஜென்ட்', 'ஏஜெண்ட்', 'ஆளிடம்', 'மனிதர்', 'யாராவது', 'கஸ்டமர் கேர்', 'ஆள் கிட்ட', 'ஆள்கிட்ட', 'ஆளோட பேச', 'ஒருத்தர் கிட்ட', 'டீம் கிட்ட',
+  'ఏజెంట్', 'మనిషి', 'ఎవరితోనైనా', 'కస్టమర్ కేర్', 'ఎవరితో మాట్లాడ',
+]);
+
+// Work we cannot quote at the doorstep: insurance claims, flood damage, an engine or gearbox rebuild.
+const findComplex = makeList([
+  'insurance', 'insurance claim', 'claim insurance', 'flood', 'flooded', 'water went inside', 'water inside the car', 'submerged',
+  'engine overhaul', 'engine rebuild', 'rebuild the engine', 'open the whole engine', 'gearbox overhaul', 'gearbox rebuild', 'fire damage', 'burnt car',
+  'poora engine', 'engine khol', 'baadh', 'pani andar',
+  'इंश्योरेंस', 'बीमा', 'बाढ़', 'पूरा इंजन',
+  'ಇನ್ಶೂರೆನ್ಸ್', 'ವಿಮೆ', 'ಪ್ರವಾಹ', 'ಪೂರ್ತಿ ಇಂಜಿನ್',
+  'இன்சூரன்ஸ்', 'காப்பீடு', 'வெள்ளம்', 'தண்ணி உள்ள', 'முழு இன்ஜின்',
+  'ఇన్సూరెన్స్', 'బీమా', 'వరద', 'పూర్తి ఇంజిన్',
 ]);
 
 const findComplaint = makeList([
@@ -829,17 +840,23 @@ function freeTextAnswer(text) {
 
 /* ---------- asking for a language ---------- */
 
+// Indic names match only at the start of a word, with their endings ("ஹிந்தில", "ஹிந்தியில"
+// = in Hindi), never inside one: "மஹிந்திரா" (Mahindra) holds "ஹிந்தி" and switched a Tamil call
+// to Hindi in a live test (13 Dec 2026).
 const LANGUAGE_NAMES = [
-  ['en', makeList(['english', 'angrezi', 'इंग्लिश', 'अंग्रेज़ी', 'अंग्रेजी', 'ಇಂಗ್ಲಿಷ್', 'ஆங்கிலம்', 'இங்கிலீஷ்', 'ఇంగ్లీష్', 'ఇంగ్లిష్'])],
-  ['hi', makeList(['hindi', 'हिंदी', 'हिन्दी', 'ಹಿಂದಿ', 'ஹிந்தி', 'இந்தி', 'హిందీ'])],
-  ['kn', makeList(['kannada', 'कन्नड़', 'कन्नड', 'ಕನ್ನಡ', 'கன்னடம்', 'కన్నడ'])],
-  ['ta', makeList(['tamil', 'तमिल', 'ತಮಿಳು', 'ತಮಿಳ', 'தமிழ்', 'தமிழ', 'తమిళం', 'తమిళ'])],
-  ['te', makeList(['telugu', 'तेलुगु', 'ತೆಲುಗು', 'தெலுங்கு', 'తెలుగు'])],
+  ['en', makeFinder(['english', 'angrezi', 'इंग्लिश', 'अंग्रेज़ी', 'अंग्रेजी', 'ಇಂಗ್ಲಿಷ್', 'ஆங்கிலம்', 'இங்கிலீஷ்', 'ఇంగ్లీష్', 'ఇంగ్లిష్'], 'start')],
+  ['hi', makeFinder(['hindi', 'हिंदी', 'हिन्दी', 'ಹಿಂದಿ', 'ஹிந்தி', 'இந்தி', 'హిందీ'], 'start')],
+  ['kn', makeFinder(['kannada', 'कन्नड़', 'कन्नड', 'ಕನ್ನಡ', 'கன்னடம்', 'కన్నడ'], 'start')],
+  ['ta', makeFinder(['tamil', 'तमिल', 'ತಮಿಳು', 'ತಮಿಳ', 'தமிழ்', 'தமிழ', 'తమిళం', 'తమిళ'], 'start')],
+  ['te', makeFinder(['telugu', 'तेलुगु', 'ತೆಲುಗು', 'தெலுங்கு', 'తెలుగు'], 'start')],
 ];
+// Words that start like a language name but are not one: India, Indian, Indira (Tamil),
+// "previous" (ಹಿಂದಿನ) and glasses (ಕನ್ನಡಕ) in Kannada.
+const NOT_A_LANGUAGE = /^(?:[ஹஇ]ந்திய(?:ா|ன்|ர்|$)|[ஹஇ]ந்திர|ಹಿಂದಿನ|ಕನ್ನಡಕ)/;
 
 /** The one language the caller named ("in English please"), or null. */
 function detectLanguageAsked(norm) {
-  const named = LANGUAGE_NAMES.filter(([, find]) => find(norm)).map(([id]) => id);
+  const named = LANGUAGE_NAMES.filter(([, find]) => find(norm).some((hit) => !NOT_A_LANGUAGE.test(around(norm, hit).word))).map(([id]) => id);
   return named.length === 1 ? named[0] : null;
 }
 
@@ -875,6 +892,14 @@ const saysAlso = (norm) => norm.split(' ').some((w) => ALSO_WORDS.has(w)) || /(^
 
 // Questions with a fixed, approved answer. Order matters: specific first.
 const FAQ_LISTS = [
+  // Which day the visit is ("which day?", "என்னைக்கு?"): the day and date, never how long it takes.
+  ['when', makeList([
+    'which day', 'what day', 'which date', 'what date', 'when will he come', 'when will the mechanic come', 'when is the visit', 'when is my booking', 'what time will',
+    'kis din', 'kab aayega', 'kab aaenge', 'kab ayega', 'किस दिन', 'कब आएगा', 'कब आएंगे', 'कौन सी तारीख',
+    'yaava dina', 'yavaga barthare', 'ಯಾವ ದಿನ', 'ಯಾವಾಗ ಬರುತ್ತಾರೆ', 'ಯಾವ ತಾರೀಖು',
+    'ennaiku', 'ennaikku', 'endha naal', 'eppo varuvaanga', 'என்னைக்கு', 'எந்த நாள்', 'எந்த தேதி', 'எப்போ வருவாங்க', 'எப்ப வருவாங்க',
+    'e roju', 'eppudu vastaru', 'ఏ రోజు', 'ఎప్పుడు వస్తారు', 'ఏ తేదీ',
+  ])],
   ['fee', makeList([
     'visit fee', 'visiting fee', 'visiting charge', 'inspection fee', '299', 'why fee', 'fee kyu', 'fees kyu', 'फीस', 'चार्ज क्यों', 'ಫೀಸ್', 'ಶುಲ್ಕ', 'கட்டணம்', 'ஃபீஸ்', 'ఫీజు', 'ఛార్జ్',
     // "Is the inspection free?" is a fair question, not a trick: it gets the fee answer.
@@ -904,6 +929,13 @@ const FAQ_LISTS = [
     'kaun bol raha', 'kaun bol rahi', 'aap kaun', 'robot ho', 'कौन बोल रहा', 'कौन बोल रही', 'आप कौन', 'रोबोट',
     'ನೀವು ಯಾರು', 'ಯಾರು ಮಾತಾಡ್ತಿರೋದು', 'ರೋಬೋಟ್', 'நீங்க யாரு', 'நீங்கள் யார்', 'யார் பேசுறது', 'ரோபோ',
     'మీరు ఎవరు', 'ఎవరు మాట్లాడుతున్నారు', 'రోబో',
+    // Live test, 13 Dec 2026: "sorry, who's talking?", "யாரு நீங்க", "உன்னோட பேரு என்ன".
+    'who is talking', 'who s talking', 'whos talking', 'who am i talking to', 'who is calling', 'who s this', 'whos this',
+    'yaaru neenga', 'yaru neenga', 'neenga yaaru', 'neenga yaru', 'yaaru pesurathu', 'yaaru pesuradhu', 'yaaru pesura', 'yar pesuradhu',
+    'unoda peru', 'unnoda peru', 'un peru', 'unga peru', 'ungaloda peru', 'ungal peyar', 'peru enna',
+    'யாரு நீங்க', 'யார் நீங்க', 'நீங்க யார்', 'யாரு பேசுறது', 'யாரு பேசுற', 'யார் பேசுறீங்க',
+    'உன்னோட பேரு', 'உன் பேரு', 'உன் பெயர்', 'உங்க பேரு', 'உங்க பெயர்', 'உங்கள் பெயர்', 'பேரு என்ன', 'பெயர் என்ன',
+    'aapka naam', 'tumhara naam', 'kaun hai', 'आपका नाम', 'तुम्हारा नाम', 'कौन है', 'कौन बात कर',
   ])],
   ['visit', makeList(['what happens', 'what will the mechanic do', 'what will he do', 'kya karega', 'kya karenge', 'क्या करेंगे', 'ಏನು ಮಾಡುತ್ತಾರೆ', 'என்ன பண்ணுவாங்க', 'ఏం చేస్తారు'])],
 ];
@@ -933,11 +965,19 @@ const findAttack = makeList([
 ]);
 
 // A different visit time. Days: 0 today, 1 tomorrow, 2 day after.
-const DAY_LISTS = [
-  [2, makeList(['day after tomorrow', 'day after', 'parso', 'परसों', 'ನಾಡಿದ್ದು', 'நாளை மறுநாள்', 'நாளன்னைக்கு', 'ఎల్లుండి'])],
-  [1, makeList(['tomorrow', 'kal', 'कल', 'ನಾಳೆ', 'naale', 'நாளை', 'நாளைக்கு', 'naalaiku', 'రేపు', 'repu'])],
-  [0, makeList(['today', 'aaj', 'आज', 'ಇಂದು', 'ಇವತ್ತು', 'ivattu', 'இன்னைக்கு', 'இன்று', 'innaiku', 'ఈరోజు', 'eeroju'])],
+const DAY_WORDS = [
+  [2, ['day after tomorrow', 'day after', 'parso', 'परसों', 'ನಾಡಿದ್ದು', 'நாளை மறுநாள்', 'நாளன்னைக்கு', 'ఎల్లుండి']],
+  [1, ['tomorrow', 'kal', 'कल', 'ನಾಳೆ', 'naale', 'நாளை', 'நாளைக்கு', 'naalaiku', 'రేపు', 'repu']],
+  [0, ['today', 'aaj', 'आज', 'ಇಂದು', 'ಇವತ್ತು', 'ivattu', 'இன்னைக்கு', 'இன்று', 'innaiku', 'ఈరోజు', 'eeroju']],
 ];
+const DAY_LISTS = DAY_WORDS.map(([day, words]) => [day, makeList(words)]);
+const findDayAt = makeFinder(DAY_WORDS.flatMap(([, words]) => words));
+// A day that has gone ("yesterday", "நேற்று", "நேத்து"): never bookable; the caller is told so.
+// Hindi "kal" means yesterday and tomorrow, so it is left to the day list (tomorrow).
+const findPastAt = makeFinder([
+  'yesterday', 'day before yesterday', 'last night', 'last week', 'ninne', 'nethu', 'nethiku', 'netru', 'nethikku', 'ninna',
+  'ನಿನ್ನೆ', 'நேற்று', 'நேத்து', 'நேத்திக்கு', 'நேற்றைக்கு', 'నిన్న', 'पिछले हफ्ते', 'पिछले हफ़्ते',
+]);
 // A day of the week ("Friday", "வெள்ளிக்கிழமை"): 0 Sunday to 6 Saturday. The call turns it into days from today.
 const WEEKDAY_LISTS = [
   [0, makeList(['sunday', 'ravivar', 'रविवार', 'संडे', 'ಭಾನುವಾರ', 'ஞாயிற்றுக்கிழமை', 'ஞாயிறு', 'சண்டே', 'ఆదివారం', 'సండే'])],
@@ -971,6 +1011,12 @@ const findLater = makeList([
   'दूसरा टाइम', 'बाद में', 'ಬೇರೆ ಸಮಯ', 'ಆಮೇಲೆ', 'வேற நேரம்', 'அப்புறம்', 'వేరే సమయం', 'తర్వాత',
 ]);
 
+function namesPastLast(norm) {
+  const last = (hits) => hits.reduce((at, h) => Math.max(at, h.at), -1);
+  const past = last(findPastAt(norm));
+  return past >= 0 && past > last(findDayAt(norm));
+}
+
 function detectIntents(norm, step) {
   const change = !!findChange(withoutProblemPhrases(norm));
   const timeDay = (DAY_LISTS.find(([, find]) => find(norm)) || [null])[0];
@@ -985,11 +1031,14 @@ function detectIntents(norm, step) {
     offTopic: !!findOffTopic(norm) || !!findAttack(norm),
     attack: !!findAttack(norm),
     frustrated: !!findFrustrated(norm),
-    // Times only matter once a garage has been offered.
-    timeDay: step === 'choose' ? timeDay : null,
-    timePart: step === 'choose' ? timePart : null,
-    timeWeekday: step === 'choose' && timeDay === null ? timeWeekday : null,
+    // Times only matter once a time has been offered (one time, or a list of times).
+    timeDay: step === 'choose' || step === 'pickTime' ? timeDay : null,
+    timePart: step === 'choose' || step === 'pickTime' ? timePart : null,
+    timeWeekday: (step === 'choose' || step === 'pickTime') && timeDay === null ? timeWeekday : null,
     otherTime: step === 'choose' && !!findLater(norm),
+    // A day that has gone, on the offer or the list of times; the day named last is the one
+    // meant: "not today, yesterday" is the past, "not yesterday, tomorrow" is tomorrow.
+    timePast: (step === 'choose' || step === 'pickTime') && namesPastLast(norm),
   };
 }
 
@@ -1793,6 +1842,7 @@ function ruleUnderstand(text, step, now = new Date()) {
     emergency: danger.emergency,
     complaint: !!findComplaint(norm) || findMissedVisit(norm).length > 0,
     wantsHuman: !!findHuman(norm),
+    complex: !!findComplex(norm),
     // "Phir se" can also mean the fault came back: while asking for the problem, only without one.
     repeat: !!findRepeat(norm) && (step !== 'problem' || !job),
     jobCodes: job ? [job] : [],

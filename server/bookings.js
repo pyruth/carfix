@@ -20,7 +20,7 @@ const db = require('./db');
 const sync = require('./sync');
 const pricing = require('./pricing');
 const policy = require('./data/policy.json');
-const { slotText, getLanguage } = require('./phrases');
+const { slotText, getLanguage, DAY_WORDS } = require('./phrases');
 const messages = require('./messages');
 
 const { catalogue } = pricing;
@@ -192,6 +192,18 @@ function slotLabel(lang, slot, at = clock()) {
     new Date(`${slot.date}T00:00:00Z`),
   );
   return today.replace(todayWord, date);
+}
+
+/** Always with the weekday and date: "today, Saturday 13 December, 11 am to 1 pm" (a booking confirmed, "which day?"). */
+function slotLabelFull(lang, slot, at = clock()) {
+  const offset = daysFrom(slot.date, at);
+  if (offset < 0 || offset > 2) return slotLabel(lang, slot, at); // already says the weekday and date
+  const word = (DAY_WORDS[lang] || DAY_WORDS.en)[offset];
+  const date = new Intl.DateTimeFormat(getLanguage(lang).locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+    new Date(`${slot.date}T00:00:00Z`),
+  );
+  const base = slotText(lang, offset, slot.startHour);
+  return lang === 'en' ? base.replace(word, `${word}, ${date}`) : base.replace(word, `${word}, ${date},`);
 }
 
 /* ---------- which garages can reach the car ---------- */
@@ -1603,6 +1615,7 @@ module.exports = {
   dayOffset: (date) => daysFrom(date, clock()),
   findSlot,
   slotLabel,
+  slotLabelFull,
   createBooking,
   getBooking,
   getCustomer,

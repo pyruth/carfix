@@ -114,7 +114,9 @@ function soundsUnfinished(text) {
   return false;
 }
 
-function createTurnMerger({ clock = realClock, onTurn, holds = {}, fastAnswers = false } = {}) {
+// isWhole(text): optional; true when the text fully answers the question being asked ("Creta" to
+// "Which car is it?"), so a one-word answer does not wait the long hold.
+function createTurnMerger({ clock = realClock, onTurn, holds = {}, fastAnswers = false, isWhole = null } = {}) {
   const h = { ...DEFAULT_HOLDS, ...holds };
   let pieces = [];
   let timer = null;
@@ -151,6 +153,13 @@ function createTurnMerger({ clock = realClock, onTurn, holds = {}, fastAnswers =
     if (t) {
       pieces.push({ text: t, lang: lang || null });
       hold = soundsUnfinished(t) ? h.long : h.short;
+      if (hold === h.long && isWhole && pieces.length === 1 && !/(,|;|:|-|–|—|…)$/.test(t)) {
+        try {
+          if (isWhole(t)) hold = h.short;
+        } catch {
+          /* a hint only */
+        }
+      }
       // A lone "yes" or "2019" with nothing held before it: no hold (still after this
       // tick, so the caller's own final goes out with this turn's number first).
       if (fastAnswers && pieces.length === 1 && isQuickAnswer(t)) hold = 0;

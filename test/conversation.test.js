@@ -122,7 +122,7 @@ test('Questions get a fixed answer, then the call carries on', async () => {
 
 test('Off-topic talk is redirected once, then handed to support', async () => {
   const r = await play('en', ['My AC is not cooling', 'who won the cricket match yesterday']);
-  assert.match(r.say, /^Sorry, I can only help with car repairs and bookings\..*Which car is it\?$/);
+  assert.match(r.say, /^Sorry, I can only help with car repairs and bookings\..*Which car is it\? Please say the company and the model\.$/);
   assert.equal(r.agent.step, 'car');
   const twice = await call.handleTurn(r.callId, 'tell me a joke');
   assert.equal(twice.agent.status, 'handoff');
@@ -175,4 +175,77 @@ test('Live test fixes: weekday and clock time, the car asked once, Tamil in Engl
   // Tamil in English letters: the call stays in Tamil.
   const ta = await play('ta', ['So naanga Bengaluru-la irukkom ippo', 'Side mirror udainju pochu enna panrathu']);
   assert.equal(call.getCall(ta.callId).lang, 'ta');
+});
+
+test('Car name not understood: team or try again, three times at most, then unclear with a range for any car', async () => {
+  // "Yes" to the team: a person takes the call.
+  const team = await play('en', ['my brakes are squeaking', 'hmm wait', 'yes']);
+  assert.equal(team.agent.handoffReason, 'unsure');
+
+  // "No": asked again; three misses in all, then marked unclear and the call goes on.
+  const r = await play('en', ['my brakes are squeaking', 'hmm wait']);
+  assert.match(r.say, /Shall I connect you to our team, or will you say the car name again\?/);
+  const no = await call.handleTurn(r.callId, 'no');
+  assert.equal(no.say, 'Okay. Please say the car name once more, slowly.');
+  await call.handleTurn(r.callId, 'hmm wait');
+  const third = await call.handleTurn(r.callId, 'hmm wait');
+  assert.match(third.say, /^I could not get the car name, so I will give the price range for any car\./);
+  assert.equal(third.agent.car.name, 'Unclear');
+  const quoted = await call.handleTurn(r.callId, 'Koramangala');
+  assert.equal(quoted.agent.step, 'choose');
+  const small = await play('en', ['my brakes are squeaking', 'Swift', 'Koramangala']);
+  assert.ok(quoted.agent.offer.high > small.agent.offer.high, 'the range reaches the biggest car');
+  const done = await call.handleTurn(r.callId, 'yes');
+  assert.equal(bookings.getBooking(done.agent.booking.id).car.name, 'Unclear');
+
+  // In Tamil, the same question in Tamil, with no example cars.
+  const { PHRASES } = require('../server/phrases');
+  assert.match(PHRASES.ta.carUnclearTeam, /கார் பெயர் புரியல/);
+  for (const lang of ['en', 'hi', 'kn', 'ta', 'te']) assert.doesNotMatch(PHRASES[lang].askCarAgain, /Swift|स्विफ्ट|ಸ್ವಿಫ್ಟ್|ஸ்விஃப்ட்|స్విఫ్ట్/, lang);
+});
+
+test('The booking says the weekday and date; "which day?" is answered with the day, not how long it takes', async () => {
+  const quoted = await play('en', ['My AC is not cooling', 'Swift', 'Koramangala']);
+  const asked = await call.handleTurn(quoted.callId, 'which day?');
+  const wd = /(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),? \d{1,2} [A-Z][a-z]+/;
+  assert.match(asked.say, /^The visit would be /);
+  assert.match(asked.say, wd);
+  const done = await call.handleTurn(quoted.callId, 'yes');
+  assert.match(done.say, wd, done.say);
+  const again = await call.handleTurn(quoted.callId, 'when will the mechanic come?');
+  assert.match(again.say, /^Your visit is booked for /);
+  // Tamil "என்னைக்கு?" is the day question.
+  const ta = await play('ta', ['ஏசி வேலை செய்யல', 'Swift', 'Koramangala', 'என்னைக்கு?']);
+  assert.match(ta.say, /^வருகை /);
+});
+
+test('"Okay" while we wait for the problem is not an answer; "hello" is answered (test/hello.test.js)', async () => {
+  const first = call.startCall({ lang: 'en' });
+  assert.equal(call.isBackchannel(first.callId, 'Okay.'), true);
+  assert.equal(call.isBackchannel(first.callId, 'hello hello'), false);
+  assert.equal(call.isBackchannel(first.callId, 'ஆமா'), true);
+  assert.equal(call.isBackchannel(first.callId, 'my brakes squeak'), false);
+  const later = await play('en', ['my brakes squeak']);
+  assert.equal(call.isBackchannel(later.callId, 'okay'), false, 'after the problem, "okay" can be an answer');
+});
+
+test('Complex work goes to a person; "talk to a person" in Tamil; off-topic never repeats the greeting', async () => {
+  for (const [lang, line] of [
+    ['en', 'someone hit my car, I want to claim insurance for the bumper'],
+    ['en', 'the car was in the flood and water went inside'],
+    ['hi', 'poora engine kholna padega, engine seize ho gaya'],
+    ['ta', 'வெள்ளம் வந்து கார் உள்ள தண்ணி போச்சு'],
+  ]) {
+    const r = await play(lang, [line]);
+    assert.equal(r.agent.handoffReason, 'complex', `${lang}: ${line}`);
+  }
+  const dent = await play('en', ['there is a small dent on my door']);
+  assert.notEqual(dent.agent.handoffReason, 'complex', 'an ordinary dent is quoted, not handed over');
+
+  const person = await play('ta', ['ஒரு ஆள் கிட்ட பேசணும்']);
+  assert.equal(person.agent.handoffReason, 'caller_asked');
+
+  const off = await play('en', ['what is the cricket score today']);
+  assert.match(off.say, /What's the problem with your car\?$/);
+  assert.doesNotMatch(off.say, /Hello, this is/);
 });

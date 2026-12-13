@@ -38,6 +38,12 @@ const config = {
   // (Prefixed names, so they never clash with variables other tools set.)
   anthropicKey: str('ANTHROPIC_API_KEY'),
   claudeModel: str('CARFIX_CLAUDE_MODEL', 'claude-opus-5-5'),
+  // The languages calls run in (CARFIX_LANGUAGES, default English, Hindi and Tamil). Others are
+  // recognised, told once which ones we speak, and the call stays in the one it was in.
+  languages: str('CARFIX_LANGUAGES', 'en,hi,ta').split(',').map((x) => x.trim()).filter(Boolean),
+  // The app's developer panel (?dev=1): a call's events, timings and decisions on the caller's own page.
+  devPanel: /^(1|true|yes|on)$/i.test(str('CARFIX_DEV_PANEL')),
+  claudeCompact: /^(1|true|yes|on)$/i.test(str('CARFIX_CLAUDE_COMPACT')), // short field names, long texts only when needed
   claudeEffort: EFFORTS.includes(str('CARFIX_CLAUDE_EFFORT')) ? str('CARFIX_CLAUDE_EFFORT') : 'low',
   claudeTimeoutMs: num('CARFIX_CLAUDE_TIMEOUT_MS', 12000),
   // Off by default. On: a turn the rules understand fully and surely (one clear
@@ -61,6 +67,13 @@ const config = {
   ttsModel: str('SARVAM_TTS_MODEL'),
   ttsSpeaker: str('SARVAM_TTS_SPEAKER'),
   sarvamTimeoutMs: num('SARVAM_TIMEOUT_MS', 15000),
+
+  // Google: gemini-transcribe-live-1 as the voice socket's ears, Sarvam behind it
+  // (server/voice/ears-google.js, ears-chain.js). CARFIX_STT: 'google,sarvam' (the default
+  // when GEMINI_API_KEY is set), 'sarvam' (no key: always this) or 'google'.
+  geminiKey: str('GEMINI_API_KEY'),
+  stt: str('CARFIX_STT', str('GEMINI_API_KEY') ? 'google,sarvam' : 'sarvam').toLowerCase(),
+  sttGoogleModel: str('CARFIX_STT_GOOGLE_MODEL', 'gemini-transcribe-live-1'),
 
   // Protects the keys' credits when the live link is public. EVENT_MODE is for
   // a demo day or judging: many people share one Wi-Fi (one IP address), so

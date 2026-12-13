@@ -47,6 +47,7 @@ Server side, the same thing is one function call: `voice.createSession(claims, {
 | Value | Dialogue |
 | :--- | :--- |
 | `call` (default) | V1's `server/call.js` through `server/voice/call-conductor.js`: the same questions, price, time and booking as `/api/call/*`. The call is saved after every reply, so the desk, the customer app and the mechanic app show it live, exactly like a call made over `/api/call/*`. |
+| `gemini` | The hybrid lane (`server/voice/hybrid-conductor.js`, `docs/gemini-lane.md`): Gemini Live hears the caller and speaks; every price, time, booking, handoff and ending comes from our tools, on the same call.js call. English, Hindi and Tamil callers whose client plays the stream (section 3.13) get it; everyone else, and any call where Gemini fails, gets the `call` dialogue. |
 | `conductor` | The V2 dialogue engine (`server/voice/conductor.js`) on its in-memory app. |
 | `stub` | A scripted echo, for testing the socket. |
 
@@ -141,7 +142,7 @@ UP:
 | `v` | 1 | Protocol version. Anything else: `error unsupported_version`, close `4426` |
 | `client` | `web` \| `ios` \| `android` \| `phone` | What the device is. Unknown values count as `web` |
 | `in` | `"pcm16/16000"` | The microphone format the client sends. The only format in v1. Anything else: `error unsupported_input`, and the server will not listen (`lane.listen` is `client`) |
-| `out` | array of mime types | What the device can play, e.g. `["audio/mpeg", "audio/wav"]`. `"audio/mp3"` and `"mp3"` count as `"audio/mpeg"`. Missing or empty means `["audio/mpeg"]` |
+| `out` | array of mime types | What the device can play, e.g. `["audio/mpeg", "audio/wav"]`. `"audio/mp3"` and `"mp3"` count as `"audio/mpeg"`. Missing or empty means `["audio/mpeg"]`. `"audio/pcm;rate=16000"` means the client can play the `native-audio` lane's stream (section 3.13) |
 | `echoCancel` | boolean | Whether capture has echo cancellation on. Informational in v1. Capture with it on |
 
 DOWN, in this order:
@@ -192,7 +193,8 @@ DOWN (server → caller):
 | `resumed` | `from: "connection_lost"\|"other_device"\|"server_restart"` | 7 |
 | `error` | `code, retry` | 3.12 |
 | `pong` | - | 2 |
-| `caption` | `genId, text` | Reserved for the `native-audio` lane; not sent in v1 |
+| *(binary, only on lane `native-audio`)* the agent's voice | `[seq u32][genId u32][PCM16 mono 16 kHz]` | 3.13 |
+| `caption` | `genId, text` | Reserved; not sent in v1 (the `native-audio` lane's captions are `say`s with `lane: "native-audio"`) |
 
 ### 3.3 Microphone audio (UP binary)
 
@@ -327,7 +329,7 @@ While a person is on the call (`with_person`), the transcript and typed text go 
 | `cascade` | The server listens and speaks. |
 | `typing` | The server speaks but cannot listen (`listen: client`). |
 | `browser-voice` | The server cannot speak (`speak: client`); it may or may not listen. |
-| `native-audio` | Reserved for the speech-to-speech guest lane. Not used in v1. |
+| `native-audio` | Speech to speech (Gemini Live, `CARFIX_VOICE_ENGINE=gemini`): the server listens and the agent's voice comes as a stream (section 3.13). |
 
 `reason` says why (show it in a debug panel): `ok`, `no_stt` (no speech to text configured), `unsupported_input` (`hello.in` was not `pcm16/16000`), `no_tts` (no text to speech configured), `tts_unavailable` (text to speech is out of credit or switched off), `client_cannot_play` (no common mime type), `stt_failed` and `tts_failed` (it broke during the call), `credits_used` (the speech provider's credit ran out; nobody gets server listening for the rest of the day), `call_limit` (this call used its server listening, see below), or a short string from the agent.
 
@@ -446,6 +448,23 @@ The other dialogue engines use their own reasons (for example `silence`).
 | `conductor_error` | true | The agent had a problem with that turn; the call goes on |
 | `conductor_unavailable` | true | The agent could not start; the socket closes (`1011`) |
 | `internal` | true | A server bug; the call goes on |
+
+### 3.13 The `native-audio` lane (speech to speech)
+
+Only with `CARFIX_VOICE_ENGINE=gemini`, and only for a client whose `hello` has `in: "pcm16/16000"` and lists `"audio/pcm;rate=16000"` in `out`. Any other client gets the cascade, unchanged.
+
+The call starts as usual (`ready`, then `lane {value:"cascade", reason:"ok"}`). Once the speech-to-speech model is connected (about 1 s), `lane {value:"native-audio", reason:"gemini", listen:"server", …}` comes. From that message until the next `lane`:
+
+- **Every binary DOWN message is the agent's voice**, as one live stream: `[seq u32][genId u32][PCM16 mono 16 kHz]`. `seq` counts the frames of the call; `genId` is the agent's reply it belongs to. Frames come faster than real time: queue them and play them back to back (do not drop late ones, unlike the live line to a person). Start the first one about 80 ms ahead.
+- `say` messages carry `lane: "native-audio"`: **captions only**. Never speak them with the device's voice and never wait for `audio_start` for them. They come a sentence at a time; several with one `genId` are one reply. No `played` reports are needed for them.
+- `clear {genId}` means the caller talked over the agent: stop the stream at once and drop everything queued. The server decides this (the model hears the caller); the client's own interruption detection is not used on this lane, and `barge_in` is not needed.
+- The caller's words come as `partial` and `final` (`source: "stt"`) as usual; `state` goes `speaking`, `listening` and `processing` (while a tool runs) as usual.
+- Keep sending microphone frames all the time, including while the agent speaks (that is how the caller interrupts). Capture with echo cancellation on: the model must not hear its own voice.
+- Typed `text` still works: it goes to the model as the caller's turn.
+
+**Back to the cascade.** A `lane {value:"cascade"|"browser-voice"|"typing", reason}` ends the stream: from that message, binary DOWN messages are TTS chunks again (3.4). Usually a `clear` comes first. Reasons: `transfer` (the call is being handed to a person: `state holding` and `hold` follow as in 3.9), `gemini_closed`, `gemini_resume_failed`, `gemini_setup_refused`, `gemini_setup_timeout`, `gemini_connect_timeout`, `gemini_http_refused` (the model failed; the same call goes on, and the agent asks only for what it does not know yet), `resumed` (a dropped call picked up again, section 7.3, always on the cascade). Before the stream starts, a call that cannot use it gets `lane cascade` with `language_not_on_lane` (not English, Hindi or Tamil), `no_gemini_key`, `reminder_call`, or a daily-limit reason (`browser-voice`).
+
+**Ending.** The agent ends the call with `state ended` and `ended` as in 3.11 (`booked` with the booking id, `quoted`, `not_served`, `abandoned`). Finish playing the queued stream before tearing down.
 
 ---
 
@@ -603,7 +622,7 @@ DOWN state {value:"ended"}   ended {reason:"no_desk", caseRef:null}   close 1000
 
 - Reconnecting a socket with the same token. A dropped call is picked up by a new session instead (section 7).
 - Server-side voice-activity detection on the raw frames: the server learns that the caller is speaking from speech to text.
-- `caption` and the `native-audio` lane (speech to speech).
+- `caption` (the `native-audio` lane sends its captions as `say`, section 3.13).
 - Streaming text to speech: a clause's audio arrives whole. `audio_start` already gives the `mime` before the chunks, so a streaming format (such as `audio/pcm;rate=24000`) can be added later without changing the message shapes.
 - Checking the `Origin` header.
 

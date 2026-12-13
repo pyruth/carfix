@@ -1,0 +1,827 @@
+{
+  "rows": [
+    {
+      "setup": "haiku-full",
+      "claudeTurns": 10,
+      "medianMs": 2323,
+      "maxMs": 3048,
+      "medianOutTokens": 193,
+      "booked": "3/5"
+    },
+    {
+      "setup": "haiku-compact",
+      "claudeTurns": 11,
+      "medianMs": 1926,
+      "maxMs": 2953,
+      "medianOutTokens": 114,
+      "booked": "3/5"
+    },
+    {
+      "setup": "sonnet-full",
+      "claudeTurns": 13,
+      "medianMs": 2076,
+      "maxMs": 3563,
+      "medianOutTokens": 161,
+      "booked": "2/5"
+    },
+    {
+      "setup": "sonnet-compact",
+      "claudeTurns": 11,
+      "medianMs": 1889,
+      "maxMs": 2252,
+      "medianOutTokens": 109,
+      "booked": "3/5"
+    }
+  ],
+  "results": {
+    "haiku-full": [
+      {
+        "lang": "ta",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 3048,
+            "out": 217
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 2078,
+            "out": 174
+          },
+          {
+            "step": "carSize",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "side",
+            "by": "claude",
+            "ms": 2323,
+            "out": 170
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "START-DIAG"
+        ],
+        "car": "Maruti Magna R",
+        "area": "Koramangala",
+        "booked": [
+          "today, 1 to 3 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "முடிந்தது. உங்க புக்கிங் எண் CF1177. மெக்கானிக் Ravi இன்று, டிசம்பர் 15, செவ்வாய், மதியம் 1 முதல் 3 மணி வரை வருவார். புக்கிங் இப்போ உங்க போனில் இருக்கு, அங்கே சரியான இடத்தைச் சேர்த்துடுங்க. வேற ஏதாவது உதவி வேணுமா?"
+      },
+      {
+        "lang": "ta",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2324,
+            "out": 225
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 2036,
+            "out": 173
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1924,
+            "out": 185
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 2126,
+            "out": 193
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1941,
+            "out": 179
+          }
+        ],
+        "jobs": [
+          "GLASS-DIAG"
+        ],
+        "car": null,
+        "area": "Indiranagar",
+        "booked": [],
+        "status": "in_progress",
+        "lastSay": "மன்னிக்கவும், கார் பெயர் புரியல. உங்களை எங்க டீமோட இணைக்கட்டுமா, இல்ல கார் பெயரை மறுபடியும் சொல்றீங்களா?"
+      },
+      {
+        "lang": "en",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2355,
+            "out": 207
+          },
+          {
+            "step": "car",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "area",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "side",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "BRK-SVC",
+          "AC-SMELL"
+        ],
+        "car": "Hyundai Venue",
+        "area": "HSR Layout",
+        "booked": [
+          "today, 1 to 3 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "Done. Your booking number is CF3347. Mechanic Manjunath will come today, Tuesday, 15 December, 1 to 3 pm. The booking is on your phone now; please add the exact spot there. Is there anything else I can help you with?"
+      },
+      {
+        "lang": "en",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2480,
+            "out": 216
+          },
+          {
+            "step": "car",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "area",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "ENG-DIAG"
+        ],
+        "car": "Maruti Baleno",
+        "area": "Whitefield",
+        "booked": [
+          "tomorrow, 5 to 7 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "Done. Your booking number is CF8594. Mechanic Kavya will come tomorrow, Wednesday, 16 December, 5 to 7 pm. The booking is on your phone now; please add the exact spot there. Is there anything else I can help you with?"
+      },
+      {
+        "lang": "hi",
+        "turns": [
+          {
+            "step": "handoff",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [],
+        "car": null,
+        "area": null,
+        "booked": [],
+        "status": "handoff",
+        "lastSay": ""
+      }
+    ],
+    "haiku-compact": [
+      {
+        "lang": "ta",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2155,
+            "out": 166
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 2953,
+            "out": 114
+          },
+          {
+            "step": "carSize",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "side",
+            "by": "claude",
+            "ms": 1755,
+            "out": 101
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "START-DIAG"
+        ],
+        "car": "Maruti Suzuki Magna R",
+        "area": "Koramangala",
+        "booked": [
+          "today, 1 to 3 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "முடிந்தது. உங்க புக்கிங் எண் CF3726. மெக்கானிக் Ravi இன்று, டிசம்பர் 15, செவ்வாய், மதியம் 1 முதல் 3 மணி வரை வருவார். புக்கிங் இப்போ உங்க போனில் இருக்கு, அங்கே சரியான இடத்தைச் சேர்த்துடுங்க. வேற ஏதாவது உதவி வேணுமா?"
+      },
+      {
+        "lang": "ta",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 1957,
+            "out": 124
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1832,
+            "out": 102
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1751,
+            "out": 114
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1689,
+            "out": 105
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1823,
+            "out": 102
+          }
+        ],
+        "jobs": [
+          "GLASS-DIAG"
+        ],
+        "car": null,
+        "area": "Indiranagar",
+        "booked": [],
+        "status": "in_progress",
+        "lastSay": "மன்னிக்கவும், கார் பெயர் புரியல. உங்களை எங்க டீமோட இணைக்கட்டுமா, இல்ல கார் பெயரை மறுபடியும் சொல்றீங்களா?"
+      },
+      {
+        "lang": "en",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 1926,
+            "out": 143
+          },
+          {
+            "step": "car",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "area",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "side",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "BRK-SVC"
+        ],
+        "car": "Hyundai Venue",
+        "area": "HSR Layout",
+        "booked": [
+          "today, 1 to 3 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "Done. Your booking number is CF6517. Mechanic Manjunath will come today, Tuesday, 15 December, 1 to 3 pm. The booking is on your phone now; please add the exact spot there. Is there anything else I can help you with?"
+      },
+      {
+        "lang": "en",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2474,
+            "out": 178
+          },
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2106,
+            "out": 117
+          },
+          {
+            "step": "area",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "ENG-DIAG"
+        ],
+        "car": "Maruti Baleno",
+        "area": "Whitefield",
+        "booked": [
+          "tomorrow, 5 to 7 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "Done. Your booking number is CF5628. Mechanic Kavya will come tomorrow, Wednesday, 16 December, 5 to 7 pm. The booking is on your phone now; please add the exact spot there. Is there anything else I can help you with?"
+      },
+      {
+        "lang": "hi",
+        "turns": [
+          {
+            "step": "handoff",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [],
+        "car": null,
+        "area": null,
+        "booked": [],
+        "status": "handoff",
+        "lastSay": ""
+      }
+    ],
+    "sonnet-full": [
+      {
+        "lang": "ta",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 3563,
+            "out": 255
+          },
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 1895,
+            "out": 155
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 2203,
+            "out": 159
+          },
+          {
+            "step": "side",
+            "by": "claude",
+            "ms": 2017,
+            "out": 171
+          },
+          {
+            "step": "handoff",
+            "by": "claude",
+            "ms": 2055,
+            "out": 156
+          }
+        ],
+        "jobs": [
+          "START-DIAG"
+        ],
+        "car": null,
+        "area": "Koramangala",
+        "booked": [],
+        "status": "handoff",
+        "lastSay": "மன்னிக்கவும், எனக்குச் சரியாகப் புரியவில்லை. உங்களை எங்கள் டீமுடன் இணைக்கிறேன். நீங்க சொன்னது அவர்களிடம் இருக்கு."
+      },
+      {
+        "lang": "ta",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2220,
+            "out": 215
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 2437,
+            "out": 155
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1837,
+            "out": 167
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1926,
+            "out": 158
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1874,
+            "out": 155
+          }
+        ],
+        "jobs": [
+          "GLASS-DIAG"
+        ],
+        "car": null,
+        "area": "Indiranagar",
+        "booked": [],
+        "status": "in_progress",
+        "lastSay": "மன்னிக்கவும், கார் பெயர் புரியல. உங்களை எங்க டீமோட இணைக்கட்டுமா, இல்ல கார் பெயரை மறுபடியும் சொல்றீங்களா?"
+      },
+      {
+        "lang": "en",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2507,
+            "out": 206
+          },
+          {
+            "step": "car",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "area",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "side",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "BRK-SVC",
+          "AC-SMELL"
+        ],
+        "car": "Hyundai Venue",
+        "area": "HSR Layout",
+        "booked": [
+          "today, 1 to 3 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "Done. Your booking number is CF2372. Mechanic Ravi will come today, Tuesday, 15 December, 1 to 3 pm. The booking is on your phone now; please add the exact spot there. Is there anything else I can help you with?"
+      },
+      {
+        "lang": "en",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2799,
+            "out": 235
+          },
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2076,
+            "out": 161
+          },
+          {
+            "step": "area",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "ENG-DIAG"
+        ],
+        "car": "Maruti Baleno",
+        "area": "Whitefield",
+        "booked": [
+          "tomorrow, 5 to 7 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "Done. Your booking number is CF7923. Mechanic Manjunath will come tomorrow, Wednesday, 16 December, 5 to 7 pm. The booking is on your phone now; please add the exact spot there. Is there anything else I can help you with?"
+      },
+      {
+        "lang": "hi",
+        "turns": [
+          {
+            "step": "handoff",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [],
+        "car": null,
+        "area": null,
+        "booked": [],
+        "status": "handoff",
+        "lastSay": ""
+      }
+    ],
+    "sonnet-compact": [
+      {
+        "lang": "ta",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 1972,
+            "out": 147
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1889,
+            "out": 105
+          },
+          {
+            "step": "carSize",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "side",
+            "by": "claude",
+            "ms": 1552,
+            "out": 101
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "START-DIAG"
+        ],
+        "car": "Magna R",
+        "area": "Koramangala",
+        "booked": [
+          "today, 1 to 3 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "முடிந்தது. உங்க புக்கிங் எண் CF6835. மெக்கானிக் Ravi இன்று, டிசம்பர் 15, செவ்வாய், மதியம் 1 முதல் 3 மணி வரை வருவார். புக்கிங் இப்போ உங்க போனில் இருக்கு, அங்கே சரியான இடத்தைச் சேர்த்துடுங்க. வேற ஏதாவது உதவி வேணுமா?"
+      },
+      {
+        "lang": "ta",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2118,
+            "out": 157
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1432,
+            "out": 102
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1779,
+            "out": 114
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1984,
+            "out": 105
+          },
+          {
+            "step": "car",
+            "by": "claude",
+            "ms": 1823,
+            "out": 103
+          }
+        ],
+        "jobs": [
+          "GLASS-DIAG"
+        ],
+        "car": null,
+        "area": "Indiranagar",
+        "booked": [],
+        "status": "in_progress",
+        "lastSay": "மன்னிக்கவும், கார் பெயர் புரியல. உங்களை எங்க டீமோட இணைக்கட்டுமா, இல்ல கார் பெயரை மறுபடியும் சொல்றீங்களா?"
+      },
+      {
+        "lang": "en",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2252,
+            "out": 152
+          },
+          {
+            "step": "car",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "area",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "side",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "BRK-SVC",
+          "AC-SMELL"
+        ],
+        "car": "Hyundai Venue",
+        "area": "HSR Layout",
+        "booked": [
+          "today, 1 to 3 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "Done. Your booking number is CF7199. Mechanic Manjunath will come today, Tuesday, 15 December, 1 to 3 pm. The booking is on your phone now; please add the exact spot there. Is there anything else I can help you with?"
+      },
+      {
+        "lang": "en",
+        "turns": [
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 2072,
+            "out": 166
+          },
+          {
+            "step": "problem",
+            "by": "claude",
+            "ms": 1562,
+            "out": 109
+          },
+          {
+            "step": "area",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          },
+          {
+            "step": "choose",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [
+          "ENG-DIAG"
+        ],
+        "car": "Maruti Baleno",
+        "area": "Whitefield",
+        "booked": [
+          "tomorrow, 5 to 7 pm"
+        ],
+        "status": "in_progress",
+        "lastSay": "Done. Your booking number is CF5249. Mechanic Kavya will come tomorrow, Wednesday, 16 December, 5 to 7 pm. The booking is on your phone now; please add the exact spot there. Is there anything else I can help you with?"
+      },
+      {
+        "lang": "hi",
+        "turns": [
+          {
+            "step": "handoff",
+            "by": "rules",
+            "ms": null,
+            "out": null
+          }
+        ],
+        "jobs": [],
+        "car": null,
+        "area": null,
+        "booked": [],
+        "status": "handoff",
+        "lastSay": ""
+      }
+    ]
+  }
+}

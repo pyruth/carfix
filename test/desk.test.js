@@ -140,7 +140,8 @@ test('Take a handed-over call, find the area, and book it on the phone: the call
   assert.equal(found.covers.area.name, 'Indiranagar');
 
   const times = await (await get('/api/desk/times?city=bengaluru&area=Indiranagar&zone=central&days=2', meena)).json();
-  const day = times.days.find((d) => d.windows.some((w) => w.state === 'free'));
+  // Tomorrow: late in the day, today's last windows are too close for a second mechanic.
+  const day = times.days.slice(1).find((d) => d.windows.some((w) => w.state === 'free'));
   const win = day.windows.find((w) => w.state === 'free');
   assert.ok(win.mechanic && win.mechanic.firstName);
 

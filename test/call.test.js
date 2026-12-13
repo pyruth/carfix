@@ -180,10 +180,10 @@ test('Unknown car and area are kept as spoken; non-answers are asked again', asy
     assert.equal(known.agent.area.city, 'Bengaluru');
   });
 
-  // A word that is no answer at all is asked again, once, with examples.
+  // A word that is no answer at all: the team or another try, in the caller's language, no examples.
   const odd = await play('en', ['need a general service', 'hmm wait']);
   assert.equal(odd.agent.step, 'car');
-  assert.match(odd.say, /Which car is it\? For example/);
+  assert.match(odd.say, /didn't get the car name\. Shall I connect you to our team/);
   // Not knowing the car: the size is asked once; not knowing again moves on with a typical car.
   const unsure = await play('en', ['need a general service', "I don't know"]);
   assert.equal(unsure.agent.step, 'carSize');

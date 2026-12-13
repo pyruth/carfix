@@ -43,10 +43,15 @@
     // agent's voice to duckGain; for `stopMs` it stops it and tells the server (barge_in).
     // Dips shorter than `gapMs` do not reset the count; longer ones restore the volume.
     // Raised after live tests: a person talking nearby, or a short "hmm", stopped the agent.
-    barge: { threshold: 0.06, duckMs: 150, stopMs: 700, gapMs: 120 },
+    // In a noisy room the bar rises: speech must be noiseRatio times the background noise
+    // (measured while nobody speaks), up to maxThreshold.
+    barge: { threshold: 0.06, duckMs: 150, stopMs: 700, gapMs: 120, noiseRatio: 3, maxThreshold: 0.25 },
     duckGain: 0.25,
     jitterMs: 100, // the live line to a person: how far ahead to play
     jitterMaxMs: 250, // further ahead than this, frames are dropped
+    // The native-audio lane (Gemini Live): the agent's voice comes as a stream, faster than
+    // real time, so it is queued (never dropped) and starts this far ahead.
+    agentStreamMs: 80,
     holdVolume: 0.1,
     holdDipVolume: 0.03, // under a waiting line
     drainMs: 15000, // after the agent ends the call, time allowed to finish its last words
@@ -128,7 +133,7 @@
   /* ---------- interruption: a small state machine ---------- */
 
   /**
-   * update(level, ms) is fed every microphone level while armed (the agent's voice is
+   * update(level, ms, threshold?) is fed every microphone level while armed (the agent's voice is
    * playing) and returns null, 'duck', 'restore' or 'stop'. After 'stop' it stays quiet
    * until disarmed and armed again. disarm() returns 'restore' if the voice was ducked.
    */
@@ -164,9 +169,9 @@
         reset();
         return was === 'ducked' ? 'restore' : null;
       },
-      update(level, ms) {
+      update(level, ms, threshold = o.threshold) {
         if (!armed || state === 'stopped') return null;
-        if (level >= o.threshold) {
+        if (level >= threshold) {
           loudMs += ms;
           quietMs = 0;
         } else {
@@ -221,6 +226,10 @@
       },
       reset() {
         started = false;
+      },
+      /** Seconds of audio still to play from `now` (0 when dry). */
+      ahead(now) {
+        return started ? Math.max(0, next - now) : 0;
       },
       stats,
     };
@@ -496,6 +505,7 @@
     const player = createPlayer();
     const hold = createHoldMusic();
     const line = createLine();
+    const agentLine = createLine({ targetMs: set.agentStreamMs, maxMs: 10 * 60 * 1000 }); // the native-audio lane's voice
     const detector = createBargeDetector(set.barge);
     const recognizer = role === 'customer' ? createRecognizer() : null;
 
@@ -531,8 +541,10 @@
             v: PROTOCOL,
             client: 'web',
             in: c.micOk ? 'pcm16/16000' : 'none', // no microphone: the server will not listen
-            out: c.ctx ? ['audio/mpeg'] : ['none'], // no audio output: the server sends text only
+            // audio/pcm: we can play the native-audio lane's stream (the agent's voice from Gemini Live).
+            out: c.ctx ? ['audio/mpeg', 'audio/pcm;rate=16000'] : ['none'], // no audio output: the server sends text only
             echoCancel: c.echoCancel,
+            dev: Boolean(o.dev), // the developer panel (the server decides if it is allowed)
           });
         }
       };
@@ -629,6 +641,10 @@
         case 'state':
           return onState(m);
         case 'say':
+          // The native-audio lane: the voice is the stream; the text is only for captions.
+          if (m.lane === 'native-audio') return emit('say', m);
+          // The greeting plays to the end: talking over it does not stop it (a phone call's opening line).
+          c.noBarge = m.promptId === 'v1.greet' || m.promptId === 'v1.remind_greet';
           player.say(m, c.lane.speak !== 'server' || !c.ctx);
           return emit('say', m);
         case 'audio_start':
@@ -637,6 +653,7 @@
           return player.audioEnd(m);
         case 'clear':
           player.clear(m.genId);
+          agentLine.stop(); // the native-audio lane: the caller talked over it
           return emit('clear', m);
         case 'hold':
           if (m.state === 'waiting') hold.start();
@@ -644,6 +661,9 @@
           return emit('hold', m);
         case 'caption':
           return emit('caption', m);
+        case 'dev':
+          // A line for the developer panel: { t, name, data }.
+          return emit('dev', m);
         case 'resumed':
           // The call picked up where it dropped: from 'connection_lost', 'other_device' or 'server_restart'.
           return emit('resumed', m);
@@ -666,6 +686,7 @@
       if (prev === 'holding' && c.state !== 'holding') hold.stop();
       if (c.state === 'with_person') {
         player.stopAll(); // the person has the floor
+        agentLine.stop();
         line.stop();
       } else if (prev === 'with_person') {
         line.stop();
@@ -710,6 +731,8 @@
       }
       // Messages are in order: the decoder switches exactly at the state message.
       if (c.state === 'with_person') return line.push(data);
+      // …and at the lane message: on native-audio, [seq u32][genId u32][PCM16] of the agent's voice.
+      if (c.lane.value === 'native-audio') return agentLine.push(data);
       return player.chunk(unpackAudioChunk(data));
     }
 
@@ -815,8 +838,9 @@
     let levelAt = 0;
     function onMicLevel(rms) {
       const level = c.muted ? 0 : Number(rms) || 0;
-      if (role === 'customer') {
-        const act = detector.update(level, set.levelMs);
+      if (role === 'customer' && !c.noBarge) {
+        if (!detector.armed) trackNoise(level);
+        const act = detector.update(level, set.levelMs, bargeThreshold());
         if (act === 'duck') player.duck(true);
         else if (act === 'restore') player.duck(false);
         else if (act === 'stop') bargeIn('voice');
@@ -829,6 +853,14 @@
         levelAt = now;
       }
     }
+
+    /* The room's background noise, measured while the agent is quiet: it falls quickly
+       (a pause shows the true floor) and rises slowly (a word is not noise). */
+    let noiseFloor = 0;
+    function trackNoise(level) {
+      noiseFloor = level < noiseFloor ? noiseFloor * 0.8 + level * 0.2 : noiseFloor * 0.998 + level * 0.002;
+    }
+    const bargeThreshold = () => Math.min(set.barge.maxThreshold, Math.max(set.barge.threshold, noiseFloor * set.barge.noiseRatio));
 
     /** Stop the agent's voice and tell the server. `by` is 'voice' or 'tap'. */
     function bargeIn(by) {
@@ -1303,8 +1335,9 @@
 
     /* ----- the live line to a person (and, on the desk, to the caller) ----- */
 
-    function createLine() {
-      const planner = createJitterPlanner({ targetMs: set.jitterMs, maxMs: set.jitterMaxMs });
+    function createLine(opts) {
+      const o = opts || {};
+      const planner = createJitterPlanner({ targetMs: o.targetMs || set.jitterMs, maxMs: o.maxMs || set.jitterMaxMs });
       const sources = new Set();
       let native16k = true;
 
@@ -1370,6 +1403,11 @@
             }
           }
           sources.clear();
+        },
+        /** Resolves once what is queued has played (at most `ms`). */
+        drain(ms) {
+          const left = c.ctx ? planner.ahead(c.ctx.currentTime) * 1000 : 0;
+          return new Promise((resolve) => setTimeout(resolve, Math.min(ms, left + 50)));
         },
         stats: planner.stats,
       };
@@ -1480,13 +1518,14 @@
       }
       const done = () => {
         player.stopAll();
+        agentLine.stop();
         releaseAudio();
         const info = { reason: d.reason, caseRef: c.endInfo ? c.endInfo.caseRef : null, code };
         emit('ended', info);
         resolveEnded(info);
       };
       // The agent ended the call: its last words were sent before `ended`; let them play.
-      if (role === 'customer' && c.endInfo && !c.hangingUp && code === 1000) player.drain(set.drainMs).then(done);
+      if (role === 'customer' && c.endInfo && !c.hangingUp && code === 1000) Promise.all([player.drain(set.drainMs), agentLine.drain(set.drainMs)]).then(done);
       else done();
     }
 
@@ -1557,6 +1596,10 @@
       },
       interrupt() {
         return bargeIn('tap');
+      },
+      /** The level speech must reach to interrupt the agent now (rises with background noise). */
+      get bargeThreshold() {
+        return bargeThreshold();
       },
       mute(on) {
         c.muted = on === undefined ? !c.muted : Boolean(on);

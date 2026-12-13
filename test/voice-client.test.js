@@ -842,3 +842,54 @@ test('Pings follow ready.limits; a server that stops answering them is a lost co
   assert.deepEqual(r.of('error').filter((x) => x.code !== 'no_microphone').map((x) => [x.code, x.fatal]), [['connection_lost', true]]);
   assert.equal(call.ended, true);
 });
+
+test('Background noise raises the bar to interrupt; a quiet room keeps the normal one', async (t) => {
+  const d = CV.createBargeDetector();
+  d.arm();
+  // Steady noise at 0.08 interrupts at the normal bar, but not at a raised one (3 x 0.08).
+  assert.ok(Array(40).fill(0.08).map((l) => d.update(l, 20)).includes('stop'));
+  d.disarm();
+  d.arm();
+  assert.deepEqual(Array(40).fill(0.08).map((l) => d.update(l, 20, 0.24)).filter(Boolean), []);
+
+  const ears = h.fakeEars();
+  const srv = await h.voiceServer({ createEars: ears.createEars, mouth: h.fakeMouth(), log: h.quietLog() });
+  t.after(() => srv.close());
+  const before = contexts.length;
+  const call = await CV.connect({ session: async () => ({ wsUrl: srv.url(h.customerToken()) }), on: recorder().on });
+  const ctx = contexts[before];
+  await waitFor(() => playingNow(ctx).length === 1, 3000, 'the greeting playing');
+  finishPlaying(ctx);
+  await waitFor(() => playingNow(ctx).length === 0, 3000, 'the greeting done');
+  const m = mic(ctx);
+  m.level(0.005, 200); // a quiet room
+  assert.equal(call.bargeThreshold, 0.06);
+  m.level(0.07, 1500); // a busy road, 30 s
+  assert.ok(call.bargeThreshold > 0.15 && call.bargeThreshold <= 0.25, `raised: ${call.bargeThreshold}`);
+  await call.hangUp();
+});
+
+test('The greeting plays to the end: loud speech over it never interrupts (gap 7)', async (t) => {
+  const greeter = ({ emit }) => ({
+    start: () => {
+      emit({ type: 'state', value: 'speaking' });
+      emit({ type: 'say', genId: 1, promptId: 'v1.greet', lang: 'en', lane: 'template', clauses: [{ clauseId: 0, text: "Hello, this is CarFix. What's the problem with your car?" }] });
+    },
+    onFinal: () => {},
+    onPlayback: () => {},
+    onSilence: () => {},
+    end: () => {},
+  });
+  const srv = await h.voiceServer({ createEars: h.fakeEars().createEars, mouth: h.fakeMouth(), createConductor: greeter, log: h.quietLog() });
+  t.after(() => srv.close());
+  const r = recorder();
+  const before = contexts.length;
+  const call = await CV.connect({ session: async () => ({ wsUrl: srv.url(h.customerToken()) }), on: r.on });
+  const ctx = contexts[before];
+  await waitFor(() => playingNow(ctx).length === 1, 3000, 'the greeting playing');
+  mic(ctx).level(0.4, 60); // 1.2 s of loud speech
+  await sleep(50);
+  assert.equal(r.of('interrupted').length, 0, 'not interrupted');
+  assert.equal(playingNow(ctx).length, 1, 'still playing');
+  await call.hangUp();
+});

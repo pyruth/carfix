@@ -61,13 +61,13 @@ const turn = (r, text) => call.handleTurn(r.callId, text);
 
 /* ---------- A. Bengaluru only ---------- */
 
-test('A: the greeting and the area question name Bengaluru, in all five languages', async () => {
+test('A: the greeting is one short line in the chosen language; the area question names Bengaluru', async () => {
   const r = await play('en', ['my brakes are squeaking', 'Swift']);
-  assert.equal(call.startCall({ lang: 'en' }).say, "Hello, this is CarFix. We're currently available in Bengaluru. What is the problem with your car?");
+  assert.equal(call.startCall({ lang: 'en' }).say, "Hello, this is CarFix. What's the problem with your car?");
   assert.equal(r.say, 'Got it, Maruti Swift. Which area in Bengaluru is the car in?');
   const city = { hi: 'बेंगलुरु', kn: 'ಬೆಂಗಳೂರು', ta: 'பெங்களூரு', te: 'బెంగళూరు' };
   for (const [lang, name] of Object.entries(city)) {
-    assert.ok(call.startCall({ lang }).say.includes(name), `${lang} greeting`);
+    assert.ok(!call.startCall({ lang }).say.includes(name), `${lang} greeting: one short line`);
     const q = await play(lang, ['AC not cooling', 'Swift']);
     assert.equal(q.agent.step, 'area', lang);
     assert.ok(q.say.includes(name), `${lang} area question: ${q.say}`);
@@ -152,7 +152,7 @@ test('B: not knowing the car asks the size once; not knowing again is a typical 
   assert.equal(r.say, 'No problem. Is it a small car, a sedan, or an SUV?');
   const again = await turn(r, "I don't know the model");
   assert.equal(again.agent.step, 'area');
-  assert.equal(again.say, 'No problem, I will give the price for a typical car. Which area in Bengaluru is the car in? For example, Koramangala or Whitefield.');
+  assert.equal(again.say, 'No problem, I will give the price for a typical car. Which area in Bengaluru is the car in?');
   assert.deepEqual(again.agent.car, { name: 'Not given', segment: 'hatchback', known: false, given: false });
   const quoted = await turn(r, 'Koramangala');
   assert.equal(quoted.agent.step, 'choose');
@@ -469,76 +469,15 @@ function conductor() {
   return { c, sent, says: () => sent.filter((m) => m.type === 'say') };
 }
 
-test('G: on the voice socket, a Claude turn first says "Okay, one moment.", and the reply continues that generation', () =>
+test('G: on the voice socket, a Claude turn that answers in time has no filler (fillers: test/voice-fillers.test.js)', () =>
   withClaude(async () => {
     fakeClaude([{ ...blank, job_codes: ['AC-SVC'], confidence: 'high' }]);
     const { c, says } = conductor();
     await c.start();
-    const greet = says()[0];
     await c.onFinal({ text: 'my AC is not cooling', source: 'stt' });
-    const [ackSay, reply] = says().slice(1);
-    assert.equal(ackSay.promptId, 'v1.thinking_ack');
-    assert.equal(ackSay.cache, true);
-    assert.deepEqual(ackSay.clauses, [{ clauseId: 0, text: 'Okay, one moment.' }]);
-    assert.ok(ackSay.genId > greet.genId);
-    assert.equal(reply.genId, ackSay.genId, 'the reply plays after the acknowledgement, not over it');
-    assert.equal(reply.clauses[0].clauseId, 1);
-    assert.match(reply.clauses.map((x) => x.text).join(' '), /AC service/);
-
-    // A turn the rules answer ("Swift"): no acknowledgement.
-    const count = says().length;
-    await c.onFinal({ text: 'Swift', source: 'stt' });
-    assert.equal(says().length, count + 1);
-    assert.notEqual(says().at(-1).promptId, 'v1.thinking_ack');
-
-    // Never before a safety handoff the rules hear.
-    const second = conductor();
-    await second.c.start();
-    await second.c.onFinal({ text: 'my car is on fire', source: 'stt' });
-    assert.ok(second.says().every((m) => m.promptId !== 'v1.thinking_ack'));
+    assert.ok(says().every((m) => m.promptId !== 'v1.thinking_ack'));
+    assert.match(says().at(-1).clauses.map((x) => x.text).join(' '), /AC service/);
     await c.end();
-    await second.c.end();
-  }));
-
-test('G: talked over, the reply gets a new generation; CARFIX_THINKING_ACK off says nothing extra', () =>
-  withClaude(async () => {
-    // Claude answers only when let go, so the caller can talk over the acknowledgement first.
-    let letGo;
-    const gate = new Promise((resolve) => (letGo = resolve));
-    brain.setClient({
-      beta: {
-        messages: {
-          create: async () => {
-            await gate;
-            return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ ...blank, job_codes: ['AC-SVC'], confidence: 'high' }) }] };
-          },
-        },
-      },
-    });
-    const { c, says } = conductor();
-    await c.start();
-    const pending = c.onFinal({ text: 'my AC is not cooling', source: 'stt' });
-    await new Promise((resolve) => setImmediate(resolve));
-    const ackSay = says().find((m) => m.promptId === 'v1.thinking_ack');
-    assert.ok(ackSay, 'said before the reply');
-    c.onPlayback({ genId: ackSay.genId, clauseId: 0, state: 'interrupted' });
-    letGo();
-    await pending;
-    fakeClaude([{ ...blank, job_codes: ['AC-SVC'], confidence: 'high' }]);
-    assert.ok(says().at(-1).genId > ackSay.genId);
-    await c.end();
-
-    const saved = config.thinkingAck;
-    config.thinkingAck = false;
-    try {
-      const off = conductor();
-      await off.c.start();
-      await off.c.onFinal({ text: 'my AC is not cooling', source: 'stt' });
-      assert.ok(off.says().every((m) => m.promptId !== 'v1.thinking_ack'));
-      await off.c.end();
-    } finally {
-      config.thinkingAck = saved;
-    }
   }));
 
 test('G: CARFIX_THINKING_ACK is on unless set to 0/false/no/off', () => {

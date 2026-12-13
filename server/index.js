@@ -100,7 +100,7 @@
  *                                    mode 'ondemand' + jobId: a call from /go (the on-demand agent)
  *                                    customer: x-customer-token or anonymous; desk: signed-in desk staff
  *   WS   /v1/session?token=          the voice socket, for a caller or a desk page.
- *                                    CARFIX_VOICE_ENGINE: call (call.js, default) | conductor | stub
+ *                                    CARFIX_VOICE_ENGINE: call (call.js, default) | gemini (docs/gemini-lane.md) | conductor | stub
  *                                    CARFIX_HOLD_MAX_MIN (20): then "we'll call you back"; CARFIX_HOLD_TICK_SEC (20)
  *   GET  /api/voice/timing           staff: turn stage times, {summary: {span: {count, median, p95}}, turns: last 50}
  *
@@ -379,9 +379,11 @@ async function voiceClaims(req, url, body) {
   };
 }
 
-/** The dialogue behind the voice socket: CARFIX_VOICE_ENGINE = call (default) | conductor | stub. */
+/** The dialogue behind the voice socket: CARFIX_VOICE_ENGINE = call (default) | gemini | conductor | stub. */
 function voiceEngine(name = String(process.env.CARFIX_VOICE_ENGINE || 'call').trim().toLowerCase()) {
   if (name === 'stub') return require('./voice/stub-conductor').createConductor;
+  // Gemini Live talks, our tools decide, call.js through call-conductor is the backup (docs/gemini-lane.md).
+  if (name === 'gemini') return require('./voice/hybrid-conductor').createHybridConductorFactory();
   if (name === 'conductor') {
     const { createConductorFactory } = require('./voice/conductor');
     const { createAppClient } = require('./voice/app-client');
@@ -390,7 +392,7 @@ function voiceEngine(name = String(process.env.CARFIX_VOICE_ENGINE || 'call').tr
     const extractor = createExtractor({ apiKey: config.anthropicKey });
     return createConductorFactory({ app: createAppClient(createAppMock({ seed: 'demo' })), extractor, playbackAcks: true });
   }
-  if (name !== 'call') console.warn(`[voice] CARFIX_VOICE_ENGINE="${name}" is not call, conductor or stub; using call.`);
+  if (name !== 'call') console.warn(`[voice] CARFIX_VOICE_ENGINE="${name}" is not call, gemini, conductor or stub; using call.`);
   return require('./voice/call-conductor').createCallConductorFactory();
 }
 
@@ -596,7 +598,7 @@ async function route(req, res) {
   if (is('GET', '/api/config')) {
     return sendJson(res, 200, {
       brand: config.brand,
-      languages: LANGUAGES,
+      languages: LANGUAGES.filter((l) => config.languages.includes(l.id)),
       brain: config.claudeEnabled ? 'claude' : 'rules',
       speech: config.sarvamEnabled ? 'sarvam' : 'browser',
       limits: budget.status(),
@@ -1201,7 +1203,16 @@ const server = http.createServer((req, res) => {
 // as /api/call/* (call.js) unless CARFIX_VOICE_ENGINE says otherwise.
 // A caller waiting for a person is offered first to one free desk person who speaks
 // their language (server/team.js); after 45 seconds, or for an emergency, to everyone free.
-const voiceGateway = voice.attach(server, { createConductor: voiceEngine(), visitorOf: clientIp, preferDesks: (ticket, free) => team.preferDesks(ticket, free) });
+// VOICE_TEST_LOG=1 (your own machine only): every voice call is written to logs/voice-tests/ for scripts/voice-report.js.
+const testRecorder = require('./voice/recorder').createRecorder();
+if (testRecorder) console.log(`[voice] test recorder on: ${testRecorder.root}`);
+const voiceGateway = voice.attach(server, {
+  createConductor: testRecorder ? testRecorder.wrap(voiceEngine()) : voiceEngine(),
+  createEars: require('./voice/ears-chain').earsFromConfig(), // CARFIX_STT; undefined = Sarvam only
+  onCallEvent: testRecorder ? testRecorder.onCallEvent : undefined,
+  visitorOf: clientIp,
+  preferDesks: (ticket, free) => team.preferDesks(ticket, free),
+});
 
 // Every change reaches the screens that may see it.
 bookings.events.on('change', live.publish);

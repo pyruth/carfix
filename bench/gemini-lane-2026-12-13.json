@@ -1,0 +1,173 @@
+{
+  "date": "2026-12-13T07:51:48.812Z",
+  "note": "scripts/try-gemini-lane.js: the real voice socket, CARFIX_VOICE_ENGINE=gemini, synthetic caller audio. Times in ms.",
+  "model": "gemini-4-live",
+  "clips": [
+    {
+      "clip": "en1",
+      "callerLang": "en",
+      "said": "My brakes are squeaking when I stop the car",
+      "lanes": [
+        "cascade:ok",
+        "native-audio:gemini"
+      ],
+      "callerFinal": [
+        "My brakes are squeaking when I stop the car."
+      ],
+      "greetFirstAudioMs": 1683,
+      "greeting": "Hello, this is CarFix. What's the problem with your car?",
+      "firstReplyAudioMs": 1459,
+      "replyAudioSec": 4.17,
+      "tools": [
+        {
+          "name": "identify_problem",
+          "args": {
+            "description": "My brakes are squeaking when I stop the car.",
+            "caller_language": "en",
+            "job_code": "BRK-SVC"
+          },
+          "atMs": 1035,
+          "result": {
+            "ok": true,
+            "jobs": [
+              {
+                "code": "BRK-SVC",
+                "name": "brake repair",
+                "needs_inspection": false,
+                "at": "doorstep"
+              }
+            ],
+            "have": {
+              "car": false,
+              "area": false
+            },
+            "say_language": "en"
+          }
+        }
+      ],
+      "reply": "I can help with that. Could you please tell me the brand and model of your car?",
+      "replyLane": "native-audio",
+      "cascade": []
+    },
+    {
+      "clip": "ta3",
+      "callerLang": "ta (Tanglish)",
+      "said": "Side mirror udainju pochu Indiranagar la irukken",
+      "lanes": [
+        "cascade:ok",
+        "native-audio:gemini"
+      ],
+      "callerFinal": [
+        "சைடு மிரர் உடைந்து போச்சு, இந்திரா நகரில் இருக்கேன்."
+      ],
+      "greetFirstAudioMs": 1039,
+      "greeting": "வணக்கம், இது CarFix. சொல்லுங்க, உங்க காரில் என்ன பிரச்சனை?",
+      "firstReplyAudioMs": 1460,
+      "replyAudioSec": 2,
+      "tools": [
+        {
+          "name": "identify_problem",
+          "args": {
+            "job_code": "GLASS-DIAG",
+            "description": "Side mirror is broken",
+            "caller_language": "ta"
+          },
+          "atMs": 816,
+          "result": {
+            "ok": true,
+            "jobs": [
+              {
+                "code": "GLASS-DIAG",
+                "name": "கண்ணாடி பரிசோதனை",
+                "needs_inspection": true,
+                "at": "doorstep"
+              }
+            ],
+            "have": {
+              "car": false,
+              "area": false
+            },
+            "say_language": "ta"
+          }
+        },
+        {
+          "name": "check_area",
+          "args": {
+            "said": "Indiranagar"
+          },
+          "atMs": 817,
+          "result": {
+            "ok": true,
+            "served": true,
+            "area": "Indiranagar",
+            "known_area": true,
+            "say_language": "ta"
+          }
+        }
+      ],
+      "reply": "உங்க காரின் மாடல் என்ன?",
+      "replyLane": "native-audio",
+      "cascade": []
+    },
+    {
+      "clip": "qhi",
+      "callerLang": "hi",
+      "said": "मेरी स्विफ्ट की बैटरी बदलने में कितना खर्चा आएगा",
+      "lanes": [
+        "cascade:ok",
+        "native-audio:gemini"
+      ],
+      "callerFinal": [
+        "मेरी Swift की बैटरी बदलने में कितना खर्चा आएगा?"
+      ],
+      "greetFirstAudioMs": 1965,
+      "greeting": "नमस्ते, यह CarFix है। बताइए, आपकी गाड़ी में क्या दिक्कत है?",
+      "firstReplyAudioMs": 1804,
+      "replyAudioSec": 2.76,
+      "tools": [
+        {
+          "name": "identify_problem",
+          "args": {
+            "job_code": "BAT-REPL",
+            "caller_language": "hi",
+            "description": "Swift battery replacement"
+          },
+          "atMs": 993,
+          "result": {
+            "ok": true,
+            "jobs": [
+              {
+                "code": "BAT-REPL",
+                "name": "बैटरी बदलना",
+                "needs_inspection": false,
+                "at": "doorstep"
+              }
+            ],
+            "have": {
+              "car": false,
+              "area": false
+            },
+            "say_language": "hi"
+          }
+        },
+        {
+          "name": "identify_car",
+          "args": {
+            "said": "Swift"
+          },
+          "atMs": 1315,
+          "result": {
+            "ok": true,
+            "car": "Maruti Swift",
+            "segment": "hatchback",
+            "year": null,
+            "say_language": "hi"
+          }
+        }
+      ],
+      "reply": "आपकी गाड़ी बेंगलुरु में कहाँ पर है?",
+      "replyLane": "native-audio",
+      "cascade": []
+    }
+  ]
+}

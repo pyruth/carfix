@@ -6,7 +6,7 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --test test/*.test.js",
+    "test": "CARFIX_LANGUAGES=en,hi,kn,ta,te node --test test/*.test.js",
     "sweep": "node scripts/sweep.js",
     "seed": "node scripts/seed-demo.js"
   },

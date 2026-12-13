@@ -8,3 +8,6 @@ db/
 
 # Voice benchmark results (scripts/bench-voice.js)
 bench/results/
+
+# Live test-call recordings (VOICE_TEST_LOG=1): they hold callers words
+logs/

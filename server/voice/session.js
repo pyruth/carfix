@@ -98,6 +98,7 @@ const stubConductor = require('./stub-conductor');
 
 const PROTOCOL_VERSION = 1;
 const INPUT_FORMAT = 'pcm16/16000';
+const LIVE_FORMAT = 'audio/pcm;rate=16000'; // a client that lists this in hello.out can play the native-audio stream
 const SESSION_TTL_SECONDS = 5 * 60; // the token only has to be good until the socket opens
 const OPEN = 1;
 const CONNECTING = 0;
@@ -122,6 +123,11 @@ const DEFAULTS = {
   ttsTimeoutMs: 10_000,
   ttsFailuresBeforeSwitch: 2,
   conductorTimeoutMs: 20_000,
+  farVoiceRatio: 0.2, // a voice under a quarter of the caller's own level is someone else
+  // Words said over the greeting: dropped (default; live test 13 Dec 2026, random talk over the
+  // greeting was answered and confused the caller), or true: kept and answered when it ends.
+  holdOverGreeting: /^(1|true|yes|on)$/i.test(String(process.env.CARFIX_HOLD_OVER_GREETING || '')),
+  echoGuard: true, // drop the agent's own voice coming back, and talk over the agent that never interrupted it
   silenceMs: [9000, 20000, 35000], // a caller looking up their car's name needs more than 5 s
   mediaGapMs: 3000, // no microphone frames for this long: the line is down, not quiet
   endDrainMs: 8000, // after the conductor ends the call, time allowed to finish sending its last words
@@ -152,6 +158,7 @@ const STATES = new Set(['listening', 'processing', 'speaking', 'holding', 'with_
 const SESSION_STATES = new Set(['holding', 'with_person', 'ended']);
 const LANES = new Set(['cascade', 'native-audio', 'browser-voice', 'typing']);
 const SAY_LANES = new Set(['template', 'model', 'native-audio']);
+const FILLER_PROMPT = 'v1.thinking_ack'; // call-conductor's fillers ("Okay, one moment.")
 const CUSTOMER_ONLY = new Set(['text', 'played', 'barge_in', 'dtmf', 'hangup', 'mute']);
 const DESK_ONLY = new Set(['accept', 'end']);
 
@@ -432,6 +439,23 @@ function startCaller(g, conn, claims, visitor = 'unknown') {
     ttsFailures: 0,
     userSpeaking: false,
     muted: false,
+    agentSaid: [], // { words, at }: what the agent said lately, to spot its own voice coming back
+    agentQuietAt: 0, // when the agent's voice last stopped playing
+    startedOverAgent: false, // this speech began while the agent was talking
+    startedOverFiller: false, // ...and all it was saying was a filler ("Okay, one moment.")
+    fillerClauses: new Set(), // clause ids of the current generation that are fillers
+    fillerWords: new Set(), // the words of those fillers: the only echo a caller's word over a filler can be
+    bargedAt: 0, // when the caller last interrupted the agent
+    greetingGen: 0, // the genId of the greeting (talking over it never stops it; what is said is kept)
+    startedOverGreeting: false,
+    heldOverGreeting: [], // what the caller said over the greeting, handed on when it ends
+    speechStartedAt: 0,
+    speechPeak: 0, // the loudest frame of the speech now (RMS, 0..32767)
+    voicePeaks: [], // the caller's own speech level on accepted turns, to tell a far-off TV from them
+    heardWords: false, // a partial or final with words since the speech began
+    faintCount: 0,
+    farCount: 0,
+    levels: [], // { at, rms } of the last 2 s of microphone frames
     lastVoiceAt: null,
     lastAudioAt: 0,
     lastSeq: -1,
@@ -491,11 +515,24 @@ function onCallerHello(g, s, msg) {
     out: playable(msg.out),
     echoCancel: msg.echoCancel !== false,
   };
+  // The developer panel: only when the server allows it (CARFIX_DEV_PANEL) and the page asks (?dev=1).
+  s.dev = Boolean(config.devPanel && msg.dev === true);
+  s.devStart = g.clock.now();
+  if (s.dev) dev(g, s, 'dev.setup', devSetup(g, s));
   s.phase = 'agent';
-  s.merger = createTurnMerger({ clock: g.clock, holds: g.opts.holds, fastAnswers: g.speed.fastAnswers, onTurn: (turn) => onMergedTurn(g, s, turn) });
+  s.merger = createTurnMerger({
+    clock: g.clock,
+    holds: g.opts.holds,
+    fastAnswers: g.speed.fastAnswers,
+    // "Creta" to "Which car is it?" is a whole answer: the short hold, not the long one.
+    isWhole: (text) => Boolean(s.conductor && typeof s.conductor.isCompleteAnswer === 'function' && s.conductor.isCompleteAnswer(text)),
+    onTurn: (turn) => onMergedTurn(g, s, turn),
+  });
   s.timing = createCallTiming({ callId: s.callId, clock: g.clock, emit: (data) => callEvent(g, s, 'call.timing', data) });
-  if (s.hello.in === INPUT_FORMAT) s.ears = openEars(g, s);
-  s.lane.listen = s.ears ? 'server' : 'client';
+  // A native-audio dialogue (createConductor.nativeAudio) hears the caller itself: no ears.
+  s.native = Boolean(g.createConductor.nativeAudio) && s.hello.in === INPUT_FORMAT && s.hello.out.includes(LIVE_FORMAT);
+  if (s.hello.in === INPUT_FORMAT && !s.native) s.ears = openEars(g, s);
+  s.lane.listen = s.ears || s.native ? 'server' : 'client';
   s.lane.speak = mouthFits(g.mouth, s.hello.out) ? 'server' : 'client';
   s.conn.send({
     type: 'ready',
@@ -713,6 +750,7 @@ function startConductor(g, s) {
         visitId: s.claims.visitId || null,
         visitor: s.visitor,
         ...(ondemand ? { mode: 'ondemand', jobId: s.claims.jobId || null, listen: s.lane.listen } : {}),
+        nativeAudio: Boolean(s.native),
       },
       clock: g.clock,
       emit: (action) => (link.parked ? onParkedAction(g, link.parked, action) : onAction(g, link.s, action)),
@@ -793,13 +831,21 @@ function onCallerAudio(g, s, data) {
   s.lastSeq = frame.seq;
   s.lastAudioAt = g.clock.now();
   if (s.bridge) s.bridge.fromCustomer(data);
+  if (s.native) return liveAudioIn(g, s, frame.pcm);
   if (s.ears) {
     try {
       s.ears.push(frame.pcm, { seq: frame.seq, captureMs: frame.captureMs });
     } catch (err) {
       onEarsError(g, s, err);
     }
-    countListening(g, s, frame.pcm.length);
+    const rms = frameRms(frame.pcm);
+    // Loudness of the last 2 s, so a short word is measured whole even though speech to text
+    // reports its start late ("Yes" was taken for a far-off voice on 13 Dec).
+    s.levels.push({ at: g.clock.now(), rms });
+    while (s.levels.length && g.clock.now() - s.levels[0].at > 2000) s.levels.shift();
+    if (s.userSpeaking && rms > s.speechPeak) s.speechPeak = rms;
+    // Only speech counts toward the per-call listening budget, not silence or the agent's own voice (gap 2).
+    if (s.userSpeaking || (rms > VOICED_RMS && !(g.opts.echoGuard && agentAudible(g, s)))) countListening(g, s, frame.pcm.length);
   }
   return null;
 }
@@ -822,6 +868,7 @@ function countListening(g, s, pcmBytes) {
 function onEarsPartial(g, s, x) {
   const { text, lang } = heard(x, s.lang);
   if (!text) return;
+  s.heardWords = true;
   const held = s.merger.peek();
   const msg = { type: 'partial', text: held ? `${held.text} ${text}` : text, lang, turnSeq: s.turnSeq };
   s.conn.send(msg);
@@ -833,7 +880,27 @@ function onEarsPartial(g, s, x) {
 }
 
 function onEarsFinal(g, s, x) {
-  const { text, lang } = heard(x, s.lang);
+  const heardNow = heard(x, s.lang);
+  if (heardNow.text) s.heardWords = true;
+  let echo = heardNow.text ? echoReason(g, s, heardNow.text) : null;
+  if (echo === 'after_greeting') {
+    if (g.opts.holdOverGreeting) {
+      // Said over the greeting: kept, and handed on the moment the greeting ends (gap 1).
+      s.heldOverGreeting.push(x);
+      return;
+    }
+    echo = 'over_greeting'; // dropped: the caller answers the greeting's question after it
+  }
+  if (!echo && heardNow.text) echo = farVoice(g, s);
+  if (echo) {
+    // The agent's own voice through the caller's speaker, or talk in the room while the
+    // agent spoke: never a turn. The words still show on the desk screen as ignored.
+    callEvent(g, s, 'call.turn.ignored', { reason: echo, chars: heardNow.text.length });
+    toDesk(s, { type: 'ignored', text: heardNow.text, reason: echo });
+    return;
+  }
+  const { text, lang } = heardNow;
+  if (s.dev && text) dev(g, s, 'stt.final', { provider: (s.ears && s.ears.provider) || s.earsProvider || 'sarvam', afterVoiceStopMs: s.lastVoiceAt ? g.clock.now() - s.lastVoiceAt : null, lang, words: text.split(/\s+/).length, text });
   s.merger.segment(text, lang);
   if (!text) return;
   const held = s.merger.peek();
@@ -846,6 +913,13 @@ function onEarsFinal(g, s, x) {
 
 function onSpeechStart(g, s) {
   s.userSpeaking = true;
+  // Over the agent, or just after the caller cut it off (the speech that did the cutting).
+  s.startedOverAgent = agentAudible(g, s) || (s.bargedAt > 0 && g.clock.now() - s.bargedAt < 1500);
+  s.startedOverFiller = s.startedOverAgent && onlyFillerAudible(s);
+  s.startedOverGreeting = s.startedOverAgent && s.unplayed.size > 0 && s.gen === s.greetingGen;
+  s.speechStartedAt = g.clock.now();
+  s.speechPeak = 0;
+  s.heardWords = false;
   // Nothing held and the last voice long gone: this speech starts a new turn. A breath
   // in the middle of a description (no final yet) keeps the turn's clock running.
   const quietFor = s.lastVoiceAt === null ? Infinity : g.clock.now() - s.lastVoiceAt;
@@ -859,6 +933,7 @@ function onSpeechStart(g, s) {
 
 function onSpeechEnd(g, s) {
   s.userSpeaking = false;
+  checkFaint(g, s);
   s.lastVoiceAt = g.clock.now();
   s.merger.speechEnd();
   sayStillListening(g, s); // only when a long turn is due one
@@ -952,6 +1027,10 @@ function onPlayed(g, s, msg) {
   if (msg.state === 'started' && msg.genId > s.turnGenFloor) s.timing.mark('playedStarted');
   if (msg.state === 'ended' && msg.genId === s.gen) {
     s.unplayed.delete(msg.clauseId);
+    if (!s.unplayed.size) {
+      s.agentQuietAt = g.clock.now();
+      if (msg.genId === s.greetingGen) releaseHeldOverGreeting(g, s);
+    }
     updateSilence(g, s);
   }
   return run(g, s, 'onPlayback', [{ genId: msg.genId, clauseId: msg.clauseId, state: msg.state, playedMs: nonNegative(msg.playedMs) }]);
@@ -959,6 +1038,7 @@ function onPlayed(g, s, msg) {
 
 function onBargeIn(g, s, msg) {
   if (!isU32(msg.genId) || !isU16(msg.clauseId)) return protocolError(g, s.conn, 'bad_barge_in');
+  s.bargedAt = g.clock.now(); // a real interruption: what the caller says now counts
   stopSpeech(s, Math.min(msg.genId, s.gen)); // the client already stopped: send nothing more of it
   callerActive(g, s);
   return run(g, s, 'onPlayback', [{ genId: msg.genId, clauseId: msg.clauseId, state: 'interrupted', playedMs: nonNegative(msg.playedMs) }]);
@@ -967,10 +1047,135 @@ function onBargeIn(g, s, msg) {
 function stopSpeech(s, genId) {
   if (genId > s.stoppedGen) s.stoppedGen = genId;
   if (genId >= s.gen) s.unplayed.clear();
+  s.agentQuietAt = Date.now();
+}
+
+/* ---------- the agent's own voice coming back ---------- */
+// Browsers cancel most echo, but not all: laptop speakers leak the agent's voice into the
+// microphone, speech to text writes it down, and the agent would answer itself.
+
+const ECHO_MEMORY_MS = 30_000;
+const wordsOf = (text) =>
+  String(text || '')
+    .toLowerCase()
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 1 || /\p{N}/u.test(w));
+
+function rememberSaid(g, s, text) {
+  const now = g.clock.now();
+  s.agentSaid = s.agentSaid.filter((x) => now - x.at < ECHO_MEMORY_MS);
+  s.agentSaid.push({ words: new Set(wordsOf(text)), at: now });
+}
+
+/** The agent's voice is playing (the client has not reported its last clause ended). Not after: quick answers count. */
+const agentAudible = (g, s) => s.unplayed.size > 0;
+
+/** All that is playing is a filler: the caller is waiting for us, and may well add "yes" or "Swift". */
+const onlyFillerAudible = (s) => s.unplayed.size > 0 && [...s.unplayed].every((id) => s.fillerClauses.has(id));
+
+/**
+ * Why a final is not the caller talking to us ('echo' | 'over_agent'), or null.
+ * Echo can only begin while the agent is speaking, so speech that began after the agent
+ * stopped always counts, even "yes, book it" (the agent's own words).
+ */
+function echoReason(g, s, text) {
+  if (!g.opts.echoGuard || personHasFloor(s) || !s.startedOverAgent) return null;
+  const words = wordsOf(text);
+  if (!words.length) return null;
+  const now = g.clock.now();
+  const barged = s.bargedAt && now - s.bargedAt < 15_000;
+  // Over the greeting: kept for when it ends, unless it is mostly the greeting's own words.
+  if (!barged && s.startedOverGreeting) return agentWordsShare(g, s, words) >= 0.6 ? 'echo' : 'after_greeting';
+  // Began over the agent and never interrupted it: its own voice, or someone else in the room.
+  if (!barged && !s.startedOverFiller) return 'over_agent';
+  if (!barged) {
+    // Over a filler only: the caller's own answer ("yes", "Swift") counts unless it is the filler coming back.
+    // One or two words always count ("சரி" over "சரி, ஒரு நிமிஷம்."): a real echo is most of the line.
+    if (words.length <= 2) return null;
+    const own = words.filter((w) => s.fillerWords.has(w)).length / words.length;
+    return own >= 0.6 ? 'echo' : null;
+  }
+  // It did interrupt: still ignored when it is mostly the agent's own words (its echo set off the interruption).
+  const recent = s.agentSaid.filter((x) => now - x.at < ECHO_MEMORY_MS);
+  const overlap = words.filter((w) => recent.some((x) => x.words.has(w))).length / words.length;
+  return overlap >= 0.6 ? 'echo' : null;
+}
+
+/** The share of these words the agent said lately. */
+function agentWordsShare(g, s, words) {
+  const now = g.clock.now();
+  const recent = s.agentSaid.filter((x) => now - x.at < ECHO_MEMORY_MS);
+  return words.filter((w) => recent.some((x) => x.words.has(w))).length / words.length;
+}
+
+/** The greeting ended: what the caller said over it becomes their turn now. */
+function releaseHeldOverGreeting(g, s) {
+  const held = s.heldOverGreeting.splice(0);
+  for (const x of held) {
+    s.startedOverAgent = false; // it is theirs now
+    s.startedOverGreeting = false;
+    onEarsFinal(g, s, x);
+  }
+}
+
+const VOICED_RMS = 300; // about -40 dBFS: quieter frames are silence or a far-off sound
+/** The loudness of a frame (RMS of PCM16), from every fourth sample. */
+function frameRms(pcm) {
+  if (!pcm || pcm.length < 2) return 0;
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i + 1 < pcm.length; i += 8) {
+    const v = pcm.readInt16LE(i);
+    sum += v * v;
+    n += 1;
+  }
+  return n ? Math.sqrt(sum / n) : 0;
+}
+
+/**
+ * A voice much quieter than the caller's own (a TV or someone across the room) while the
+ * agent was listening (gap 6): 'far_voice', or null. Learned from the caller's accepted
+ * turns, so the first turns always count. Two in a row: maybe the caller is whispering,
+ * so they are asked to speak up instead of being ignored again.
+ */
+function farVoice(g, s) {
+  if (!g.opts.echoGuard || personHasFloor(s)) return null;
+  // The loudest frame from a little before speech to text said it started, to now.
+  const from = (s.speechStartedAt || g.clock.now()) - 800;
+  for (const l of s.levels) if (l.at >= from && l.rms > s.speechPeak) s.speechPeak = l.rms;
+  if (!s.speechPeak) return null;
+  const peaks = s.voicePeaks;
+  if (peaks.length >= 3) {
+    const typical = [...peaks].sort((a, b) => a - b)[Math.floor(peaks.length / 2)];
+    if (s.speechPeak < typical * g.opts.farVoiceRatio) {
+      s.farCount += 1;
+      if (s.farCount === 2) run(g, s, 'onFaint');
+      return 'far_voice';
+    }
+  }
+  s.farCount = 0;
+  s.faintCount = 0;
+  peaks.push(s.speechPeak);
+  if (peaks.length > 6) peaks.shift();
+  return null;
+}
+
+/** Speech that went on for a while with no words at all, twice: ask them to speak up (gap 9). */
+function checkFaint(g, s) {
+  const long = g.clock.now() - s.speechStartedAt >= 600;
+  // Talk over the greeting is not the caller trying to answer: never "speak louder" for it.
+  if (!long || personHasFloor(s) || s.phase !== 'agent' || s.startedOverGreeting) return;
+  g.clock.setTimeout(() => {
+    if (s.phase === 'ended' || s.heardWords || s.userSpeaking) return;
+    s.faintCount += 1;
+    if (s.faintCount === 2) run(g, s, 'onFaint');
+  }, 1800);
 }
 
 /* ---------- silence ---------- */
-// Levels 1, 2, 3 come at about 5, 12 and 25 s of nobody speaking after the agent
+// Levels 1, 2, 3 come at about 9, 20 and 35 s of nobody speaking after the agent
 // finished. The agent's own "are you there?" pauses the count but does not reset it;
 // only the caller does.
 
@@ -1046,6 +1251,8 @@ function onAction(g, s, a) {
         return onHandoffCancel(g, s, a.reason);
       case 'event':
         return callEvent(g, s, a.name, a.data);
+      case 'live':
+        return onLive(g, s, a);
       case 'ended':
         return onConductorEnded(g, s, a);
       default:
@@ -1108,11 +1315,20 @@ function onSay(g, s, a) {
     s.gen = a.genId;
     s.unplayed.clear();
     s.speech = { genId: a.genId, clauses: [], next: 0, busy: false, done: Promise.resolve() };
+    s.fillerClauses.clear();
+    s.fillerWords.clear();
   }
   const lang = LANGUAGE_IDS.includes(a.lang) ? a.lang : s.lang;
   const promptId = a.promptId == null ? null : String(a.promptId).slice(0, 64);
+  if (a.lane === 'native-audio') return sayNative(g, s, a.genId, promptId, lang, clauses);
   s.conn.send({ type: 'say', genId: a.genId, promptId, lang, lane: SAY_LANES.has(a.lane) ? a.lane : 'template', clauses });
+  rememberSaid(g, s, clauses.map((c) => c.text).join(' '));
+  if (promptId === 'v1.greet' || promptId === 'v1.remind_greet') s.greetingGen = a.genId;
   for (const c of clauses) s.unplayed.add(c.clauseId);
+  if (promptId === FILLER_PROMPT) {
+    for (const c of clauses) s.fillerClauses.add(c.clauseId);
+    for (const w of wordsOf(clauses.map((c) => c.text).join(' '))) s.fillerWords.add(w);
+  }
   updateSilence(g, s);
   if (s.lane.speak !== 'server') return null; // the client speaks it with its own voice
   for (const c of clauses) s.speech.clauses.push({ ...c, lang, promptId, cache: Boolean(a.cache), job: null });
@@ -1154,12 +1370,14 @@ async function speakClauses(g, s, sp) {
 
 /** Text to speech for one clause. Always resolves: { audio, mime } | { failed } | { unavailable }. */
 async function synthesize(g, s, c) {
+  const ttsStart = g.clock.now();
   try {
     const out = await withTimeout(
       g.clock,
       (async () => g.mouth.speak({ text: c.text, lang: c.lang, promptId: c.promptId, cache: c.cache }))(),
       g.opts.ttsTimeoutMs,
     );
+    if (s.dev) dev(g, s, 'tts.done', { provider: out && out.provider ? out.provider : 'sarvam bulbul', ms: g.clock.now() - ttsStart, chars: c.text.length, lang: c.lang, cached: Boolean(out && out.cached) });
     if (!out) return { unavailable: true };
     const audio = Buffer.isBuffer(out.audio) ? out.audio : out.audio ? Buffer.from(out.audio) : null;
     if (!audio || !audio.length) return { failed: true };
@@ -1211,6 +1429,62 @@ function onClear(g, s, genId) {
   stopSpeech(s, genId);
   s.conn.send({ type: 'clear', genId });
   updateSilence(g, s);
+}
+
+/* ---------- the native-audio lane (hybrid-conductor.js: Gemini Live talks, our tools decide) ---------- */
+// While s.native: microphone frames go to the conductor, not to speech to text, and the
+// agent's voice comes back as a stream. `live` actions from the conductor:
+//   audio {genId, pcm}   PCM16 16 kHz, sent DOWN as [seq u32][genId u32][PCM16] (lane native-audio)
+//   clear {genId}        the caller talked over it: the client drops what it has queued
+//   heard {text, final}  the caller's words, as partial and final
+//   cascade {reason}     the cascade has the call from now on: ears open, lane cascade
+
+function liveAudioIn(g, s, pcm) {
+  if (s.phase !== 'agent' || !s.conductor || typeof s.conductor.onAudio !== 'function') return null;
+  try {
+    s.conductor.onAudio(pcm);
+  } catch (err) {
+    g.log.error(`[voice] ${tag(s)} conductor.onAudio failed: ${err.message}`);
+  }
+  return null;
+}
+
+function onLive(g, s, a) {
+  if (a.kind === 'cascade') {
+    s.native = false;
+    if (s.hello.in === INPUT_FORMAT && !s.ears && s.lane.listen === 'server') s.ears = openEars(g, s);
+    s.lane.listen = s.ears ? 'server' : 'client';
+    return sendLane(s, a.reason ? String(a.reason).slice(0, 64) : 'fallback');
+  }
+  if (!s.native || s.phase !== 'agent') return null; // on hold or with a person, the cascade has the call
+  if (a.kind === 'audio' && Buffer.isBuffer(a.pcm) && isU32(a.genId)) {
+    for (let off = 0; off < a.pcm.length; off += g.opts.audioChunkBytes) {
+      const head = Buffer.alloc(8);
+      head.writeUInt32LE((s.liveSeq = ((s.liveSeq || 0) + 1) >>> 0), 0);
+      head.writeUInt32LE(a.genId, 4);
+      s.conn.sendBinary(Buffer.concat([head, a.pcm.subarray(off, off + g.opts.audioChunkBytes)]));
+    }
+    return null;
+  }
+  if (a.kind === 'clear' && isU32(a.genId)) return s.conn.send({ type: 'clear', genId: a.genId });
+  if (a.kind === 'heard' && typeof a.text === 'string' && a.text.trim()) {
+    const msg = { type: a.final ? 'final' : 'partial', text: a.text.trim().slice(0, g.opts.maxTurnChars), lang: LANGUAGE_IDS.includes(a.lang) ? a.lang : s.lang, turnSeq: s.turnSeq };
+    if (a.final) {
+      msg.source = 'stt';
+      s.turnSeq += 1;
+    }
+    s.conn.send(msg);
+    toDesk(s, msg);
+    return callerActive(g, s);
+  }
+  return null;
+}
+
+/** The agent's words on the native-audio lane: captions only (the voice is the stream). */
+function sayNative(g, s, genId, promptId, lang, clauses) {
+  s.conn.send({ type: 'say', genId, promptId, lang, lane: 'native-audio', clauses });
+  rememberSaid(g, s, clauses.map((c) => c.text).join(' '));
+  return null;
 }
 
 /* ---------- the desk queue, as the caller sees it ---------- */
@@ -1376,6 +1650,7 @@ function callEvent(g, s, name, data) {
       g.log.warn(`[voice] ${tag(s)} conductor.onTiming failed: ${err.message}`);
     }
   }
+  if (s.dev && name !== 'call.view') dev(g, s, name, data);
   if (name === 'call.view') {
     // The caller's own screen: the step, the "Book this visit?" offer, the booking (call-conductor's customerView).
     if (s.phase !== 'ended' && data && typeof data === 'object') s.conn.send({ type: 'call', view: data });
@@ -1393,6 +1668,27 @@ function callEvent(g, s, name, data) {
   } catch (err) {
     g.log.error(`[voice] onCallEvent failed: ${err.message}`);
   }
+}
+
+/* ---------- the developer panel ---------- */
+
+/** One line on the caller's developer panel: ms since the call began, what happened, and its data. */
+function dev(g, s, name, data) {
+  if (!s.dev || !s.conn || !s.conn.open) return;
+  s.conn.send({ type: 'dev', t: g.clock.now() - (s.devStart || g.clock.now()), name, data: data === undefined ? null : data });
+}
+
+/** What this call runs on: shown once at the top of the panel. */
+function devSetup(g, s) {
+  return {
+    engine: process.env.CARFIX_VOICE_ENGINE || 'call',
+    ears: s.native ? 'the dialogue model hears the caller itself' : g.createEars ? config.stt || process.env.CARFIX_STT || 'sarvam' : 'none (the browser listens)',
+    brain: config.claudeEnabled ? `${config.claudeModel}${config.claudeCompact ? ', compact' : ''}, effort ${config.claudeEffort}, rules first` : 'rules only',
+    voice: g.mouth ? 'sarvam bulbul' : 'the browser',
+    languages: config.languages,
+    echoGuard: g.opts.echoGuard,
+    silenceMs: g.opts.silenceMs,
+  };
 }
 
 /* ---------- ending ---------- */
