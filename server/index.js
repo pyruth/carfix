@@ -1189,6 +1189,7 @@ const testRecorder = require('./voice/recorder').createRecorder();
 if (testRecorder) console.log(`[voice] test recorder on: ${testRecorder.root}`);
 const voiceGateway = voice.attach(server, {
   createConductor: testRecorder ? testRecorder.wrap(voiceEngine()) : voiceEngine(),
+  createEars: require('./voice/ears-chain').earsFromConfig(), // CARFIX_STT; undefined = Sarvam only
   onCallEvent: testRecorder ? testRecorder.onCallEvent : undefined,
   visitorOf: clientIp,
   preferDesks: (ticket, free) => team.preferDesks(ticket, free),

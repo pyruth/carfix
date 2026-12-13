@@ -888,7 +888,7 @@ function onEarsFinal(g, s, x) {
     return;
   }
   const { text, lang } = heardNow;
-  if (s.dev && text) dev(g, s, 'stt.final', { provider: s.earsProvider || 'sarvam', afterVoiceStopMs: s.lastVoiceAt ? g.clock.now() - s.lastVoiceAt : null, lang, words: text.split(/\s+/).length, text });
+  if (s.dev && text) dev(g, s, 'stt.final', { provider: (s.ears && s.ears.provider) || s.earsProvider || 'sarvam', afterVoiceStopMs: s.lastVoiceAt ? g.clock.now() - s.lastVoiceAt : null, lang, words: text.split(/\s+/).length, text });
   s.merger.segment(text, lang);
   if (!text) return;
   const held = s.merger.peek();
@@ -1659,7 +1659,7 @@ function dev(g, s, name, data) {
 function devSetup(g, s) {
   return {
     engine: process.env.CARFIX_VOICE_ENGINE || 'call',
-    ears: s.native ? 'the dialogue model hears the caller itself' : g.createEars ? process.env.CARFIX_STT || 'sarvam' : 'none (the browser listens)',
+    ears: s.native ? 'the dialogue model hears the caller itself' : g.createEars ? config.stt || process.env.CARFIX_STT || 'sarvam' : 'none (the browser listens)',
     brain: config.claudeEnabled ? `${config.claudeModel}${config.claudeCompact ? ', compact' : ''}, effort ${config.claudeEffort}, rules first` : 'rules only',
     voice: g.mouth ? 'sarvam bulbul' : 'the browser',
     languages: config.languages,

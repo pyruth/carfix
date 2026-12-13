@@ -68,6 +68,13 @@ const config = {
   ttsSpeaker: str('SARVAM_TTS_SPEAKER'),
   sarvamTimeoutMs: num('SARVAM_TIMEOUT_MS', 15000),
 
+  // Google: gemini-transcribe-live-1 as the voice socket's ears, Sarvam behind it
+  // (server/voice/ears-google.js, ears-chain.js). CARFIX_STT: 'google,sarvam' (the default
+  // when GEMINI_API_KEY is set), 'sarvam' (no key: always this) or 'google'.
+  geminiKey: str('GEMINI_API_KEY'),
+  stt: str('CARFIX_STT', str('GEMINI_API_KEY') ? 'google,sarvam' : 'sarvam').toLowerCase(),
+  sttGoogleModel: str('CARFIX_STT_GOOGLE_MODEL', 'gemini-transcribe-live-1'),
+
   // Protects the keys' credits when the live link is public. EVENT_MODE is for
   // a demo day or judging: many people share one Wi-Fi (one IP address), so
   // per-visitor limits are lifted and request limits raised; the daily cap and
