@@ -309,7 +309,7 @@ export async function api(path, body, method) {
   }
   if (!res.ok) {
     const message = res.status === 429 ? 'Too many requests. Wait a few seconds and try again.' : json.error || `Something went wrong (${res.status}).`;
-    const err = Object.assign(new Error(message), { status: res.status, code: json.code });
+    const err = Object.assign(new Error(message), { status: res.status, code: json.code, what: json.what, reason: json.reason });
     if (res.status === 401 && ['sign_in', 'staff_signed_out', 'passcode'].includes(json.code)) hooks.signedOut(err);
     throw err;
   }
